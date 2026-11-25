@@ -416,6 +416,10 @@ check-macos:
     python3 scripts/tests/macos-config.test.py
     luau scripts/tests/omniwm-config.test.luau
 
+# Measure PowerShell startup and per-command hotpaths on this host.
+bench-pwsh:
+    pwsh -NoProfile -File scripts/bench-pwsh-profile.ps1
+
 # Validate Windows/WSL deployment invariants on any platform. When pwsh is
 # installed, also parse every tracked PowerShell source with its native AST.
 check-windows:
@@ -423,6 +427,7 @@ check-windows:
     set -euo pipefail
     python3 scripts/tests/windows-wsl-config.test.py
     python3 scripts/tests/compact-wsl.test.py
+    python3 scripts/tests/pwsh-profile-hotpaths.test.py
     if command -v pwsh >/dev/null 2>&1; then
         pwsh -NoProfile -Command '$failed=$false; $sources = git ls-files -- "*.ps1"; if($LASTEXITCODE -ne 0){exit 1}; $sources | ForEach-Object { $tokens=$null; $errors=$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path (Get-Location) $_),[ref]$tokens,[ref]$errors); if($errors.Count){$failed=$true; $errors | ForEach-Object { Write-Error ("{0}: {1}" -f $_.Extent.File,$_.Message) }} }; if($failed){exit 1}'
         echo "  ✅ PowerShell sources parse"
