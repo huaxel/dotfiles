@@ -92,7 +92,15 @@ as Framearch's CachyOS boot or macOS.
   npm/pip/uv caches and journals, then `fstrim`s. Its `--set-sparse` step says
   WSL disables managed sparse mode without `--allow-unsafe`, which needs no
   action here: the VHDX is already sparse and the root mount carries
-  `discard`, so the trim alone returns the blocks to Windows.
+  `discard`, so the trim alone returns the blocks to Windows. For Windows-side
+  tailnet access it also runs a loopback SOCKS5 proxy on `127.0.0.1:1055`
+  (`nixos-wsl/socks-proxy.nix`), which is where `*.ts.net` names resolve;
+  `scripts/wsl-proxy.ps1` boots the distro, waits for the port, and runs one
+  command with `ALL_PROXY=socks5h://127.0.0.1:1055` and `NO_PROXY` scoped to it
+  (`-Register` adds a Startup shortcut; `schtasks` task creation is
+  policy-blocked on this host). Nothing is set machine-wide: a global
+  `ALL_PROXY` would point every proxy-aware tool at a port that exists only
+  while the distro runs, and WinINet/.NET clients ignore it anyway.
 - **macbook** runs the nix-darwin system layer (`darwinConfigurations.macbook`,
   active as a system generation; update with `just darwin-switch`) plus Home
   Manager. Homebrew is for GUI/macOS-integrated casks only (no CLI duplicates
