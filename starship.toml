@@ -113,7 +113,11 @@ symbol = " "
 style = "fg:#7aa2f7"
 format = "[$symbol$branch]($style)"
 
+# Dirty/untracked counts cost a full `git status --porcelain=v2` spawn on every
+# prompt: 270 ms -> 131 ms per prompt with this disabled on this host. Branch
+# name (below) still costs ~2 spawns; disable it too to reach ~54 ms.
 [git_status]
+disabled = true
 style = "fg:#bb9af7"
 format = '([$all_status$ahead_behind]($style))'
 ahead = "󰁠 $count "
@@ -163,7 +167,7 @@ style = "fg:#89b4fa"
 disabled = false
 ssh_only = false
 format = "[@$hostname]($style)"
-style = "{{hostname_color}}"
+style = "fg:#f7768e"
 ssh_symbol = ""
 
 [status]

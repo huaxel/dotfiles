@@ -1,33 +1,231 @@
 # PowerShell Profile
 # Source: ~/dotfiles/powershell/7/profile.ps1
+#
+# Performance budget: on this host every external process costs 40-100 ms
+# (Defender realtime + EDR hooks), so this profile spawns nothing at startup
+# unless it has to. Generated init scripts are cached *expanded* - see
+# Initialize-GeneratedScript for why the tools' own "init" output is not
+# cacheable as-is.
 
-# Scoop pwsh takes priority over old Program Files install
-$env:PATH = "$env:USERPROFILE\scoop\apps\pwsh\current;$env:PATH"
+# ============================
+# Session + paths
+# ============================
+$InteractiveSession = -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected
+$cacheRoot = Join-Path $env:LOCALAPPDATA "PowerShell"
+
+# ============================
+# PATH hygiene
+# ============================
+# The inherited PATH carries ~70 entries with 18 duplicated directories
+# (Git x4, dotnet8 x4, PowerShell 7 x3). Every command lookup walks the whole
+# list, so collapse duplicates once, keeping the first - and therefore
+# highest-priority - occurrence.
+function Get-DeduplicatedPath {
+    param([string]$Value)
+
+    $seen = [System.Collections.Generic.HashSet[string]]::new([System.StringComparer]::OrdinalIgnoreCase)
+    $kept = [System.Collections.Generic.List[string]]::new()
+    foreach ($entry in ($Value -split ';')) {
+        $trimmed = $entry.Trim()
+        if (-not $trimmed) {
+            continue
+        }
+        # Trailing separators make the same directory look different.
+        if ($seen.Add($trimmed.TrimEnd('\', '/'))) {
+            $kept.Add($trimmed)
+        }
+    }
+    return ($kept -join ';')
+}
+
+function Add-PrependedPath {
+    param(
+        [string]$Value,
+        [string]$Directory
+    )
+
+    $normalized = $Directory.TrimEnd('\', '/')
+    foreach ($entry in ($Value -split ';')) {
+        if ($entry.Trim().TrimEnd('\', '/') -ieq $normalized) {
+            return $Value
+        }
+    }
+    if ([string]::IsNullOrEmpty($Value)) {
+        return $Directory
+    }
+    return "$Directory;$Value"
+}
+
+# Scoop pwsh takes priority over the old Program Files install.
+$env:PATH = Add-PrependedPath $env:PATH "$env:USERPROFILE\scoop\apps\pwsh\current"
 
 # uv tool installs (vibe, vibe-acp, and friends). The extension tool in
 # pi-vibe-acp spawns `vibe-acp` by name, so this must be on PATH.
 $uvTools = "$env:USERPROFILE\.local\bin"
-if ((Test-Path -LiteralPath $uvTools) -and ($env:PATH -notlike "*$uvTools*")) {
-    $env:PATH = "$uvTools;$env:PATH"
+if (Test-Path -LiteralPath $uvTools) {
+    $env:PATH = Add-PrependedPath $env:PATH $uvTools
 }
 
-# Requires: starship, fzf, PSReadLine (included in PS 7+)
+$env:PATH = Get-DeduplicatedPath $env:PATH
+
+# ============================
+# Tool resolution
+# ============================
+# Scoop exposes every tool as a shim in one directory, so a file probe on that
+# directory settles almost every lookup. Get-Command is the fallback because it
+# walks every PATH entry (~10 ms per call here, ~13 calls per shell).
+$ScoopShims = Join-Path $env:USERPROFILE "scoop\shims"
+$global:__ToolPathCache = @{}
+
+function Get-ToolPath {
+    param([Parameter(Mandatory)][string]$Name)
+
+    if ($global:__ToolPathCache.ContainsKey($Name)) {
+        return $global:__ToolPathCache[$Name]
+    }
+
+    $resolved = $null
+    foreach ($extension in '.exe', '.cmd', '.bat') {
+        $candidate = Join-Path $ScoopShims ($Name + $extension)
+        if ([System.IO.File]::Exists($candidate)) {
+            $resolved = $candidate
+            break
+        }
+    }
+    if (-not $resolved) {
+        $command = Get-Command -Name $Name -CommandType Application -ErrorAction Ignore |
+            Select-Object -First 1
+        if ($command) {
+            $resolved = $command.Source
+        }
+    }
+
+    $global:__ToolPathCache[$Name] = $resolved
+    return $resolved
+}
+
+# ============================
+# Generated init caches
+# ============================
+# `starship init powershell` and `just --completions powershell` do NOT emit
+# their init script: they emit a two-line stub that re-runs the tool and
+# Invoke-Expressions the result. Caching that output therefore still spawns the
+# tool on every single shell. Cache the expanded script instead.
+#
+# The marker line carries the tool binary's write timestamp, so upgrading a tool
+# through scoop invalidates its cache automatically. Reading the timestamp is a
+# file stat; the tool itself is never executed to check.
+#
+# The file is written as UTF-8 *with* BOM: Windows PowerShell 5.1 shares this
+# cache and decodes BOM-less UTF-8 as the ANSI codepage, which corrupts the
+# prompt glyphs and turns the init script into a parse error. Bump this marker
+# version whenever the on-disk format changes.
+$CacheFormat = "# dotfiles-pwsh-cache-v3"
+
+function Initialize-GeneratedScript {
+    param(
+        [Parameter(Mandatory)][string]$Path,
+        [Parameter(Mandatory)][string]$ToolPath,
+        [Parameter(Mandatory)][scriptblock]$Generate
+    )
+
+    if (-not (Test-Path -LiteralPath $cacheRoot)) {
+        New-Item -ItemType Directory -Path $cacheRoot -Force | Out-Null
+    }
+
+    $stamp = 0
+    try {
+        $stamp = [System.IO.File]::GetLastWriteTimeUtc($ToolPath).Ticks
+    } catch {
+        # Unreadable binary: fall through with a zero stamp and regenerate.
+    }
+    $marker = "$CacheFormat tool-stamp=$stamp"
+
+    $needsGeneration = $true
+    if (Test-Path -LiteralPath $Path) {
+        $firstLine = Get-Content -LiteralPath $Path -TotalCount 1 -ErrorAction Ignore
+        $needsGeneration = ($firstLine -ne $marker)
+    }
+
+    if ($needsGeneration) {
+        $body = & $Generate
+        if ($null -ne $body -and "$body".Trim()) {
+            Set-Content -LiteralPath $Path -Value ($marker, ($body | Out-String)) -Encoding utf8BOM
+        }
+    }
+
+    if (Test-Path -LiteralPath $Path) {
+        . $Path
+    }
+}
 
 # ============================
 # Starship Prompt
 # ============================
-$InteractiveSession = -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected
-$cacheRoot = Join-Path $env:LOCALAPPDATA "PowerShell"
+$UsingAtuin = $env:DOTFILES_ENABLE_ATUIN -eq '1'
+
 if ($InteractiveSession) {
     $env:STARSHIP_CONFIG = "$env:USERPROFILE\.config\starship.toml"
-    if (-not (Test-Path -LiteralPath $cacheRoot)) {
-        New-Item -ItemType Directory -Path $cacheRoot -Force | Out-Null
+    $starship = Get-ToolPath 'starship'
+    if ($starship) {
+        Initialize-GeneratedScript -Path (Join-Path $cacheRoot 'starship-init.ps1') -ToolPath $starship -Generate {
+            & $starship init powershell --print-full-init
+        }
     }
-    $starshipCache = Join-Path $cacheRoot "starship-init.ps1"
-    if (-not (Test-Path -LiteralPath $starshipCache)) {
-        & starship init powershell | Set-Content -LiteralPath $starshipCache
+}
+
+# ============================
+# Tool integrations
+# ============================
+# All of these hand out key handlers or completers, so they must run before the
+# PSReadLine block below decides which chords belong to whom.
+if ($InteractiveSession) {
+    $zoxide = Get-ToolPath 'zoxide'
+    if ($zoxide) {
+        Initialize-GeneratedScript -Path (Join-Path $cacheRoot 'zoxide-init.ps1') -ToolPath $zoxide -Generate {
+            $hook = if ($PSVersionTable.PSVersion.Major -ge 7) { 'pwd' } else { 'prompt' }
+            & $zoxide init powershell --hook $hook
+        }
     }
-    . $starshipCache
+
+    $just = Get-ToolPath 'just'
+    if ($just) {
+        Initialize-GeneratedScript -Path (Join-Path $cacheRoot 'just-completions.ps1') -ToolPath $just -Generate {
+            # `--completions powershell` only prints the two-line stub below, so
+            # capture the completions the stub would have expanded to.
+            $env:JUST_COMPLETE = 'powershell'
+            try {
+                & $just
+            } finally {
+                Remove-Item Env:\JUST_COMPLETE -ErrorAction Ignore
+            }
+        }
+    }
+
+    # Atuin replaces PSConsoleHostReadLine and spawns `atuin history start` for
+    # every accepted command line - measured at ~110 ms per command here, which
+    # is the single largest per-command cost. Opt in, do not default it:
+    #   $env:DOTFILES_ENABLE_ATUIN = '1'
+    if ($UsingAtuin) {
+        $atuin = Get-ToolPath 'atuin'
+        if ($atuin) {
+            Initialize-GeneratedScript -Path (Join-Path $cacheRoot 'atuin-init.ps1') -ToolPath $atuin -Generate {
+                & $atuin init powershell
+            }
+        }
+    }
+
+    # 766 KB / 4751 lines of static flag completion for one command, parsed on
+    # every shell start. Opt in when tab-completing uv actually helps:
+    #   $env:DOTFILES_ENABLE_UV_COMPLETION = '1'
+    if ($env:DOTFILES_ENABLE_UV_COMPLETION -eq '1') {
+        $uv = Get-ToolPath 'uv'
+        if ($uv) {
+            Initialize-GeneratedScript -Path (Join-Path $cacheRoot 'uv-completion.ps1') -ToolPath $uv -Generate {
+                & $uv generate-shell-completion powershell
+            }
+        }
+    }
 }
 
 # ============================
@@ -42,26 +240,30 @@ if ($InteractiveSession) {
     Set-PSReadLineOption -EditMode Windows
 
     Set-PSReadLineKeyHandler -Key Tab -Function MenuComplete
-    Set-PSReadLineKeyHandler -Key UpArrow -Function HistorySearchBackward
-    Set-PSReadLineKeyHandler -Key DownArrow -Function HistorySearchForward
     Set-PSReadLineKeyHandler -Chord 'Ctrl+d' -Function DeleteChar
-}
 
-# ============================
-# FZF Integration
-# ============================
-if ($InteractiveSession) {
-    Set-PSReadLineKeyHandler -Chord 'Ctrl+r' -ScriptBlock {
-        $command = Get-Content (Get-PSReadlineOption).HistorySavePath |
-            Select-Object -Unique |
-            fzf --height 40% --reverse
-        if ($command) {
-            [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
-            [Microsoft.PowerShell.PSConsoleReadLine]::Insert($command)
+    if (-not $UsingAtuin) {
+        Set-PSReadLineKeyHandler -Key UpArrow -Function HistorySearchBackward
+        Set-PSReadLineKeyHandler -Key DownArrow -Function HistorySearchForward
+
+        # fzf history picker. Bound here, after tool init, so nothing silently
+        # rebinds Ctrl+r over it (Atuin used to win this chord).
+        Set-PSReadLineKeyHandler -Chord 'Ctrl+r' -ScriptBlock {
+            $historyPath = (Get-PSReadLineOption).HistorySavePath
+            $command = Get-Content -LiteralPath $historyPath |
+                Select-Object -Unique |
+                fzf --height 40% --reverse
+            if ($command) {
+                [Microsoft.PowerShell.PSConsoleReadLine]::RevertLine()
+                [Microsoft.PowerShell.PSConsoleReadLine]::Insert($command)
+            }
         }
     }
 }
 
+# ============================
+# FZF helpers
+# ============================
 function fd() {
     $dir = Get-ChildItem -Directory -Recurse -ErrorAction SilentlyContinue |
         ForEach-Object { $_.FullName } |
@@ -81,23 +283,25 @@ Set-Alias -Name vim -Value nvim
 Set-Alias -Name vi -Value nvim
 Set-Alias -Name g -Value git
 Set-Alias -Name cat -Value bat
-Set-Alias -Name ls -Value eza -ErrorAction SilentlyContinue
+if (Get-ToolPath 'eza') {
+    Set-Alias -Name ls -Value eza
+}
 function ll { eza -la @args }
 
 # ============================
 # Modern Tool Aliases
 # ============================
-if (Get-Command procs -ErrorAction SilentlyContinue) {
-    Set-Alias -Name ps -Value procs -ErrorAction SilentlyContinue
+if (Get-ToolPath 'procs') {
+    Set-Alias -Name ps -Value procs
 }
-if (Get-Command dust -ErrorAction SilentlyContinue) {
-    Set-Alias -Name du -Value dust -ErrorAction SilentlyContinue
+if (Get-ToolPath 'dust') {
+    Set-Alias -Name du -Value dust
 }
-if (Get-Command duf -ErrorAction SilentlyContinue) {
-    Set-Alias -Name df -Value duf -ErrorAction SilentlyContinue
+if (Get-ToolPath 'duf') {
+    Set-Alias -Name df -Value duf
 }
-if (Get-Command glow -ErrorAction SilentlyContinue) {
-    Set-Alias -Name md -Value glow -ErrorAction SilentlyContinue
+if (Get-ToolPath 'glow') {
+    Set-Alias -Name md -Value glow
 }
 
 # ============================
@@ -154,45 +358,6 @@ function weather($city = "Brussels") {
 }
 
 # ============================
-# Environment & Tools
-# ============================
-if ($InteractiveSession) {
-    # Generated tool integrations are cached; delete cache files after upgrading tools.
-    if (Get-Command uv -ErrorAction SilentlyContinue) {
-        $uvCompletionCache = Join-Path $cacheRoot "uv-completion.ps1"
-        if (-not (Test-Path -LiteralPath $uvCompletionCache)) {
-            & uv generate-shell-completion powershell | Set-Content -LiteralPath $uvCompletionCache
-        }
-        . $uvCompletionCache
-    }
-
-    if (Get-Command zoxide -ErrorAction SilentlyContinue) {
-        $zoxideCache = Join-Path $cacheRoot "zoxide-init.ps1"
-        if (-not (Test-Path -LiteralPath $zoxideCache)) {
-            $hook = if ($PSVersionTable.PSVersion.Major -ge 7) { 'pwd' } else { 'prompt' }
-            & zoxide init powershell --hook $hook | Set-Content -LiteralPath $zoxideCache
-        }
-        . $zoxideCache
-    }
-
-    if (Get-Command atuin -ErrorAction SilentlyContinue) {
-        $atuinCache = Join-Path $cacheRoot "atuin-init.ps1"
-        if (-not (Test-Path -LiteralPath $atuinCache)) {
-            & atuin init powershell | Set-Content -LiteralPath $atuinCache
-        }
-        . $atuinCache
-    }
-
-    if (Get-Command just -ErrorAction SilentlyContinue) {
-        $justCompletionCache = Join-Path $cacheRoot "just-completions.ps1"
-        if (-not (Test-Path -LiteralPath $justCompletionCache)) {
-            & just --completions powershell | Set-Content -LiteralPath $justCompletionCache
-        }
-        . $justCompletionCache
-    }
-}
-
-# ============================
 # Environment Variables
 # ============================
 $DotfilesRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
@@ -215,7 +380,10 @@ $host.ui.RawUI.WindowTitle = "PowerShell | $env:USERNAME@$env:COMPUTERNAME"
 # ============================
 # Welcome Message
 # ============================
-Write-Host "`n  PowerShell $($PSVersionTable.PSVersion)" -ForegroundColor Cyan
-Write-Host "  $(Get-Location)" -ForegroundColor Yellow
-Write-Host "  Tip: Ctrl+r for history, 'fd' for dir search, 'ff' for file search" -ForegroundColor Gray
-Write-Host ""
+if ($InteractiveSession) {
+    Write-Host "`n  PowerShell $($PSVersionTable.PSVersion)" -ForegroundColor Cyan
+    Write-Host "  $(Get-Location)" -ForegroundColor Yellow
+    $hint = if ($UsingAtuin) { "Ctrl+r for atuin search" } else { "Ctrl+r for history" }
+    Write-Host "  Tip: $hint, 'fd' for dir search, 'ff' for file search" -ForegroundColor Gray
+    Write-Host ""
+}

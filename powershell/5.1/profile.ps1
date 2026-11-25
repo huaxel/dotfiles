@@ -4,9 +4,51 @@
 $InteractiveSession = -not [Console]::IsInputRedirected -and -not [Console]::IsOutputRedirected
 
 # Starship Prompt
+#
+# `starship init powershell` does not print the init script: it prints a stub
+# that re-runs starship and Invoke-Expressions the result. Caching that stub
+# still spawns starship on every shell, so cache the expanded script instead.
+# The cache is shared with the pwsh 7 profile - the marker line is identical.
 $env:STARSHIP_CONFIG = "$env:USERPROFILE\.config\starship.toml"
-if ($InteractiveSession -and (Get-Command starship -ErrorAction SilentlyContinue)) {
-    Invoke-Expression (& starship init powershell)
+
+function Initialize-StarshipCache {
+    param([string]$ToolPath, [string]$CachePath)
+
+    $cacheDir = Split-Path -Parent $CachePath
+    if (-not (Test-Path -LiteralPath $cacheDir)) {
+        New-Item -ItemType Directory -Path $cacheDir -Force | Out-Null
+    }
+
+    # The marker carries the binary's timestamp, so upgrading starship through
+    # scoop invalidates the cache without executing it.
+    $marker = "# dotfiles-pwsh-cache-v3 tool-stamp=$([System.IO.File]::GetLastWriteTimeUtc($ToolPath).Ticks)"
+    $cached = $null
+    if (Test-Path -LiteralPath $CachePath) {
+        $cached = Get-Content -LiteralPath $CachePath -TotalCount 1 -ErrorAction SilentlyContinue
+    }
+
+    if ($cached -ne $marker) {
+        $body = & $ToolPath init powershell --print-full-init | Out-String
+        if ($body.Trim()) {
+            # UTF-8 *with* BOM is mandatory: 5.1 decodes BOM-less UTF-8 as the
+            # ANSI codepage, corrupting the prompt glyphs into parse errors.
+            $encoding = New-Object System.Text.UTF8Encoding($true)
+            [System.IO.File]::WriteAllText($CachePath, "$marker`r`n$body", $encoding)
+        }
+    }
+
+    if (Test-Path -LiteralPath $CachePath) {
+        . $CachePath
+    }
+}
+
+if ($InteractiveSession) {
+    $starshipCommand = Get-Command starship -CommandType Application -ErrorAction SilentlyContinue |
+        Select-Object -First 1
+    if ($starshipCommand) {
+        Initialize-StarshipCache -ToolPath $starshipCommand.Source `
+            -CachePath (Join-Path $env:LOCALAPPDATA "PowerShell\starship-init.ps1")
+    }
 }
 
 # PSReadLine. PredictionSource requires newer PSReadLine than some Windows
