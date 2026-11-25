@@ -71,11 +71,39 @@ $env:PATH = Get-DeduplicatedPath $env:PATH
 # ============================
 # Tool resolution
 # ============================
-# Scoop exposes every tool as a shim in one directory, so a file probe on that
-# directory settles almost every lookup. Get-Command is the fallback because it
-# walks every PATH entry (~10 ms per call here, ~13 calls per shell).
+# Scoop exposes most tools as a shim in one directory, so resolving a name is
+# one directory listing rather than a PATH walk. This matters because proving a
+# tool is *absent* is the expensive case: a `Get-Command` miss or a scan of all
+# 70 PATH entries costs ~95-107 ms here, while a couple of file stats costs ~1.
+#
+# Some apps are not shimmed at all - starship is exposed on PATH straight from
+# scoop\apps\starship\current - so that layout is probed as well. Tools
+# installed outside scoop are not found; everything this profile resolves comes
+# from scoop. Aliases that only need a bare command name are unaffected, because
+# they go through Set-Alias rather than this function.
 $ScoopShims = Join-Path $env:USERPROFILE "scoop\shims"
+$ScoopApps = Join-Path $env:USERPROFILE "scoop\apps"
 $global:__ToolPathCache = @{}
+$global:__ShimIndex = $null
+
+function Get-ShimIndex {
+    if ($null -eq $global:__ShimIndex) {
+        $index = @{}
+        if ([System.IO.Directory]::Exists($ScoopShims)) {
+            foreach ($file in [System.IO.Directory]::EnumerateFiles($ScoopShims)) {
+                if ([System.IO.Path]::GetExtension($file) -notin '.exe', '.cmd', '.bat') {
+                    continue
+                }
+                $name = [System.IO.Path]::GetFileNameWithoutExtension($file)
+                if (-not $index.ContainsKey($name)) {
+                    $index[$name] = $file
+                }
+            }
+        }
+        $global:__ShimIndex = $index
+    }
+    return $global:__ShimIndex
+}
 
 function Get-ToolPath {
     param([Parameter(Mandatory)][string]$Name)
@@ -84,19 +112,17 @@ function Get-ToolPath {
         return $global:__ToolPathCache[$Name]
     }
 
+    $index = Get-ShimIndex
     $resolved = $null
-    foreach ($extension in '.exe', '.cmd', '.bat') {
-        $candidate = Join-Path $ScoopShims ($Name + $extension)
-        if ([System.IO.File]::Exists($candidate)) {
-            $resolved = $candidate
-            break
-        }
-    }
-    if (-not $resolved) {
-        $command = Get-Command -Name $Name -CommandType Application -ErrorAction Ignore |
-            Select-Object -First 1
-        if ($command) {
-            $resolved = $command.Source
+    if ($index.ContainsKey($Name)) {
+        $resolved = $index[$Name]
+    } else {
+        foreach ($extension in '.exe', '.cmd', '.bat') {
+            $candidate = Join-Path $ScoopApps "$Name\current\$Name$extension"
+            if ([System.IO.File]::Exists($candidate)) {
+                $resolved = $candidate
+                break
+            }
         }
     }
 
@@ -120,7 +146,7 @@ function Get-ToolPath {
 # cache and decodes BOM-less UTF-8 as the ANSI codepage, which corrupts the
 # prompt glyphs and turns the init script into a parse error. Bump this marker
 # version whenever the on-disk format changes.
-$CacheFormat = "# dotfiles-pwsh-cache-v3"
+$CacheFormat = "# dotfiles-pwsh-cache-v4"
 
 function Initialize-GeneratedScript {
     param(
@@ -169,7 +195,21 @@ if ($InteractiveSession) {
     $starship = Get-ToolPath 'starship'
     if ($starship) {
         Initialize-GeneratedScript -Path (Join-Path $cacheRoot 'starship-init.ps1') -ToolPath $starship -Generate {
-            & $starship init powershell --print-full-init
+            $expanded = & $starship init powershell --print-full-init | Out-String
+
+            # The generated module shells out to `starship prompt --continuation`
+            # while loading, which is a ~73 ms spawn on every shell. The value is
+            # just a string, so compute it here (during cache generation, where a
+            # spawn is already happening) and bake it in. If the generated shape
+            # ever changes, leave it alone rather than guess at a rewrite.
+            $continuation = (& $starship prompt --continuation | Out-String).TrimEnd("`r", "`n")
+            $pattern = '(?s)Set-PSReadLineOption -ContinuationPrompt \(\s*Invoke-Native .*?"--continuation"\s*\)\s*\)'
+            if ([regex]::Matches($expanded, $pattern).Count -eq 1) {
+                $literal = $continuation.Replace("'", "''")
+                $expanded = [regex]::Replace($expanded, $pattern, "Set-PSReadLineOption -ContinuationPrompt '$literal'")
+            }
+
+            $expanded
         }
     }
 }

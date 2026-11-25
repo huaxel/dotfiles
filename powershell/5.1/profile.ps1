@@ -20,8 +20,10 @@ function Initialize-StarshipCache {
     }
 
     # The marker carries the binary's timestamp, so upgrading starship through
-    # scoop invalidates the cache without executing it.
-    $marker = "# dotfiles-pwsh-cache-v3 tool-stamp=$([System.IO.File]::GetLastWriteTimeUtc($ToolPath).Ticks)"
+    # scoop invalidates the cache without executing it. The version must match
+    # the pwsh 7 profile exactly: both shells share this file, and a mismatch
+    # would make them regenerate it for each other on every start.
+    $marker = "# dotfiles-pwsh-cache-v4 tool-stamp=$([System.IO.File]::GetLastWriteTimeUtc($ToolPath).Ticks)"
     $cached = $null
     if (Test-Path -LiteralPath $CachePath) {
         $cached = Get-Content -LiteralPath $CachePath -TotalCount 1 -ErrorAction SilentlyContinue
@@ -29,6 +31,18 @@ function Initialize-StarshipCache {
 
     if ($cached -ne $marker) {
         $body = & $ToolPath init powershell --print-full-init | Out-String
+
+        # The generated module shells out to `starship prompt --continuation`
+        # while loading (~73 ms per shell). Bake the string in instead; if the
+        # generated shape changes, leave it alone rather than guess. Must stay
+        # identical to the pwsh 7 profile so the shared cache does not flip-flop.
+        $continuation = (& $ToolPath prompt --continuation | Out-String).TrimEnd("`r", "`n")
+        $pattern = '(?s)Set-PSReadLineOption -ContinuationPrompt \(\s*Invoke-Native .*?"--continuation"\s*\)\s*\)'
+        if ([regex]::Matches($body, $pattern).Count -eq 1) {
+            $literal = $continuation.Replace("'", "''")
+            $body = [regex]::Replace($body, $pattern, "Set-PSReadLineOption -ContinuationPrompt '$literal'")
+        }
+
         if ($body.Trim()) {
             # UTF-8 *with* BOM is mandatory: 5.1 decodes BOM-less UTF-8 as the
             # ANSI codepage, corrupting the prompt glyphs into parse errors.

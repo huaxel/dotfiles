@@ -20,6 +20,7 @@ without pwsh, and they fail loudly instead of quietly getting slower.
 
 from __future__ import annotations
 
+import re
 import tomllib
 from pathlib import Path
 
@@ -59,6 +60,38 @@ for relative in PROFILES:
     )
 
 seven = code_only(read("powershell/7/profile.ps1"))
+
+# Resolving a tool must not fall back to Get-Command: on this host proving a tool
+# is *absent* costs ~95-107 ms, which is what made the optional-alias block cost
+# 103 ms per shell. One shim-directory listing settles the whole set.
+require(
+    "Get-ShimIndex" in seven,
+    "powershell/7/profile.ps1: tool resolution must use the shim index",
+)
+require(
+    "Get-Command" not in seven,
+    "powershell/7/profile.ps1: Get-Command is a ~10 ms PATH walk per call; "
+    "resolve through Get-ShimIndex/Get-ToolPath instead",
+)
+require(
+    "--continuation" in seven,
+    "powershell/7/profile.ps1: starship's load-time `prompt --continuation` spawn "
+    "(~73 ms/shell) must stay baked into the cache",
+)
+
+# Both shells share one starship cache file. A version mismatch makes them
+# regenerate it for each other on every start, so the markers must agree.
+version_pattern = re.compile(r"dotfiles-pwsh-cache-v(\d+)")
+versions = {}
+for relative in PROFILES:
+    source = read(relative)
+    match = version_pattern.search(source)
+    require(match is not None, f"{relative}: cache format marker missing")
+    versions[relative] = match.group(1)
+require(
+    len(set(versions.values())) == 1,
+    f"cache markers disagree between profiles ({versions}); they share the file",
+)
 
 require(
     "DOTFILES_ENABLE_ATUIN" in seven,
