@@ -55,6 +55,15 @@
       ],
       "enabled": true,
       "description": "49 EU instruments at article level: GDPR, AI Act, NIS2, DORA, Data Act. Offline corpus."
+    },
+    "ine": {
+      "command": "uv",
+      "args": [
+        "run",
+        "--directory",
+        "/home/juan/projects/ine-mcp",
+        "ine-mcp"
+      ]
     }
   }
 }
