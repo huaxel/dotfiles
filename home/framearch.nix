@@ -60,10 +60,24 @@ in
   # default "rex" name on restart. Enable the unit with
   # `systemctl --user enable rex.service` (not rex.socket: on-demand start
   # leaves the tailnet endpoint dead until something runs locally).
-  home.file.".config/systemd/user/rex.service.d/tailscale.conf".text = ''
+  #
+  # Panes inherit the server's environment, so display and clipboard behaviour
+  # is decided by the launcher instead of a hardcoded Environment= line: it sets
+  # DISPLAY only while Xwayland actually listens, otherwise asks Electron
+  # helpers for software rendering, and always lets Pi hand copies to the
+  # attached Rex client over OSC 52. See the script's header for the failure it
+  # prevents; it replaces the former hand-written
+  # rex.service.d/display.conf, which pinned panes to DISPLAY=:0 even when the
+  # host had no X server.
+  home.file.".local/bin/rex-server-framearch" = {
+    source = ../scripts/rex-server-framearch.sh;
+    executable = true;
+  };
+
+  home.file.".config/systemd/user/rex.service.d/rex-server.conf".text = ''
     [Service]
     ExecStart=
-    ExecStart=/usr/bin/rex server run --log-format text --tailscale --tailscale-hostname framearch-rex
+    ExecStart=%h/.local/bin/rex-server-framearch
   '';
 
   # Declare the enablement so a fresh build reproduces the always-on model
