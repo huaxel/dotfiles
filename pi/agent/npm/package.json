@@ -3,11 +3,11 @@
   "private": true,
   "dependencies": {
     "@juanbenjumea/pi-agy": "^0.8.4",
-    "@juanbenjumea/pi-dynamic-footer": "^0.1.15",
+    "@juanbenjumea/pi-dynamic-footer": "^0.2.0",
     "@juanbenjumea/pi-go-on": "^0.1.2",
     "@juanbenjumea/pi-provider-openference": "^0.5.0",
     "@juanbenjumea/pi-provider-usage-fetcher": "^0.3.6",
-    "@juanbenjumea/pi-vibe-acp": "^0.3.0",
+    "@juanbenjumea/pi-vibe-acp": "^0.3.2",
     "@juicesharp/rpiv-todo": "^2.4.0",
     "@mobrienv/pi-tidy-tools": "^0.5.4",
     "@narumitw/pi-goal": "^0.51.0",

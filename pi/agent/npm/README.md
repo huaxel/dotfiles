@@ -6,11 +6,13 @@ extension tree for review, since extensions run unsandboxed with provider
 credentials in the environment); `node_modules` stays machine-local/ignored.
 Do not copy registry credentials into test fixtures or track them.
 
-Version discipline: `pi/agent/settings.json` pins exact versions for every
-declared package (`npm:pkg@1.2.3`, `git:host/repo@<sha>`), so nothing upgrades
-silently. To upgrade, edit the pin, then run
-`pi update --extensions` and commit the settings, manifest and lockfile
-together.
+Version discipline: `git:` packages are pinned by sha in
+`pi/agent/settings.json`, so they cannot move silently. Registry packages are
+declared unversioned there and resolved through `pi/agent/npm/package.json`
+(caret ranges), with the committed `package-lock.json` as the frozen record.
+`pi update --all` may therefore move a dependency inside its range — it did so on
+2026-11-29 (`pi-dynamic-footer` 0.1.15 → 0.2.0, `pi-vibe-acp` 0.3.0 → 0.3.2) —
+so review that manifest/lock diff, then commit the two together.
 
 ## Safe entrypoint
 
