@@ -82,5 +82,12 @@ named `<package>-<full sha>-<subject>.patch`; the live clone is
 
   Verified on d5b5e04: `node --experimental-transform-types --test tests/*.test.ts`
   (43 pass, 6 Windows-only skips), `tsc --noEmit` clean, and a reverse `git apply
-  --check` against the live tree. The clone also carries the change as local
-  commit `b8e137e` on branch `local/status-probe-cache`.
+  --check` against the live tree.
+
+  Leave the edit **uncommitted** in the clone. `ensureGitRef` in Pi's package
+  manager resets a git package only when `HEAD` differs from the pinned sha
+  (`git reset --hard <sha>`, then dependency repair), so a dirty tree at the pin
+  survives `pi update --all`; a pin bump or a local commit triggers the reset and
+  drops the edit. A commit is the worse option: the reset moves the branch that
+  carries it, leaving the patch reachable only through the reflog. Reapply after
+  every pin bump.
