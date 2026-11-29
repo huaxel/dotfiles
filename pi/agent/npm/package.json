@@ -2,6 +2,7 @@
   "name": "pi-extensions",
   "private": true,
   "dependencies": {
+    "@foliox/transparent-compact-pi": "^0.13.5",
     "@juanbenjumea/pi-agy": "^0.8.4",
     "@juanbenjumea/pi-dynamic-footer": "^0.2.0",
     "@juanbenjumea/pi-go-on": "^0.1.2",

@@ -41,10 +41,10 @@
     "npm:@juanbenjumea/pi-go-on",
     "git:github.com/earendil-works/pi-claude-code@d5b5e04c314d3452d357174d16d10dda34daa2d2",
     "npm:@juanbenjumea/pi-vibe-acp",
-    "npm:@mobrienv/pi-tidy-tools"
+    "npm:@mobrienv/pi-tidy-tools",
+    "npm:@foliox/transparent-compact-pi@0.13.5"
   ],
   "extensions": [
-    "./extensions/continue-after-compaction.ts",
     "./extensions/git-interceptor.ts",
     "./extensions/skills-drift.ts"
   ],
