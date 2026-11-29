@@ -1,7 +1,6 @@
 # ─────────────────────────────────────────────────────────────────────
-# llama.cpp / CachyLLama — shared environment
-# Sourced by /etc/conf.d/llama.cpp (packaged) and
-#          start-cachy.sh (CachyLLama fork).
+# llama.cpp (Halo Box fork) — shared environment
+# Sourced by /etc/conf.d/llama.cpp.
 # ─────────────────────────────────────────────────────────────────────
 
 # GPU / backend

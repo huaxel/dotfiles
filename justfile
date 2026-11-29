@@ -867,15 +867,6 @@ nix-switch profile:
     # generations remain GC roots, so rollback profiles are preserved.
     nix-store --gc
 
-# Build the pinned CachyLLama binary and probe host Vulkan through nixGL.
-# This is diagnostic only; it never touches the live llama.cpp service.
-nix-test-cachy-vulkan profile="qwen-0.8b" port="18123" model="":
-    scripts/nix-cachy-smoke.sh "{{profile}}" "{{port}}" "{{model}}"
-
-# Validate the future NixOS memoryfield embedding service in isolation.
-nix-test-cachy-embed port="18140":
-    scripts/nix-cachy-embed-smoke.sh "{{port}}"
-
 # Patch Pi npm packages (tidy-tools pi-fff adapter for symlinked npm root)
 patch-pi-npm:
     bash {{dotfiles-dir}}/bin/patch-tidy-pi-fff

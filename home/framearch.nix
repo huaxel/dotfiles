@@ -2,13 +2,20 @@
 
 let
   home = config.home.homeDirectory;
+
+  # Memoryfield's embedding endpoint. Runs nixpkgs' own llama.cpp, on the CPU
+  # on purpose: nomic-embed-text is a 137M-parameter model, the GPU belongs to
+  # the host's Halo Box router build, and this keeps memory search independent
+  # of whatever llama.cpp fork the host happens to run.
+  llamaCpp = pkgs.llama-cpp;
+
   memoryfieldEmbeddingScript = pkgs.writeShellScript "memoryfield-llama-embedding" ''
     set -eu
     attempts=0
     while [ "$attempts" -lt 30 ]; do
       ip="$(${pkgs.tailscale}/bin/tailscale ip -4 2>/dev/null || true)"
       if [ -n "$ip" ]; then
-        exec /opt/cachy-llama/bin/llama-server \
+        exec ${llamaCpp}/bin/llama-server \
           --hf-repo nomic-ai/nomic-embed-text-v1.5-GGUF:Q8_0 \
           --embedding --pooling mean \
           --host "$ip" --port 8001 \

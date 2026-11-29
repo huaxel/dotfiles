@@ -200,8 +200,8 @@ scripts\deploy-windows.ps1`. Existing regular files are preserved with a
   not delete the bootstrap path or re-add a duplicate.
 
 The physical host's CachyOS kernel, AMD/AI drivers, AUR packages, model
-the generated model preset, and custom `/opt/cachy-llama` runtime remain
-outside Home Manager. Host-specific static presets are now owned by their
+the generated model preset, and the external Halo Box llama.cpp runtime
+remain outside Home Manager. Host-specific static presets are now owned by their
 matching profiles (`models-laptop.ini` on framearch and `models-macbook.ini`
 on macOS).
 The model router is rendered by a Home Manager activation script, while
@@ -210,22 +210,12 @@ and `/etc` configuration require a later NixOS decision, not Home Manager alone.
 
 ## NixOS readiness audit
 
-The live router uses `/opt/cachy-llama/bin/llama-server`, revision
-`c1627fa4b+26358`. The source is Juan's fork at
-`github:huaxel/CachyLLama`; the flake pins the matching `c1627fa4b8526fe146bccb3ca228f3dd0838517c` commit and exposes its Vulkan package as
-`legacyPackages.x86_64-linux.cachyLlamaVulkan`.
-
-Build and smoke-test it deliberately, not as part of normal Home Manager
-activation:
-
-```bash
-nix build '.#legacyPackages.x86_64-linux.cachyLlamaVulkan'
-just nix-test-cachy-vulkan qwen-0.8b
-```
-
-The smoke test uses a nixGL bridge to expose the host RADV device and does not
-touch the live service. The embedding smoke test can be run independently
-with `just nix-test-cachy-embed`. NixOS still depends on Vulkan/RADV,
+The live router runs the host's Halo Box build
+(`halo-box/strix-llama.cpp`, the Strix Halo llama.cpp fork). The flake neither
+pins nor builds it: it is an external, host-owned artifact. The Memoryfield
+embedding service is the exception — it runs nixpkgs' own `pkgs.llama-cpp` on
+the CPU, so memory search never depends on a fork build.
+NixOS still depends on Vulkan/RADV,
 render-group permissions, a separate `/mnt/ai_models` filesystem, and
 model-specific cache paths.
 
@@ -252,68 +242,35 @@ This must be tested from a separate bootable NixOS installation or rollback
 path. Do not replace the running Arch system in place as part of the Home
 Manager pilot.
 
-The intended service contract, disposable host definition, and hardware/kernel
-tuning now live on the `nixos-framearch-future` branch (`nixos/framearch-ai.nix`
-exported as `nixosModules.framearchAi`, `nixos/framearch.nix` exposing
-`nixosConfigurations.framearch`, `nixos/framearch-hardware.nix` with the AMD
-graphics, render/video/audio groups, kernel tuning, and the opt-in model-storage
-mount `/dev/disk/by-uuid/fcef66f9-3a98-42ff-83f6-890cb249a22e` at `/mnt/ai_models`).
-The host selects the pinned package with `services.juan.framearchAi.package`;
-leaving that option null preserves the external `/opt/cachy-llama` fallback.
-The mount declaration still needs a bootable NixOS rollback test. The Home
-Manager embedding service is enabled by default on framearch, but has an
-explicit opt-out for the future NixOS system-service handoff. The standalone
-secret fallback is used only when sops-nix is not active, preventing duplicate
-secret writers from overwriting the managed destinations.
+### State of the system-side work
 
-### Bootable test checklist
+Main carries no NixOS system configuration for framearch. The draft branch that
+once held it — `nixos-framearch-future`: `nixosModules.framearchAi`,
+`nixosConfigurations.framearch`, and a hardware module with the AMD groups,
+kernel tuning, and the opt-in `/mnt/ai_models` mount on
+`/dev/disk/by-uuid/fcef66f9-3a98-42ff-83f6-890cb249a22e` — no longer exists
+locally or on the remote, and the flake no longer exports the llama.cpp package
+it selected. The service contract it encoded is still the target:
 
-Use a disposable VM or separate bootable disk; do not replace the current Arch
-root. Check out the `nixos-framearch-future` branch first — main no longer
-evaluates the host. Then evaluate and build its system or VM artifact deliberately:
+- the router and embedding services run as the login user, not root, with the
+  render/video/audio groups;
+- the environment carries `LLAMA_ARG_MODELS_PRESET`;
+- the port-80 socat forwarder runs as that user with only `CAP_NET_BIND_SERVICE`;
+- the embedding wrapper retries Tailscale address discovery and fails closed;
+- the model mount is `nofail`, so an absent disk cannot block boot;
+- `services.juan.framearchUser.enableMemoryfieldEmbed = false` in the Home
+  Manager profile avoids the port conflict once NixOS owns the system service;
+- the standalone secret fallback is used only when sops-nix is not active, so
+  two writers never target the same managed destination.
 
-```bash
-git checkout nixos-framearch-future
-nix eval '.#nixosConfigurations.framearch.config.system.build.toplevel.drvPath'
-nix build '.#nixosConfigurations.framearch.config.system.build.toplevel'
-# For a disposable VM, build and run the generated result/\"bin/run-*-vm\".
-nix build '.#nixosConfigurations.framearch.config.system.build.vm'
-```
-
-On the branch, for a custom future host, import both exported modules and pass the pinned package explicitly:
-
-```nix
-imports = [
-  inputs.self.nixosModules.framearchAi
-  inputs.self.nixosModules.framearchHardware
-];
-
-services.juan.framearchHardware = {
-  enable = true;
-  enableModelStorage = true;
-};
-services.juan.framearchAi = {
-  enable = true;
-  package = inputs.self.legacyPackages.x86_64-linux.cachyLlamaVulkan;
-};
-```
-
-Before enabling the system services, set
-`services.juan.framearchUser.enableMemoryfieldEmbed = false` in the Home
-Manager profile. Then build, inspect, boot, test health/embedding endpoints,
-and verify rollback before making the new system the default boot entry.
-
-A disposable VM has validated the service layer with the pinned package
-enabled: all three units install, the router and embedding services run as
-`juan` (not root) with the render/video/audio groups, `ExecStart` resolves to
-the store-path `llama-server` and actually executes (restart loop on the
-absent model preset, as expected without the real disk), the environment
-carries `LLAMA_ARG_MODELS_PRESET`, the socat forwarder binds port 80 as a
-non-root user via `CAP_NET_BIND_SERVICE`, the embedding wrapper exhausts its
-Tailscale retry loop and fails closed, and the `nofail` model mount does not
-block boot when the disk is absent. Still untested: real AMD Vulkan
-passthrough, the physical `/mnt/ai_models` disk, real inference, and the
-external `/opt/cachy-llama` fallback.
+A disposable VM once exercised that service layer (all three units installed, the
+services ran as the login user with the render/video/audio groups, the socat
+forwarder bound port 80 via `CAP_NET_BIND_SERVICE`, the embedding wrapper failed
+closed, and the `nofail` mount let boot continue without the disk), but that
+harness went with the branch. Real AMD Vulkan passthrough, the physical
+`/mnt/ai_models` disk, and real inference were never validated. Rebuilding it
+needs a disposable VM or a separate bootable disk, never an in-place replacement
+of the running Arch root.
 
 ## Ownership rules
 

@@ -28,7 +28,8 @@ either host; activation needs separate review.
 
 ## Per-host notes
 
-- **framearch** owns `/opt/cachy-llama`, `/mnt/ai_models` (ext4, UUID
+- **framearch** owns the external Halo Box llama-server build
+  (`halo-box/strix-llama.cpp`, managed outside Home Manager), `/mnt/ai_models` (ext4, UUID
   `fcef66f9…`), the Home Manager `memoryfield-embed` user service, and the
   Niri session. Bar: Noctalia experiment in progress, waybar kept as the
   revert path (`config-linux/niri/config.kdl`).

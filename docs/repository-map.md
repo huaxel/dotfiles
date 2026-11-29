@@ -12,9 +12,6 @@ Keep deployment paths stable; organize new material under the matching area belo
   settings and the PowerShell profiles are merged/generated rather than
   linked so machine-local state is never overwritten.
 - `scripts/deploy-secrets.*` — platform-specific sops/age secret materialization.
-- `nixos/` — only the shared `cachy-llama-package.nix` (live: feeds the
-  `legacyPackages` smoke-test derivations). The future NixOS system modules
-  live on the `nixos-framearch-future` branch, not on main.
 - `nixos-wsl/` — the NixOS WSL distro's system modules (`/etc/nixos/*.nix`:
   `configuration.nix` plus `development-tools`, `workstation-baseline`,
   `arch-tools`, `tailnet`). This distro has no flake and takes

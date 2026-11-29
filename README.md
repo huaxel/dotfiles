@@ -18,7 +18,7 @@ cd $HOME\dotfiles; .\bootstrap.ps1
 
 **Existing age key?** Restore it to `~/.config/sops/age/keys.txt` before bootstrap. Otherwise, a new key is generated and must be added to `.sops.yaml` before secrets can be decrypted. See [Secrets](secrets/README.md).
 
-Linux bootstrap leaves host-specific `/etc` configuration untouched. Use `INSTALL_SYSTEM_CONFIG=1 ./bootstrap.sh` only on the designated inference host. The NixOS migration is on `nixos-framearch-future`; do not activate it on Arch.
+Linux bootstrap leaves host-specific `/etc` configuration untouched. Use `INSTALL_SYSTEM_CONFIG=1 ./bootstrap.sh` only on the designated inference host. There is no NixOS system configuration on `main`; see [NixOS migration](docs/nix-migration.md) for what a switch would require.
 
 ## Useful commands
 

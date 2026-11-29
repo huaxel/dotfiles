@@ -14,16 +14,10 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
-    cachy-llama = {
-      url = "github:huaxel/UmaLLama/c1627fa4b8526fe146bccb3ca228f3dd0838517c";
-      inputs.nixpkgs.follows = "nixpkgs";
-      flake = true;
-    };
-
-    # nixgl is only needed for Vulkan smoke tests on the current Arch host.
+    # nixgl wraps Noctalia so nix OpenGL apps run on this Arch host's mesa.
     # Kept as an explicit input so it's available, but not pulled into the
-    # flake evaluation graph for Darwin or non-Vulkan builds — the package is
-    # only referenced in legacyPackages (evaluation-only), never in homeConfigurations.
+    # flake evaluation graph for Darwin or non-Vulkan builds — the wrapper is
+    # only referenced from framearch's module and legacyPackages.
     nixgl.url = "github:guibou/nixGL/b6105297e6f0cd041670c3e8628394d4ee247ed5";
 
     # Noctalia v5 desktop shell for the framearch niri experiment.
@@ -36,14 +30,8 @@
     rex.url = "https://pkgs.superlogical.com/rex/nix/preview.tar.gz";
   };
 
-  outputs = { nixpkgs, home-manager, sops-nix, cachy-llama, nixgl, noctalia, rex, ... }:
+  outputs = { nixpkgs, home-manager, sops-nix, nixgl, noctalia, rex, ... }:
     let
-      cachyLlamaVulkan = nixpkgs.legacyPackages.x86_64-linux.callPackage
-        ./nixos/cachy-llama-package.nix {
-          cachySource = cachy-llama.outPath;
-          useVulkan = true;
-        };
-
       mkAnsiblePlaybookApp = system:
         let ansible = nixpkgs.legacyPackages.${system}.ansible;
         in {
@@ -88,9 +76,8 @@
         };
 
     in {
-      # Kept under legacyPackages so `nix flake check` validates the module
-      # without compiling the large Vulkan/WebUI derivation on every change.
-      legacyPackages.x86_64-linux.cachyLlamaVulkan = cachyLlamaVulkan;
+      # Evaluation-only helper: `nix flake check` validates it without
+      # compiling anything for hosts that never run it.
       legacyPackages.x86_64-linux.nixVulkanIntel =
         nixgl.packages.x86_64-linux.nixVulkanIntel;
 
