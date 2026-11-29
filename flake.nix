@@ -126,6 +126,9 @@
           packages = with pkgs; [
             bun
             deno
+            # Provides the full-history secret scan (`just check-secret-history`);
+            # without it the gate silently skips that step.
+            gitleaks
             just
             jq
             nodejs
