@@ -409,6 +409,9 @@ check-secrets:
     echo "  Checked $count encrypted secrets"
     if [ "$errors" -gt 0 ]; then echo "  ❌ $errors secrets have issues"; exit 1; fi
     echo "  ✅ All secrets decryptable"
+    # The pre-commit hook's key-set guard: one host's plaintext must not delete
+    # or comment out keys the shared .enc carries for every other machine.
+    if ! bash scripts/tests/pre-commit-secrets-guard.test.sh; then errors=$((errors + 1)); fi
     # Recipient parity (.sops.yaml vs each .enc) plus label coverage
     # (every recipient documented in a `#` comment; UNCONFIRMED warns only).
     if ! python3 scripts/check-secrets-recipients.py --labels .sops.yaml secrets/*.enc; then

@@ -51,6 +51,22 @@ sha256_file() {
     fi
 }
 
+# env_key_names <file>
+# Sorted, unique variable names in an environment.d-style file. A commented-out
+# assignment still counts: disabling a key on one host is a fleet-wide change
+# too, so the key must stay visible to the comparison below.
+env_key_names() {
+    { grep -oE '^#?[A-Za-z_][A-Za-z0-9_]*=' "$1" 2>/dev/null || true; } \
+        | sed 's/=$//; s/^#//' | LC_ALL=C sort -u
+}
+
+# env_active_key_names <file>
+# Same, but only assignments that are actually in effect (no leading `#`).
+env_active_key_names() {
+    { grep -oE '^[A-Za-z_][A-Za-z0-9_]*=' "$1" 2>/dev/null || true; } \
+        | sed 's/=$//' | LC_ALL=C sort -u
+}
+
 # encrypt_secret <live plaintext path> <enc basename without .enc>
 # Only re-encrypts when the plaintext content actually changes (tracked via
 # a SHA256 sidecar).  Without this guard, sops's random nonce produces
@@ -72,15 +88,56 @@ encrypt_secret() {
     fi
 
     echo "🔐 Auto-encrypting $name from $live..."
-    # Plaintext staging copy: created private and removed on every exit path,
-    # including an interrupted or failed commit.
-    local staging
-    staging="$(umask 077; mktemp "$SECRETS_DIR/.tmp.$name.XXXXXX")" || return 1
-    trap 'rm -f "$staging"' RETURN
-    local tmpout
-    tmpout="$(mktemp)" || return 1
-    trap 'rm -f "$staging" "$tmpout"' RETURN
+    # Private scratch dir: the plaintext staging copy, the ciphertext and the
+    # key-set lists live here and are removed on every exit path, including an
+    # interrupted or failed commit.
+    local work
+    work="$(umask 077; mktemp -d)" || return 1
+    trap 'rm -rf "$work"' RETURN
+    local staging="$work/$name.plain" tmpout="$work/out.enc"
     cp "$live" "$staging"
+
+    # Key-set guard: the plaintext is ONE host's view, but the .enc is shared
+    # with every machine. A host whose file is missing keys — or has them
+    # commented out — would otherwise delete or disable them fleet-wide on its
+    # next commit, silently. 2026-11-29: a host with no sidecar and a divergent
+    # local file was one commit away from replacing the fleet's file.
+    # Plain `grep -vxF` set arithmetic, not `comm`: git-bash on Windows has no
+    # comm, and these lists are tiny.
+    if [ -f "$enc" ]; then
+        if sops --decrypt --input-type binary "$enc" >"$work/enc.plain" 2>/dev/null; then
+            env_key_names "$work/enc.plain" >"$work/enc.keys"
+            env_key_names "$staging" >"$work/host.keys"
+            env_active_key_names "$work/enc.plain" >"$work/enc.active"
+            env_active_key_names "$staging" >"$work/host.active"
+            local dropped deactivated added
+            dropped="$(grep -vxF -f "$work/host.keys" "$work/enc.keys" || true)"
+            deactivated="$(grep -vxF -f "$work/host.active" "$work/enc.active" \
+                | grep -xF -f "$work/host.keys" || true)"
+            added="$(grep -vxF -f "$work/enc.keys" "$work/host.keys" || true)"
+            if [ -n "$dropped" ] || [ -n "$deactivated" ]; then
+                if [ "${ALLOW_SECRET_KEY_DROP:-}" = "1" ]; then
+                    echo "   ⚠️  $name: rewriting the shared secret anyway (ALLOW_SECRET_KEY_DROP=1):"
+                    [ -n "$dropped" ] && echo "$dropped" | sed 's/^/        removed:     /'
+                    [ -n "$deactivated" ] && echo "$deactivated" | sed 's/^/        commented:   /'
+                else
+                    echo "   ❌ $name: this host's plaintext would change $enc fleet-wide:"
+                    [ -n "$dropped" ] && echo "$dropped" | sed 's/^/        removed:     /'
+                    [ -n "$deactivated" ] && echo "$deactivated" | sed 's/^/        commented:   /'
+                    echo "      Every machine that pulls loses these keys. Fix $live,"
+                    echo "      or set ALLOW_SECRET_KEY_DROP=1 to re-encrypt anyway."
+                    return 1
+                fi
+            fi
+            if [ -n "$added" ]; then
+                echo "   ℹ  $name: adding keys only this host has:"
+                echo "$added" | sed 's/^/        /'
+            fi
+        else
+            echo "   ⚠️  $name: cannot decrypt $enc to compare key sets — re-encrypting unverified"
+        fi
+    fi
+
     if sops --encrypt --input-type binary "$staging" >"$tmpout"; then
         mv "$tmpout" "$enc"
         mkdir -p "$SECRETS_DIR/.state"

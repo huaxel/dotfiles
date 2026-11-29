@@ -155,3 +155,26 @@ git config core.hooksPath .githooks
 ```
 
 `bootstrap.sh` does this automatically.
+
+### The key-set guard (one host must not rewrite the fleet's keys)
+
+`environment.d.enc` is a snapshot of whichever host committed last, so a host
+whose local `99-environment.conf` is missing keys — or has them commented out —
+would otherwise delete or disable them for **every** machine on its next commit.
+Before encrypting, the hook decrypts the committed `.enc` and refuses the commit
+when the plaintext removes or comments out a key the `.enc` still carries:
+
+```
+   ❌ environment.d: this host's plaintext would change secrets/environment.d.enc fleet-wide:
+        removed:     NOUS_API_KEY
+        commented:   MISTRAL_API_KEY
+      Every machine that pulls loses these keys. Fix ~/.config/environment.d/99-environment.conf,
+      or set ALLOW_SECRET_KEY_DROP=1 to re-encrypt anyway.
+```
+
+Keys that exist only on this host are added, with a note naming them. When the
+removal is intentional (a revoked key), `ALLOW_SECRET_KEY_DROP=1 git commit …`
+re-encrypts and echoes what it dropped. A host that cannot decrypt the `.enc`
+(no age key) gets a warning and the previous unverified behaviour, so it stays
+able to commit. `scripts/tests/pre-commit-secrets-guard.test.sh` covers all of
+those paths and runs inside `just check-secrets`.
