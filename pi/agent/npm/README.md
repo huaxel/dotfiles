@@ -54,19 +54,31 @@ New versions must be reviewed before updating these checks/patches. This workflo
 covers the versioned patch set only; the optional `bin/patch-tidy-pi-fff` adapter
 transform remains separate and is not automatically executed.
 
-## Verification
+## Git-sourced packages
 
-```bash
-python3 scripts/tests/pi-npm-patches.test.py
-PI_PATCH_REHEARSE=1 python3 scripts/tests/pi-npm-patches.test.py
-```
+`apply-patches.py` only rewrites `node_modules/<name>/…` and rejects any other
+patch filename, so `git:` packages are outside the inventory above:
+`install-and-patch.sh patch` will not restore them, and a pin bump can drop their
+local edits silently. Their reviewed patches live in `pi/agent/git-patches/`,
+named `<package>-<full sha>-<subject>.patch`; the live clone is
+`pi/agent/git/` (ignored by Git, so the patch file is the only tracked record).
 
-The default tests are offline and run in `just ci`. The opt-in rehearsal uses a
-fresh temporary npm installation pinned to the supported direct versions, with a
-controlled root postinstall sentinel to prove hooks stay disabled. It verifies
-that freshly patched pi-memory source matches the current reviewed live source,
-then verifies idempotence/readiness. It never reinstalls or mutates the live
-package tree. Its lockfile is generated for the rehearsal, so this does not
-prove reproducibility of the entire transitive dependency tree across time.
-The live tree is a comparison reference, not a replacement for reviewing the
-patch; tests do not certify all extension runtime behavior.
+- **pi-claude-code d5b5e04:** `src/provider.ts` caches the availability probe: a
+  successful logged-in result is reused for 3 s per cwd/env, and concurrent
+  checks join one in-flight probe, instead of re-running the Claude Code CLI for
+  every check while Pi builds the model list. Auth, OAuth refresh and explicit
+  status commands keep their own paths. Upstream `main` (`70abb65`) has no
+  equivalent, so this is local-only. Patch:
+  `pi/agent/git-patches/pi-claude-code-d5b5e04c314d3452d357174d16d10dda34daa2d2-auth-probe.patch`
+  (recorded 2026-11-18). Reapply from this repository's root after any pin bump,
+  and regenerate it when the pin changes:
+
+  ```bash
+  git -C pi/agent/git/github.com/earendil-works/pi-claude-code \
+    apply "$(pwd)/pi/agent/git-patches/pi-claude-code-d5b5e04c314d3452d357174d16d10dda34daa2d2-auth-probe.patch"
+  ```
+
+  Verified on d5b5e04: `node --experimental-transform-types --test tests/*.test.ts`
+  (43 pass, 6 Windows-only skips), `tsc --noEmit` clean, and a reverse `git apply
+  --check` against the live tree. The clone also carries the change as local
+  commit `b8e137e` on branch `local/status-probe-cache`.
