@@ -1,4 +1,6 @@
-// Behavioral tests for continue-after-compaction.ts.
+// Behavioral tests for continue-after-compaction.ts.disabled.
+// The extension is retired (transparent-compact owns compaction) but kept correct
+// for re-enabling; the .disabled suffix keeps Pi from discovering it.
 import { registerHooks } from "node:module";
 import { resolve } from "./pi-resolve-hook.mjs";
 import { assert, fakeClock, makeCtx, makePiHarness, runTests } from "./pi-test-harness.mjs";
@@ -10,7 +12,7 @@ const {
   default: continueAfterCompaction,
   installContinueAfterCompaction,
   shouldContinueAfterCompaction,
-} = await import(new URL("./continue-after-compaction.ts", import.meta.url));
+} = (await import("./continue-after-compaction-test-source.mjs")).continueAfterCompactionModule;
 
 function compactionEvent(reason, willRetry = false, id = "compaction-1") {
   return {
