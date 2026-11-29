@@ -181,7 +181,12 @@ encrypt_secret() {
         fi
     fi
 
-    if sops --encrypt --input-type binary "$staging" >"$tmpout"; then
+    # sops resolves creation rules from the input path, and the staging copy
+    # lives in a scratch dir outside the repo — so the rule `secrets.*$` never
+    # matched and every commit that touched a secret died with "no matching
+    # creation rules found". --filename-override pins rule matching to the real
+    # destination instead of the temporary path.
+    if sops --encrypt --input-type binary --filename-override "$enc" "$staging" >"$tmpout"; then
         mv "$tmpout" "$enc"
         mkdir -p "$SECRETS_DIR/.state"
         echo "$current_hash" >"$hash_file"
