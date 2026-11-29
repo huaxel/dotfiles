@@ -67,6 +67,37 @@ env_active_key_names() {
         | sed 's/=$//' | LC_ALL=C sort -u
 }
 
+# sha256_text <string>
+# Hash a value that never touches disk as its own file.
+sha256_text() {
+    if command -v sha256sum &>/dev/null; then
+        printf '%s' "$1" | sha256sum | awk '{print $1}'
+    elif command -v shasum &>/dev/null; then
+        printf '%s' "$1" | shasum -a 256 | awk '{print $1}'
+    elif command -v gsha256sum &>/dev/null; then
+        printf '%s' "$1" | gsha256sum | awk '{print $1}'
+    else
+        return 1
+    fi
+}
+
+# env_active_value_hashes <file>
+# "KEY<TAB>sha256(value)" for assignments in effect, sorted by key. Values are
+# never printed — only their hashes are compared.
+env_active_value_hashes() {
+    local line
+    while IFS= read -r line; do
+        case "$line" in
+            ''|'#'*) continue ;;
+        esac
+        case "$line" in
+            *=*) ;;
+            *) continue ;;
+        esac
+        printf '%s\t%s\n' "${line%%=*}" "$(sha256_text "${line#*=}")"
+    done <"$1" | LC_ALL=C sort
+}
+
 # encrypt_secret <live plaintext path> <enc basename without .enc>
 # Only re-encrypts when the plaintext content actually changes (tracked via
 # a SHA256 sidecar).  Without this guard, sops's random nonce produces
@@ -110,11 +141,21 @@ encrypt_secret() {
             env_key_names "$staging" >"$work/host.keys"
             env_active_key_names "$work/enc.plain" >"$work/enc.active"
             env_active_key_names "$staging" >"$work/host.active"
-            local dropped deactivated added
+            local dropped deactivated added changed reactivated
             dropped="$(grep -vxF -f "$work/host.keys" "$work/enc.keys" || true)"
             deactivated="$(grep -vxF -f "$work/host.active" "$work/enc.active" \
                 | grep -xF -f "$work/host.keys" || true)"
             added="$(grep -vxF -f "$work/enc.keys" "$work/host.keys" || true)"
+            # Values are hashed, never printed. A changed token is not a reason to
+            # block (rotations are legitimate) but it must not be silent either:
+            # this is how one host's MISTRAL_API_KEY propagated to the fleet.
+            env_active_value_hashes "$work/enc.plain" >"$work/enc.values"
+            env_active_value_hashes "$staging" >"$work/host.values"
+            changed="$(awk -F'\t' 'NR==FNR { h[$1]=$2; next }
+                                 ($1 in h) && h[$1] != $2 { print $1 }' \
+                           "$work/enc.values" "$work/host.values")"
+            reactivated="$(grep -vxF -f "$work/enc.active" "$work/host.active" \
+                | grep -xF -f "$work/enc.keys" || true)"
             if [ -n "$dropped" ] || [ -n "$deactivated" ]; then
                 if [ "${ALLOW_SECRET_KEY_DROP:-}" = "1" ]; then
                     echo "   ⚠️  $name: rewriting the shared secret anyway (ALLOW_SECRET_KEY_DROP=1):"
@@ -129,9 +170,11 @@ encrypt_secret() {
                     return 1
                 fi
             fi
-            if [ -n "$added" ]; then
-                echo "   ℹ  $name: adding keys only this host has:"
-                echo "$added" | sed 's/^/        /'
+            if [ -n "$added" ] || [ -n "$changed" ] || [ -n "$reactivated" ]; then
+                echo "   ℹ  $name: this host's values reach every machine that pulls:"
+                [ -n "$reactivated" ] && echo "$reactivated" | sed 's/^/        re-enabled:  /'
+                [ -n "$changed" ] && echo "$changed" | sed 's/^/        changed:     /'
+                [ -n "$added" ] && echo "$added" | sed 's/^/        added:       /'
             fi
         else
             echo "   ⚠️  $name: cannot decrypt $enc to compare key sets — re-encrypting unverified"

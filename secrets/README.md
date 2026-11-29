@@ -172,9 +172,22 @@ when the plaintext removes or comments out a key the `.enc` still carries:
       or set ALLOW_SECRET_KEY_DROP=1 to re-encrypt anyway.
 ```
 
+A host whose file is missing keys — or has them
+commented out — is refused, because the next pull deletes or disables them
+elsewhere. Keys this host adds, re-enables, or whose value it changes are
+reported (value changes are legitimate rotations, so they commit):
+
+```
+   ℹ  environment.d: this host's values reach every machine that pulls:
+        re-enabled:  MISTRAL_API_KEY
+        changed:     API_SPORTS_KEY, CLOUDFLARE_API_TOKEN
+        added:       NOUS_API_KEY
+```
+
 Keys that exist only on this host are added, with a note naming them. When the
 removal is intentional (a revoked key), `ALLOW_SECRET_KEY_DROP=1 git commit …`
 re-encrypts and echoes what it dropped. A host that cannot decrypt the `.enc`
 (no age key) gets a warning and the previous unverified behaviour, so it stays
-able to commit. `scripts/tests/pre-commit-secrets-guard.test.sh` covers all of
-those paths and runs inside `just check-secrets`.
+able to commit. Values are compared by hash and never printed.
+`scripts/tests/pre-commit-secrets-guard.test.sh` covers all of those paths and
+runs inside `just check-secrets`.

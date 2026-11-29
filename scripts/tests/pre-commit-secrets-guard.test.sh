@@ -144,6 +144,32 @@ run_hook FAKE_SOPS_DECRYPT_FAIL=1
 grep -q 'unverified' "$PRINTED" || fail "undecryptable .enc should be flagged"
 echo "  ✅ warns (does not block) when the .enc cannot be decrypted"
 
+# 7. A changed value is a legitimate rotation, so it commits — but it is named,
+#    because that is how one host's key silently became the fleet's.
+reset_case 'FOO=one
+BAR=two
+' 'FOO=CHANGED
+BAR=two
+'
+run_hook
+[ "$RC" -eq 0 ] || fail "a changed value should not block the commit"
+[ -e "$MARKER" ] || fail "a changed value should re-encrypt"
+CHANGED_LINE=$(sed -n 's/^ *changed: *//p' "$PRINTED")
+[ "$CHANGED_LINE" = "FOO" ] || fail "only FOO changed, got: '$CHANGED_LINE'"
+echo "  ✅ reports a changed value, naming only the key that changed"
+
+# 8. Re-enabling a key another host commented out is a fleet-wide switch too.
+reset_case 'FOO=one
+#BAR=two
+' 'FOO=one
+BAR=two
+'
+run_hook
+[ "$RC" -eq 0 ] || fail "re-enabling a key should not block the commit"
+REACTIVATED_LINE=$(sed -n 's/^ *re-enabled: *//p' "$PRINTED")
+[ "$REACTIVATED_LINE" = "BAR" ] || fail "BAR should be reported as re-enabled, got: '$REACTIVATED_LINE'"
+echo "  ✅ reports a re-enabled key"
+
 bash -n "$HOOK" || fail "hook has shell syntax errors"
 
 echo "pre-commit secrets guard checks passed"
