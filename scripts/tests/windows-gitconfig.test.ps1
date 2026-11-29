@@ -30,7 +30,9 @@ try {
                 $saved = @('[user]', "`tname = Test User", "`temail = test@example.invalid", '[alias]', "`tname = NOT THE USER") -join $newline
                 [System.IO.File]::WriteAllText($backup, $saved)
             } elseif (Test-Path -LiteralPath $backup) {
-                Remove-Item -LiteralPath $backup
+                # -Force: on Unix the leading dot makes the file hidden, and
+                # Remove-Item refuses hidden items without it.
+                Remove-Item -LiteralPath $backup -Force
             }
             Render-WindowsGitConfig
             $output = Join-Path $fixture "rendered.gitconfig"

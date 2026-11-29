@@ -132,6 +132,10 @@
             just
             jq
             nodejs
+            # The Windows checks (`check-windows`) AST-parse every tracked .ps1
+            # and run two PowerShell suites; without pwsh they silently degrade
+            # to static-only checks.
+            powershell
             nushell
             python
             rsync

@@ -54,7 +54,7 @@ require("Microsoft\\Windows Terminal\\settings.json" in deploy, "Unpackaged Wind
 require("function Render-WindowsTerminalSettings" in deploy, "Windows Terminal settings are not merged")
 require('Source = "windows-terminal' not in deploy, "Windows Terminal settings must be merged, never copied over local edits")
 require("function Render-ClinkStarship" in deploy, "cmd.exe Starship support through Clink is not deployed")
-require("clink\starship.lua" in deploy, "Clink Starship hook target is missing")
+require(r"clink\starship.lua" in deploy, "Clink Starship hook target is missing")
 require("clink autorun install" in deploy, "cmd.exe AutoRun is never configured")
 require("Microsoft.WindowsTerminal_8wekyb3d8bbwe" in deploy, "Store Windows Terminal settings path is missing")
 require("Get-AppxPackage -Name Microsoft.WindowsTerminal" in deploy, "Windows Terminal install type is not detected")

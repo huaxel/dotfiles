@@ -195,7 +195,10 @@ function Render-WindowsGitConfig {
 
     # Dotter used to fill these. Recover the existing identity from the most
     # recent preserved config, if present; otherwise leave identity unset.
-    $identityBackup = Get-ChildItem -LiteralPath $HOME -Filter ".gitconfig.dotfiles-backup-*" -File -ErrorAction SilentlyContinue |
+    # -Force is required: on Unix the leading dot makes these files hidden, and
+    # without it the discovery silently finds nothing (identity then dropped)
+    # whenever this renderer runs off Windows, e.g. the cross-platform test.
+    $identityBackup = Get-ChildItem -LiteralPath $HOME -Filter ".gitconfig.dotfiles-backup-*" -File -Force -ErrorAction SilentlyContinue |
         Sort-Object LastWriteTime -Descending | Select-Object -First 1
     $userName = $null
     $userEmail = $null
