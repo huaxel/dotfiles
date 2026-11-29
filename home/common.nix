@@ -53,6 +53,18 @@ in
   );
   home.stateVersion = "24.11";
 
+  # Both flake inputs follow their upstream development branches (Home Manager
+  # `master`, nixpkgs `nixos-unstable`), so their release *labels* drift for a
+  # few weeks after every NixOS release: nixpkgs-unstable already reports the
+  # upcoming release (27.05 once 26.11 shipped) while Home Manager's
+  # `release.json` still names the release it is about to cut (26.11). The
+  # check cannot tell that transient label lag from a genuinely mismatched
+  # branch (e.g. an HM release branch with unstable nixpkgs), so the warning is
+  # noise here and is disabled deliberately, not to paper over a real mismatch.
+  # Revisit: drop this line once home-manager's `release.json` on master reads
+  # 27.05, after which the check compares equal again.
+  home.enableNixpkgsReleaseCheck = false;
+
   imports = [ ./nix-rust.nix ];
 
   home.packages = with pkgs; [

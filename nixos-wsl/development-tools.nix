@@ -10,7 +10,10 @@
     # Meridian must receive a reviewed package-manager upgrade before use.
     nodejs_24
     bun
-    deno
+    # deno comes from home-manager (home/common.nix). nixpkgs 26.05 ships deno
+    # 2.9.8 with no cache.nixos.org path and a rusty-v8 build that fails on this
+    # host, so a system-level copy blocks `nixos-rebuild switch` for a binary
+    # already on juan's PATH. Same 2.9.8 either way; one owner.
     python313
     uv
 
