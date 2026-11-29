@@ -646,10 +646,19 @@ function degrade(
 
 // ── wiring ────────────────────────────────────────────────────────────────
 
-const STATE_DIR =
-  process.env.PI_CTX_PROJECTION_STATE ??
-  `${process.env.XDG_STATE_HOME ?? `${process.env.HOME ?? ""}/.local/state`}/pi-context-projection`;
-export const LOG_PATH = `${STATE_DIR}/context-projection.log`;
+/**
+ * Resolved per call, not at import: the environment can change between a
+ * session's start and its first request (and tests set it after loading).
+ */
+export function logPath(): string {
+  const dir =
+    process.env.PI_CTX_PROJECTION_STATE ??
+    `${process.env.XDG_STATE_HOME ?? `${process.env.HOME ?? ""}/.local/state`}/pi-context-projection`;
+  return `${dir}/context-projection.log`;
+}
+
+/** Rotate instead of growing forever: the log is advisory, not an archive. */
+export const LOG_MAX_BYTES = 5 * 1024 * 1024;
 
 function modeFromEnv(): ProjectionMode {
   const raw = (process.env.PI_CTX_PROJECTION ?? "").trim().toLowerCase();
@@ -772,18 +781,22 @@ export default function (pi: ExtensionAPI) {
       `  actions: ${report.reasoningDropped} reasoning, ${report.imagesElided} images, ` +
         `${report.resultsElided} results, ${report.argsTruncated} args`,
     );
-    lines.push(`  log: ${LOG_PATH}`);
+    lines.push(`  log: ${logPath()}`);
     commandCtx.ui.notify(lines.join("\n"), "info");
   }
 }
 
-async function appendLog(report: ProjectionReport, mode: ProjectionMode): Promise<void> {
+/** Append one measurement line, rotating the file at LOG_MAX_BYTES. */
+export async function appendLog(report: ProjectionReport, mode: ProjectionMode): Promise<void> {
   try {
-    const { appendFile, mkdir } = await import("node:fs/promises");
+    const { appendFile, mkdir, rename, stat } = await import("node:fs/promises");
     const { dirname } = await import("node:path");
-    await mkdir(dirname(LOG_PATH), { recursive: true });
+    const target = logPath();
+    await mkdir(dirname(target), { recursive: true });
+    const size = await stat(target).then((info) => info.size, () => 0);
+    if (size >= LOG_MAX_BYTES) await rename(target, `${target}.old`).catch(() => {});
     await appendFile(
-      LOG_PATH,
+      target,
       `${JSON.stringify({
         at: new Date().toISOString(),
         mode,
