@@ -15,6 +15,7 @@
     ./workstation-baseline.nix
     ./arch-tools.nix
     ./tailnet.nix
+    ./socks-proxy.nix
   ];
 
   wsl.enable = true;

@@ -149,3 +149,7 @@ windows-terminal/settings.local.json
 # Machine-local Pi settings (local-path packages, machine ids). Merged by
 # scripts/pi-settings-merge.mjs; the clean filter keeps these out of commits.
 pi/agent/settings.local.json
+
+# Nix build outputs (`nix build .#…`, `nixos-rebuild build` leave these in the repo root).
+/result
+/result-*
