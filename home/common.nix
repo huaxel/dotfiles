@@ -80,6 +80,9 @@ in
     git
     delta
     git-lfs
+    # Referenced by `just check-secret-history` and the pre-commit staged scan;
+    # both silently skip the scan when it is missing.
+    gitleaks
     glow
     jq
     just
