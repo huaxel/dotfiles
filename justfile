@@ -41,7 +41,13 @@ nushell-setup:
 
 # ──────────── Check recipes ────────────
 
-# Run ALL checks (the full trusted CI pipeline, including SOPS decryption)
+# Run ALL checks (the full trusted CI pipeline, including SOPS decryption).
+#
+# Dependencies run in parallel: they are independent by construction, and the
+# serial version spent ~60s to do ~15s of work in the longest chain. Output of
+# concurrent checks interleaves; each one still prints its own header, and any
+# failure fails the run.
+[parallel]
 ci: check-agents check-pi-settings check-qmd check-skills check-memory check-desktop check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-wsl check-macos check-secrets check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
     @echo ""
     @echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -53,6 +59,7 @@ check-qmd:
     python3 scripts/tests/qmd-launcher.test.py
 
 # Public/fork-safe variant: full gate, but validate only encrypted metadata.
+[parallel]
 ci-public: check-agents check-pi-settings check-qmd check-skills check-memory check-desktop check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-wsl check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
     @echo ""
     @echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
@@ -86,21 +93,35 @@ check-skills:
 
 # Exercise deletion-aware memory sync in disposable local repositories only.
 check-memory:
-    python3 scripts/tests/memory-merge.test.py
+    #!/usr/bin/env bash
+    # Every suite is isolated (own temp dir or PI_MEMORY_DIR), so they run at
+    # once: 8 sequential python starts cost ~25s for ~4s of work.
+    set -uo pipefail
+    echo "=== Memory ==="
+    read -r -a suites <<<"${CHECK_MEMORY_SUITES:-memory-merge memory-privacy memory-mcp memory-apply memory-wiki memory-identity memory-migration memory-identity-drift}"
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    pids=(); names=()
+    for name in "${suites[@]}"; do
+        ( python3 "scripts/tests/$name.test.py" >"$tmp/$name.log" 2>&1; echo $? >"$tmp/$name.rc" ) &
+        pids+=("$!"); names+=("$name")
+    done
+    failures=0
+    for index in "${!pids[@]}"; do
+        wait "${pids[index]}" || true
+        name="${names[index]}"
+        rc=$(cat "$tmp/$name.rc" 2>/dev/null || echo 1)
+        if [ "$rc" -eq 0 ]; then
+            echo "  ✅ $name"
+        else
+            failures=$((failures + 1))
+            echo "  ❌ $name"
+            tail -25 "$tmp/$name.log" | sed 's/^/     /'
+        fi
+    done
+    echo "  ${#suites[@]} memory suites, $failures failed"
+    if [ "$failures" -ne 0 ]; then exit 1; fi
 
-    python3 scripts/tests/memory-privacy.test.py
-
-    python3 scripts/tests/memory-mcp.test.py
-
-    python3 scripts/tests/memory-apply.test.py
-
-    python3 scripts/tests/memory-wiki.test.py
-
-    python3 scripts/tests/memory-identity.test.py
-
-    python3 scripts/tests/memory-migration.test.py
-
-    python3 scripts/tests/memory-identity-drift.test.py
 # Register the read-only memory MCP server with installed harnesses.
 install-memory-mcp *ARGS:
     bash scripts/install-memory-mcp.sh {{ARGS}}
@@ -122,6 +143,9 @@ check-desktop:
 #           and Windows .bat-styled .sh files
 check-sh:
     #!/usr/bin/env bash
+    # ShellCheck is CPU-bound and per-file independent: fan out over the file
+    # list instead of walking it serially (~10s -> ~2s on this tree).
+    set -uo pipefail
     echo "=== ShellCheck ==="
     if ! command -v shellcheck &>/dev/null; then
         if [ "${CI:-}" = "true" ]; then echo "  ❌ shellcheck required in CI"; exit 1; fi
@@ -129,24 +153,33 @@ check-sh:
         echo "  ⚡ Skipping shell check"
         exit 0
     fi
-    count=0; errors=0
-    while IFS= read -r f; do
+    tmp=$(mktemp -d)
+    trap 'rm -rf "$tmp"' EXIT
+    find . \( -path ./node_modules -o -path ./pi/agent/npm/node_modules -o -path ./pi/agent/install -o -path ./pi/agent/git -o -path ./pi_npm/node_modules -o -path ./.git -o -path './~' \) -prune -o -type f \( -name '*.sh' -o -name '*.bash' -o -path './bin/pi' -o -path './bin/qmd' -o -path './bin/codex-rex' \) -print 2>/dev/null | sort >"$tmp/files" || true
+
+    check_one() {
+        local f="$1"
         # Skip Windows batch files masquerading as .sh
-        if grep -q '%~dp0\|%ERRORLEVEL%\|^@echo\|^rem ' "$f" 2>/dev/null; then
-            continue
-        fi
+        if grep -q '%~dp0\|%ERRORLEVEL%\|^@echo\|^rem ' "$f" 2>/dev/null; then return 0; fi
         # Skip Markdown skill templates stored with a .sh suffix
-        if head -n 1 "$f" | grep -qx -- '---'; then
-            continue
-        fi
-        if shellcheck -x -s bash "$f" 2>/dev/null; then
-            count=$((count + 1))
-        else
-            echo "  ❌ $f has issues"
-            errors=$((errors + 1))
-        fi
-    done < <(find . \( -path ./node_modules -o -path ./pi/agent/npm/node_modules -o -path ./pi/agent/install -o -path ./pi/agent/git -o -path ./pi_npm/node_modules -o -path ./.git -o -path './~' \) -prune -o -type f \( -name '*.sh' -o -name '*.bash' -o -path './bin/pi' -o -path './bin/qmd' -o -path './bin/codex-rex' \) -print 2>/dev/null | sort || true)
-    echo "  Checked $count shell scripts"
+        if head -n 1 "$f" | grep -qx -- '---'; then return 0; fi
+        if shellcheck -x -s bash "$f" 2>/dev/null; then echo ok; else echo "FAIL $f"; fi
+    }
+    export -f check_one
+    scanned=$(wc -l <"$tmp/files")
+    # GNU xargs supports -d; BSD/macOS does not, and silently reporting "0
+    # checked" would weaken the gate there, so probe and fall back to serial.
+    if printf 'probe\n' | xargs -d '\n' -n1 true >/dev/null 2>&1; then
+        xargs -d '\n' -P "${CHECK_SH_JOBS:-8}" -n1 bash -c 'check_one "$1"' _ <"$tmp/files" >"$tmp/results" 2>&1 || true
+    else
+        while IFS= read -r f; do check_one "$f"; done <"$tmp/files" >"$tmp/results" 2>&1 || true
+    fi
+
+    count=$(grep -c '^ok$' "$tmp/results" || true)
+    errors=$(grep -c '^FAIL ' "$tmp/results" || true)
+    grep '^FAIL ' "$tmp/results" | sed 's/^FAIL /  ❌ /' | head -20 || true
+    echo "  Scanned $scanned files, checked $count shell scripts"
+    if [ "$count" -eq 0 ] && [ "$scanned" -gt 0 ]; then echo "  ❌ no file was checked (xargs/shellcheck failure?)"; exit 1; fi
     if [ "$errors" -gt 0 ]; then echo "  ❌ $errors files have issues"; exit 1; fi
     echo "  ✅ All shell scripts pass ShellCheck"
 
@@ -271,6 +304,7 @@ test-pi-extensions:
         exit 0
     fi
     node pi/agent/extensions/continue-after-compaction.test.mjs
+    node pi/agent/extensions/context-projection.test.mjs
     node pi/agent/extensions/git-interceptor.test.mjs
     node pi/agent/extensions/skills-drift.test.mjs
     node pi/agent/extensions/harness.test.mjs
@@ -558,7 +592,7 @@ check-env-parity:
 # built here because local builders cannot build foreign system derivations.
 check-nix:
     #!/usr/bin/env bash
-    set -euo pipefail
+    set -uo pipefail
     echo "=== Nix/Home Manager ==="
     if ! command -v nix &>/dev/null; then
         if [ "${CI:-}" = "true" ]; then echo "  ❌ nix required in CI"; exit 1; fi
@@ -586,10 +620,19 @@ check-nix:
             ;;
     esac
 
-    for profile in "${profiles[@]}"; do
-        echo "  Building $profile..."
-        nix build ".#homeConfigurations.\"$profile\".activationPackage" --no-link --quiet
-    done
+    # One invocation for all profiles: nix evaluates the flake once and builds
+    # the derivations concurrently, instead of one eval+build per profile.
+    if [ "${#profiles[@]}" -gt 0 ]; then
+        installables=()
+        for profile in "${profiles[@]}"; do
+            installables+=(".#homeConfigurations.\"$profile\".activationPackage")
+        done
+        echo "  Building ${profiles[*]}..."
+        if ! nix build "${installables[@]}" --no-link --quiet; then
+            echo "  ❌ native Home Manager builds failed"
+            exit 1
+        fi
+    fi
     echo "  ✅ Nix flake checks and native Home Manager builds pass"
 
 # ──────────── Nushell health ────────────

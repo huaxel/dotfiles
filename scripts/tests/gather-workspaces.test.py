@@ -21,8 +21,12 @@ class GatherWorkspacesTests(unittest.TestCase):
             state_path = Path(tmp) / "state.json"
             state_path.write_text(json.dumps(state))
             binary = Path(tmp) / "niri"
+            # -I -S: the double is stdlib-only, and site-packages import is what
+            # makes each spawn cost ~80ms instead of ~20ms. This script makes
+            # hundreds of calls, so that difference is most of the test's wall
+            # time.
             binary.write_text(
-                f'#!/bin/sh\nexec {shlex.quote(sys.executable)} {shlex.quote(str(MOCK))} "$@"\n'
+                f'#!/bin/sh\nexec {shlex.quote(sys.executable)} -I -S {shlex.quote(str(MOCK))} "$@"\n'
             )
             binary.chmod(0o755)
             result = subprocess.run(
