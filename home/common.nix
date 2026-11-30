@@ -186,6 +186,29 @@ in
     EDITOR = "nvim";
     VISUAL = "nvim";
     PAGER = "less";
+    # /tmp is a 32G RAM-backed tmpfs on framearch, and the agent/test scratch that
+    # lands there (draft-harness report dirs, pytest roots, CI-32 disposable
+    # worktrees, Chromium profiles, Node's compile cache) reaches tens of GB, so a
+    # full /tmp is a full RAM disk: vitest dies with ENOSPC before a test loads and
+    # builds fail mid-write. Measured 2026-11-30 at 100% full / 149MB free.
+    #
+    # /etc/tmpfiles.d/agent-scratch.conf was written to age those out, but every
+    # rule in it uses type `q` (a btrfs/xfs subvolume quota, not an age rule), and
+    # `systemd-tmpfiles --clean --dry-run` reports nothing for /tmp - so nothing
+    # was ever cleaned. Pointing TMPDIR at real disk removes the RAM ceiling
+    # instead of managing it; ~/.cache/tmp-janitor still trims the known
+    # regenerable piles on whichever filesystem they land on.
+    TMPDIR = "${config.home.homeDirectory}/.cache/tmpdir";
+  };
+
+  # TMPDIR must exist before the first tool that honours it writes there.
+  home.file.".cache/tmpdir/.keep".text = "";
+
+  # Shells get TMPDIR from home.sessionVariables; systemd user units (timers,
+  # services) read environment.d instead, so set it there too or a unit-launched
+  # build/test silently goes back to the RAM-backed /tmp.
+  systemd.user.sessionVariables = {
+    TMPDIR = "${config.home.homeDirectory}/.cache/tmpdir";
   };
 
   programs.home-manager.enable = true;
