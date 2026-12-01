@@ -39,7 +39,7 @@ Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
 - **improve:** produce prioritized implementation plans for another agent; strictly read-only on source.
 - **skill-diet:** slim or correct a skill using frozen old/new/no-skill comparisons; never launch evaluations merely because a skill was edited.
 - **create-verification-skill:** generate a project-local verification skill that drives the app the way a user does.
-- **grilling, show-me, wizard, web-perf, design-system-audit, jules-orchestration:** episodic workflows kept one command away.
+- **grilling, show-me, wizard, web-perf, design-system-audit:** episodic workflows kept one command away.
 - **obsidian-\*, json-canvas, defuddle, knap:** personal knowledge and rendering tooling, kept out of the automatic dev surface.
 
 Anything not listed here is either a Pi-only workflow under `pi/agent/skills/`, a project-scoped skill in a repository's `.agents/skills/`, or vendor material under `synced/`. Authoring a new skill uses `synced/.../skill-creator`; slimming an existing one uses `skill-diet`.
