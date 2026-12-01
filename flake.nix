@@ -118,6 +118,7 @@
             gitleaks
             just
             jq
+            luajit
             nodejs
             # The Windows checks (`check-windows`) AST-parse every tracked .ps1
             # and run two PowerShell suites; without pwsh they silently degrade
@@ -128,6 +129,7 @@
             rsync
             ruby
             shellcheck
+            worktrunk
           ];
         };
       });

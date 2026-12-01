@@ -1,7 +1,7 @@
 { config, ... }:
 
 {
-  imports = [ ./linux-desktop.nix ];
+  imports = [ ./linux-desktop.nix ./rex.nix ];
 
   # Terminal-only host: no compositor mappings. framearch owns niri;
   # shared desktop helpers (lock, waybar, wofi) stay dormant here.

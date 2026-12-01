@@ -9,6 +9,8 @@ let
   monospaceFont = "JetBrainsMono Nerd Font Mono";
 in
 {
+  imports = [ ./rex.nix ];
+
   home.username = "juan";
   home.homeDirectory = "/home/juan";
 

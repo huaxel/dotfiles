@@ -29,7 +29,7 @@ let
   '';
 in
 {
-  imports = [ ./linux-desktop.nix ];
+  imports = [ ./linux-desktop.nix ./rex.nix ];
 
   options.services.juan.framearchUser = {
     enableMemoryfieldEmbed = lib.mkOption {

@@ -48,7 +48,7 @@ nushell-setup:
 # concurrent checks interleaves; each one still prints its own header, and any
 # failure fails the run.
 [parallel]
-ci: check-agents check-pi-settings check-qmd check-skills check-memory check-desktop check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-wsl check-macos check-secrets check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
+ci: check-agents check-pi-settings check-qmd check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-wsl check-macos check-secrets check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
     @echo ""
     @echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     @echo "  🟢  All CI checks passed!  🟢"
@@ -58,9 +58,24 @@ ci: check-agents check-pi-settings check-qmd check-skills check-memory check-des
 check-qmd:
     python3 scripts/tests/qmd-launcher.test.py
 
+# Verify the vendored Rex picker without touching the live server or worktrees.
+check-rex:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    for tool in luajit wt jq; do
+        if ! command -v "$tool" >/dev/null 2>&1; then
+            echo "Skipping Rex picker tests: $tool missing (use nix develop .#ci)"
+            exit 0
+        fi
+    done
+    for test in config/rex/dotfiles-worktrunk/test/*_test.lua; do
+        luajit "$test"
+    done
+    bash scripts/tests/rex-worktrunk.test.sh
+
 # Public/fork-safe variant: full gate, but validate only encrypted metadata.
 [parallel]
-ci-public: check-agents check-pi-settings check-qmd check-skills check-memory check-desktop check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-wsl check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
+ci-public: check-agents check-pi-settings check-qmd check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-wsl check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
     @echo ""
     @echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     @echo "  🟢  All secret-free CI checks passed!  🟢"
@@ -74,7 +89,7 @@ ci-strict:
     #!/usr/bin/env bash
     set -euo pipefail
     missing=()
-    for tool in shellcheck deno sops nu nix npm node bun rsync python3; do
+    for tool in shellcheck deno sops nu nix npm node bun rsync python3 luajit wt jq; do
         command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
     done
     if [ "${#missing[@]}" -gt 0 ]; then

@@ -147,7 +147,6 @@
     opencode
     sqlcmd
     usage
-    worktrunk
     xcodegen
     yq
 
