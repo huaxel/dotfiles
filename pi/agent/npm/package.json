@@ -19,7 +19,7 @@
     "@sevten/pi-data-masking": "^0.10.1",
     "@sting8k/pi-vcc": "^0.12.1",
     "@tifan/pi-rename": "^0.4.2",
-    "pi-autoresearch": "^1.8.1",
+    "pi-autoresearch": "^2.0.0",
     "pi-commandcode-provider": "^0.5.1",
     "pi-context-view": "^0.6.0",
     "pi-eta": "^0.1.1",
