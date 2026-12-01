@@ -25,6 +25,7 @@ Auto-routed (the model may load these on its own):
 - **dawn:** open, review, or share local Markdown, CSV, or JSON deliverables.
 - **dream:** maintain Pi memory; correct entries against logs and refresh the wiki.
 - **rex-ladybird:** open, switch, and inspect pages in the Ladybird pane, by hand (`ctrl+b`) or from an agent (`ladyctl`, `rex do`).
+- **worktrees:** isolate tasks with Worktrunk and optionally launch a program or agent in a Rex tab or pane at the verified checkout. Use the existing Rex skill for terminal-only tasks.
 
 Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
 

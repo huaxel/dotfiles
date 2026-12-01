@@ -5,13 +5,14 @@ Shared defaults across projects and harnesses. Follow applicable project instruc
 ## Execution
 
 - Read applicable instructions and relevant project documentation. Load matching skills, not the entire catalog.
+- Use the `rex` skill for programs or agents in Rex tabs and panes; use the `worktrees` skill for isolated Git checkouts with Worktrunk (`wt`). Combine them only when both are needed. Opening an agent for the user is a handoff, not permission to delegate work to it.
 - Before editing, inspect the working tree and preserve unrelated work. Parallel agents may share a worktree; unexpected changes alone are not a reason to stop. Continue on unrelated files, re-read before editing, and coordinate overlapping edits rather than reverting others’ work. Ask only when an actual conflict cannot be resolved safely.
 - Match the scope: review requests produce findings, not unsolicited changes.
 - Complete implementation through verification without waiting for a “continue” prompt. Ask only when blocked, materially ambiguous, or authorization is required.
 - Run focused checks, then the project gate (`just ci` when provided). Fix failures caused by your changes; report unrelated failures and unavailable checks.
 - Seek independent read-only review for substantial or high-risk changes. Resolve important findings before reporting completion; report when review is unavailable.
 - Finish with changed paths, checks actually run, remaining risks, and blockers. Never imply unperformed checks passed.
-- A restriction is a conclusion you earn from a real failure, not a field you read. Never report an operation as blocked, unavailable, or not-permitted based on a metadata flag, a config field, or a docs claim - attempt it and quote the actual error. (maintainerCanModify: false on a PR does not mean you cannot push: it governs the upstream-maintainer auto-grant, not your own access to the fork.) If you genuinely cannot attempt it, say "not attempted", never "we can't".
+- Verify uncertain capabilities with authorized, non-destructive checks and report the observed result. Don't infer a restriction from unrelated metadata (for example, `maintainerCanModify: false` is not proof that you lack access to your own fork). Don't probe access by attempting a restricted or unauthorized action; distinguish "not attempted" from "attempted and failed".
 
 ## Project todos
 

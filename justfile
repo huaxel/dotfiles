@@ -320,6 +320,7 @@ test-pi-extensions:
     fi
     node pi/agent/extensions/continue-after-compaction.test.mjs
     node pi/agent/extensions/context-projection.test.mjs
+    node --test pi/agent/extensions/context-file-dedup.test.mjs
     node pi/agent/extensions/git-interceptor.test.mjs
     node pi/agent/extensions/skills-drift.test.mjs
     node pi/agent/extensions/harness.test.mjs
