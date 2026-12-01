@@ -1257,7 +1257,7 @@ type = "main"
 
 [[workspaces]]
 id = "454CECD4-5E9D-41ED-95D7-979D48817F5F"
-layoutType = "niri"
+layoutType = "dwindle"
 name = "2"
 
 [workspaces.monitorAssignment]
