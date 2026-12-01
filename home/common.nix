@@ -192,12 +192,9 @@ in
     # full /tmp is a full RAM disk: vitest dies with ENOSPC before a test loads and
     # builds fail mid-write. Measured 2026-11-30 at 100% full / 149MB free.
     #
-    # /etc/tmpfiles.d/agent-scratch.conf was written to age those out, but every
-    # rule in it uses type `q` (a btrfs/xfs subvolume quota, not an age rule), and
-    # `systemd-tmpfiles --clean --dry-run` reports nothing for /tmp - so nothing
-    # was ever cleaned. Pointing TMPDIR at real disk removes the RAM ceiling
-    # instead of managing it; ~/.cache/tmp-janitor still trims the known
-    # regenerable piles on whichever filesystem they land on.
+    # Pointing TMPDIR at disk avoids the RAM-disk capacity limit for tools
+    # that honor it. The user janitor reports old scratch candidates without
+    # deleting them; directory age does not establish that a run is finished.
     TMPDIR = "${config.home.homeDirectory}/.cache/tmpdir";
   };
 
