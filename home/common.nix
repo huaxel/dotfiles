@@ -264,6 +264,8 @@ in
       "${config.home.homeDirectory}/dotfiles/npmrc";
   home.file.".gitignore_global".source = ../gitignore_global;
   home.file.".local/bin/web-search".source = ../bin/web-search;
+  home.file.".local/bin/qlik".source = config.lib.file.mkOutOfStoreSymlink
+    "${config.home.homeDirectory}/dotfiles/bin/qlik";
   home.file.".local/bin/project-todo".source = let
     cli = "${config.home.homeDirectory}/dotfiles/pi/agent/project-todo/cli.mts";
     launcher = pkgs.writeShellScriptBin "project-todo" ''

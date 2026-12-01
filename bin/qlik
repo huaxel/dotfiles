@@ -1,0 +1,322 @@
+#!/usr/bin/env python3
+"""Manage local Qlik SSO connections. Only read-only Engine operations are exposed."""
+
+import argparse
+import asyncio
+import fcntl
+import hashlib
+import json
+import os
+from pathlib import Path
+import re
+import socket
+import stat
+import subprocess
+import sys
+import time
+from urllib.parse import urlsplit
+from uuid import UUID
+
+
+def private_dir(path):
+    path.mkdir(mode=0o700, parents=True, exist_ok=True)
+    s = path.lstat()
+    if not stat.S_ISDIR(s.st_mode) or s.st_uid != os.getuid() or s.st_mode & 0o077:
+        raise ValueError(f"not a private directory: {path}")
+    return path
+
+
+def root():
+    base = os.environ.get("XDG_RUNTIME_DIR")
+    return private_dir(
+        Path(base) / "qlik-cli" if base else Path(f"/tmp/qlik-cli-{os.getuid()}")
+    )
+
+
+def checked_name(name):
+    if not re.fullmatch(r"[A-Za-z0-9][A-Za-z0-9_-]{0,31}", name):
+        raise ValueError("invalid connection name")
+    return name
+
+
+def endpoint(url):
+    p = urlsplit(url)
+    if (
+        p.scheme != "https"
+        or not p.hostname
+        or p.username is not None
+        or p.password is not None
+        or p.query
+        or p.fragment
+        or not re.fullmatch(r"(?:/[A-Za-z0-9_-]+)*/?", p.path)
+    ):
+        raise ValueError(
+            "use an HTTPS server/virtual-proxy URL without credentials or parameters"
+        )
+    return "https://" + p.netloc.lower() + p.path.rstrip("/")
+
+
+def ask(name, **request):
+    with socket.socket(socket.AF_UNIX) as s:
+        s.settimeout(75)
+        s.connect(str(root() / (checked_name(name) + ".sock")))
+        s.sendall(json.dumps(request).encode() + b"\n")
+        with s.makefile("rb") as f:
+            reply = json.load(f)
+    if "error" in reply:
+        raise ValueError(reply["error"])
+    return reply["result"]
+
+
+def lock(path):
+    fd = os.open(path, os.O_CREAT | os.O_RDWR, 0o600)
+    try:
+        fcntl.flock(fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BaseException:
+        os.close(fd)
+        raise
+    return fd
+
+
+def start(name, url):
+    path = root()
+    name = checked_name(name)
+    url = endpoint(url)
+    checkout = (
+        Path(os.environ.get("QLIK_ATOM_ROOT", "~/project-atom")).expanduser().resolve()
+    )
+    key = hashlib.sha256(url.encode()).hexdigest()[:16]
+    try:
+        fd = lock(path / (name + ".lock"))
+    except BlockingIOError:
+        # A concurrent starter may hold the lease before its socket is listening.
+        for _ in range(450):
+            try:
+                status = ask(name, op="status")
+                break
+            except (FileNotFoundError, ConnectionRefusedError):
+                time.sleep(0.1)
+        else:
+            raise ValueError("connection is starting or closing; inspect connections")
+        if status["url"] != url:
+            raise ValueError("name already bound to another endpoint")
+        return status
+    try:
+        try:
+            server_fd = lock(path / (key + ".endpoint-lock"))
+        except BlockingIOError:
+            raise ValueError(
+                "endpoint already managed under another name; use connections"
+            ) from None
+        try:
+            child = subprocess.Popen(
+                [
+                    str(checkout / "python/.venv/bin/python"),
+                    str(Path(__file__).resolve()),
+                    "_serve",
+                    name,
+                    url,
+                    str(checkout),
+                    key,
+                ],
+                pass_fds=(fd, server_fd),
+                start_new_session=True,
+                stdin=subprocess.DEVNULL,
+                stdout=subprocess.DEVNULL,
+                stderr=subprocess.DEVNULL,
+            )
+        finally:
+            os.close(server_fd)
+        for _ in range(450):
+            if child.poll() is not None:
+                raise ValueError(
+                    "broker exited during startup; check QLIK_ATOM_ROOT and its Python environment"
+                )
+            try:
+                return ask(name, op="status")
+            except (FileNotFoundError, ConnectionRefusedError):
+                time.sleep(0.1)
+        raise ValueError("startup pending; check connections")
+    finally:
+        os.close(fd)
+
+
+def browser_environment():
+    # Downloaded Playwright Chromium is not Nix-patched. Derive a coherent
+    # library set (never glob arbitrary /nix/store versions or architectures).
+    if Path("/etc/NIXOS").exists() and not os.getenv("LD_LIBRARY_PATH"):
+        expr = """let p = import <nixpkgs> {}; in p.lib.makeLibraryPath (with p; [
+          glib nss nspr at-spi2-core dbus cups expat libxcb libxkbcommon alsa-lib
+          libgbm libx11 libxext cairo pango systemd libxcomposite libxdamage
+          libxfixes libxrandr libglvnd sqlite ])"""
+        os.environ["LD_LIBRARY_PATH"] = subprocess.check_output(
+            ["nix", "eval", "--raw", "--impure", "--expr", expr], text=True, timeout=30
+        )
+
+
+async def serve(name, url, checkout, key):
+    path = root() / (name + ".sock")
+    path.unlink(missing_ok=True)  # parent owns exclusive lease
+    os.environ["QLIK_BROWSER_PROFILE"] = str(
+        private_dir(Path.home() / ".local/state/qlik-cli" / key)
+    )
+    sys.path.insert(0, str(Path(checkout) / "qlik/tools"))
+    state = {"name": name, "url": url, "pid": os.getpid(), "state": "signing-in"}
+    selected = {}
+    stop = asyncio.Event()
+    serial = asyncio.Lock()
+    page = None
+
+    async def perform(req):
+        op = req["op"]
+        ctx = req.get("context")
+        if op == "status":
+            return {**state, "contexts": dict(selected)}
+        if op == "disconnect":
+            stop.set()
+            return {"disconnecting": name}
+        if state["state"] != "ready":
+            raise ValueError("connection is " + state["state"])
+        if op not in ("apps", "use", "sheets", "fields"):
+            raise ValueError("unknown operation")
+        if op != "apps" and not (req.get("app") or selected.get(ctx)):
+            raise ValueError("no app selected in this context; use --app or qlik use")
+        app = (
+            None
+            if op == "apps"
+            else str(UUID(req.get("app") or selected.get(ctx) or ""))
+        )
+        from qlik_engine import EngineSession, BrowserEngineTransport
+
+        engine = EngineSession(
+            BrowserEngineTransport(page, rpc_timeout_ms=30000),
+            "wss://" + url[8:] + "/app/" + (app or "engineData"),
+        )
+        await engine.connect()
+        try:
+            if op == "apps":
+                rows = (await engine.rpc(-1, "GetDocList"))["qDocList"]
+                return [
+                    {"id": r["qDocId"], "name": r.get("qTitle") or r.get("qDocName")}
+                    for r in rows
+                ]
+            doc = await engine.open_doc(app)
+            if op == "use":
+                selected[ctx] = app
+                return {"context": ctx, "app": app}
+            if op == "fields":
+                result = await engine.rpc(
+                    doc.handle, "GetTablesAndKeys", [{}, {}, 0, True, False]
+                )
+                return sorted({f["qName"] for t in result["qtr"] for f in t["qFields"]})
+            rows = (
+                await engine.rpc(
+                    doc.handle,
+                    "GetObjects",
+                    [{"qTypes": ["sheet"], "qIncludeSessionObjects": False}],
+                )
+            )["qList"]
+            return [
+                {"id": r["qInfo"]["qId"], "title": r.get("qMeta", {}).get("title")}
+                for r in rows
+            ]
+        finally:
+            await engine.close()
+
+    async def handler(reader, writer):
+        try:
+            req = json.loads(await asyncio.wait_for(reader.readline(), 5))
+            async with serial:
+                result = await perform(req)
+            reply = {"result": result}
+        except Exception as exc:
+            kind = type(exc).__name__
+            if kind == "QlikSessionLimitError":
+                state["state"] = "session-limit"  # no automatic sign-in or RPC retry
+            reply = {"error": str(exc) if type(exc) is ValueError else kind}
+        try:
+            writer.write(json.dumps(reply).encode() + b"\n")
+            await writer.drain()
+        finally:
+            writer.close()
+
+    async def login():
+        nonlocal page
+        try:
+            from qlik_engine import browser_page
+
+            await asyncio.to_thread(browser_environment)
+            async with browser_page(url) as page:
+                state["state"] = "ready"
+                await stop.wait()
+        except Exception as exc:
+            state.update(state="sign-in-failed", reason=type(exc).__name__)
+            await stop.wait()
+
+    server = await asyncio.start_unix_server(handler, path=str(path))
+    task = asyncio.create_task(login())
+    try:
+        async with server:
+            await stop.wait()
+    finally:
+        server.close()
+        await server.wait_closed()
+        if state["state"] == "signing-in":
+            task.cancel()
+        await asyncio.gather(task, return_exceptions=True)
+        path.unlink(missing_ok=True)
+
+
+def main():
+    os.umask(0o077)
+    p = argparse.ArgumentParser(description=__doc__)
+    sub = p.add_subparsers(dest="op", required=True)
+    a = sub.add_parser("connect")
+    a.add_argument("name")
+    a.add_argument("--url", required=True)
+    sub.add_parser("connections")
+    sub.add_parser("disconnect").add_argument("name")
+    for op in ("apps", "use", "sheets", "fields"):
+        a = sub.add_parser(op)
+        a.add_argument("--connection", default=os.getenv("QLIK_CONNECTION", "work"))
+        if op == "use":
+            a.add_argument("app", type=UUID)
+        if op in ("sheets", "fields"):
+            a.add_argument("--app", type=UUID)
+        if op != "apps":
+            a.add_argument("--context", default=os.getenv("QLIK_CONTEXT"))
+    args = p.parse_args()
+    op = args.op
+    if op == "connect":
+        return start(args.name, args.url)
+    if op == "connections":
+        rows = []
+        for s in sorted(root().glob("*.sock")):
+            try:
+                rows.append(ask(s.stem, op="status"))
+            except (ConnectionRefusedError, FileNotFoundError):
+                continue
+        return rows
+    if op == "disconnect":
+        return ask(args.name, op=op)
+    app = str(args.app) if getattr(args, "app", None) else None
+    ctx = getattr(args, "context", None)
+    if not ctx and op != "apps" and (op == "use" or not app):
+        try:
+            ctx = os.ttyname(sys.stdin.fileno())
+        except OSError:
+            raise ValueError(
+                "noninteractive: supply --app or a unique --context"
+            ) from None
+    return ask(args.connection, op=op, context=ctx, app=app)
+
+
+if __name__ == "__main__":
+    if len(sys.argv) == 6 and sys.argv[1] == "_serve":
+        asyncio.run(serve(*sys.argv[2:]))
+    else:
+        try:
+            print(json.dumps(main(), ensure_ascii=False))
+        except (ValueError, OSError) as exc:
+            print(json.dumps({"error": str(exc)}), file=sys.stderr)
+            sys.exit(1)

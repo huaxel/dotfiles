@@ -48,7 +48,7 @@ nushell-setup:
 # concurrent checks interleaves; each one still prints its own header, and any
 # failure fails the run.
 [parallel]
-ci: check-agents check-pi-settings check-qmd check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-wsl check-macos check-secrets check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
+ci: check-agents check-pi-settings check-qmd check-qlik check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-wsl check-macos check-secrets check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
     @echo ""
     @echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     @echo "  🟢  All CI checks passed!  🟢"
@@ -57,6 +57,10 @@ ci: check-agents check-pi-settings check-qmd check-skills check-memory check-des
 # Exercise the Linux qmd launcher without models, databases, or credentials.
 check-qmd:
     python3 scripts/tests/qmd-launcher.test.py
+
+# Exercise the Qlik broker with isolated clients and a fake Engine.
+check-qlik:
+    python3 scripts/tests/qlik-cli.test.py
 
 # Verify the vendored Rex picker without touching the live server or worktrees.
 check-rex:
@@ -75,7 +79,7 @@ check-rex:
 
 # Public/fork-safe variant: full gate, but validate only encrypted metadata.
 [parallel]
-ci-public: check-agents check-pi-settings check-qmd check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-wsl check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
+ci-public: check-agents check-pi-settings check-qmd check-qlik check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-wsl check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
     @echo ""
     @echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     @echo "  🟢  All secret-free CI checks passed!  🟢"
