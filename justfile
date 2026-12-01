@@ -862,14 +862,29 @@ nix-check profile="juan@framearch":
     echo "✅ Nix profile {{profile}} builds"
 
 # Validate and activate one Home Manager profile.
+# Profile is the flake's host key, not the OS hostname:
+# framearch-juan -> juan@framearch.
 # Usage: just nix-switch juan@framearch (or juan@macbook)
-nix-switch profile:
+nix-switch profile="juan@framearch":
     #!/usr/bin/env bash
     set -euo pipefail
     # Expose untracked Nix modules to the flake with intent-to-add entries.
     # (Nix >= 2.35 ignores GIT_INDEX_FILE, so a temporary index no longer
     # works; `git add -N` is what Nix itself recommends and is idempotent.)
     git ls-files --others --exclude-standard -z -- home nixos config/environment.d | xargs -0 -r git add -N
+    # Fail here, with the valid names, instead of with Nix's opaque
+    # "does not provide attribute packages.<system>.homeConfigurations..."
+    # error. The eval prints "1" for a known profile and nothing otherwise.
+    if ! known=$(nix eval --raw '.#homeConfigurations' --apply 'cs: builtins.toString (cs ? "{{profile}}")'); then
+        echo "❌ Could not evaluate .#homeConfigurations (see the Nix error above)." >&2
+        exit 1
+    fi
+    if [[ -z "$known" ]]; then
+        echo "❌ Unknown profile '{{profile}}'." >&2
+        echo "   Profiles are host keys, not hostnames (this host is '$(hostname)')." >&2
+        echo "   Valid: $(nix eval --json '.#homeConfigurations' --apply builtins.attrNames)" >&2
+        exit 1
+    fi
     # Eval-only: without --no-build this realises every system's closure first,
     # which is minutes of substitution for outputs that never run here. The
     # switch below is the build.
