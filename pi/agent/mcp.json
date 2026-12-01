@@ -33,14 +33,6 @@
     "superlogical": {
       "url": "https://www.superlogical.com/rex/community-mcp"
     },
-    "paper": {
-      "type": "stdio",
-      "command": "/Users/juanbenjumea/.paper/bin/paper",
-      "args": [
-        "mcp"
-      ],
-      "enabled": false
-    },
     "belgian-law": {
       "url": "https://ailawyer.be/mcp",
       "exposure": "direct",
@@ -63,7 +55,8 @@
         "--directory",
         "/home/juan/projects/ine-mcp",
         "ine-mcp"
-      ]
+      ],
+      "enabled": false
     }
   }
 }
