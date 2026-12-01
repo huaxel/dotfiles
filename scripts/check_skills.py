@@ -187,6 +187,9 @@ def check_catalog(root: Path) -> list[str]:
             if "disable-model-invocation" in info and not isinstance(info["disable-model-invocation"], bool):
                 errors.append(f"{relative}: disable-model-invocation must be boolean")
             native_path = path.parent / "agents/openai.yaml"
+            if (relative.parts[:1] == ("skills",) and "synced" not in relative.parts
+                    and info.get("disable-model-invocation") is True and not native_path.is_file()):
+                errors.append(f"{relative}: explicit-only shared skill requires agents/openai.yaml")
             if native_path.is_file():
                 native = yaml.load(native_path.read_text(), Loader=UniqueLoader)
                 if not isinstance(native, dict) or not isinstance(native.get("policy", {}), dict):
@@ -269,6 +272,9 @@ def shared_root_drift(root: Path, home: Path) -> list[str]:
             continue
         # Compare the immediate target without resolving the chain: the catalog may
         # itself link an integration out to its own install directory.
+        if not entry.exists():
+            notes.append(f"{entry}: dangling skill link; review before removing")
+            continue
         raw = Path(os.readlink(entry))
         immediate = Path(os.path.normpath(raw if raw.is_absolute() else entry.parent / raw))
 
@@ -290,7 +296,7 @@ def shared_root_drift(root: Path, home: Path) -> list[str]:
     missing = [
         directory.name
         for directory in sorted(catalog.iterdir())
-        if directory.is_dir() and not (shared / directory.name).is_symlink()
+        if not directory.name.startswith(".") and directory.is_dir() and not (shared / directory.name).is_symlink()
     ]
     if missing:
         shown = ", ".join(missing[:6]) + (" …" if len(missing) > 6 else "")

@@ -28,7 +28,7 @@ For async or order-dependent failures, use [tracing and timing techniques](refer
 
 ## Fix and verify
 
-When the cause is supported, add a focused failing test or reproducible check, apply the smallest causal fix, then rerun the reproduction and relevant checks. Keep useful regressions; remove temporary instrumentation you introduced when no longer needed.
+When the cause is supported, add a focused regression test or reproducible check. When practical, run it against the unfixed code and confirm it fails for the intended reason—not setup or an unrelated assertion. Apply the smallest causal fix and run the same check and relevant suite. If you could not observe the pre-fix failure, say so. Keep useful regressions; remove temporary instrumentation you introduced when no longer needed.
 
 After repeated failed hypotheses, reassess assumptions, state coupling, and the diagnostic method rather than blindly retrying. This is not proof that the architecture needs rewriting. Continue within scope; ask only for a genuine blocker, consequential ambiguity, or missing authorization.
 

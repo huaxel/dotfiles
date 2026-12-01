@@ -73,6 +73,7 @@ class SkillChecks(unittest.TestCase):
         path = self.skill()
         path.write_text(path.read_text().replace("description:", "disable-model-invocation: true\ndescription:"))
         native = path.parent / "agents/openai.yaml"
+        self.assertIn("requires agents/openai.yaml", str(checker.check_catalog(self.root)))
         native.parent.mkdir()
         native.write_text("policy:\n  allow_implicit_invocation: true\n")
         self.assertIn("contradicts explicit-only", str(checker.check_catalog(self.root)))
@@ -243,7 +244,10 @@ class SkillChecks(unittest.TestCase):
             if getattr(error, "winerror", None) == 1314:
                 self.skipTest("Windows symlink privilege unavailable; covered under WSL")
             raise
+        (self.root / "skills/.pi").mkdir()
         self.assertEqual(checker.local_drift(self.root, home), [])
+        (shared / "retired").symlink_to(self.root / "skills/retired")
+        self.assertIn("dangling skill link", str(checker.local_drift(self.root, home)))
 
     def test_stray_install_in_shared_root_is_reported(self):
         self.skill()

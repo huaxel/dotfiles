@@ -1,0 +1,5 @@
+interface:
+  display_name: "Journey Audit"
+  short_description: "Find consequential friction in one cold user journey"
+policy:
+  allow_implicit_invocation: false

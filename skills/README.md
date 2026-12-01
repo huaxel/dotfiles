@@ -19,16 +19,18 @@ Auto-routed (the model may load these on its own):
 - **be-ambitious:** reconsider the goal; discover what this could become.
 - **deepen-task:** improve evidence, methods, and verification within the current goal.
 - **agent-defaults:** improve architecture and checks so agents naturally do the right thing.
-- **property-based-testing:** find meaningful invariants, design generators, and classify minimized counterexamples. Complements `tdd`; it does not require a new library for every task.
+- **property-based-testing:** find meaningful invariants, design generators, and classify minimized counterexamples. Does not require a new library for every task.
 - **prove-it:** replace assurances with reproducible empirical or formal checks, stating assumptions, scope, and remaining gaps.
 - **state-machine-audit:** reconstruct hidden lifecycles, transitions, and invalid states from code; audit before proposing structural changes.
-- **dawn:** open, review, or share local Markdown, CSV, or JSON deliverables.
 - **dream:** maintain Pi memory; correct entries against logs and refresh the wiki.
 - **rex-ladybird:** open, switch, and inspect pages in the Ladybird pane, by hand (`ctrl+b`) or from an agent (`ladyctl`, `rex do`).
 - **worktrees:** isolate tasks with Worktrunk and optionally launch a program or agent in a Rex tab or pane at the verified checkout. Use the existing Rex skill for terminal-only tasks.
 
 Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
 
+- **architect:** compare caller-facing interfaces and failure behavior before implementing a consequential boundary change.
+- **reflect:** diagnose repeated agent mistakes from bounded session evidence and recommend a targeted fix; read-only by default.
+- **journey-audit:** walk one real user flow from a cold start and identify the first consequential friction.
 - **branch-and-release:** audit branches and worktrees, merge with intent, stage explicit paths, and confirm a push or publish landed. Never rewrites shared history.
 - **mutation-testing:** bounded campaigns or analysis of surviving mutants; ordinary coverage/test requests do not start campaigns.
 - **blast-radius:** audit indirect consumers and the critical safety assumptions of a change, then test those assumptions.
@@ -37,7 +39,7 @@ Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
 - **improve:** produce prioritized implementation plans for another agent; strictly read-only on source.
 - **skill-diet:** slim or correct a skill using frozen old/new/no-skill comparisons; never launch evaluations merely because a skill was edited.
 - **create-verification-skill:** generate a project-local verification skill that drives the app the way a user does.
-- **babysit, split-to-prs, grilling, show-me, wizard, web-perf, design-system-audit, jules-orchestration:** episodic workflows kept one command away.
+- **grilling, show-me, wizard, web-perf, design-system-audit, jules-orchestration:** episodic workflows kept one command away.
 - **obsidian-\*, json-canvas, defuddle, knap:** personal knowledge and rendering tooling, kept out of the automatic dev surface.
 
 Anything not listed here is either a Pi-only workflow under `pi/agent/skills/`, a project-scoped skill in a repository's `.agents/skills/`, or vendor material under `synced/`. Authoring a new skill uses `synced/.../skill-creator`; slimming an existing one uses `skill-diet`.
