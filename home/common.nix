@@ -186,6 +186,7 @@ in
     EDITOR = "nvim";
     VISUAL = "nvim";
     PAGER = "less";
+    QLIK_CONNECTION = "work";
     # /tmp is a 32G RAM-backed tmpfs on framearch, and the agent/test scratch that
     # lands there (draft-harness report dirs, pytest roots, CI-32 disposable
     # worktrees, Chromium profiles, Node's compile cache) reaches tens of GB, so a
@@ -264,8 +265,6 @@ in
       "${config.home.homeDirectory}/dotfiles/npmrc";
   home.file.".gitignore_global".source = ../gitignore_global;
   home.file.".local/bin/web-search".source = ../bin/web-search;
-  home.file.".local/bin/qlik".source = config.lib.file.mkOutOfStoreSymlink
-    "${config.home.homeDirectory}/dotfiles/bin/qlik";
   home.file.".local/bin/project-todo".source = let
     cli = "${config.home.homeDirectory}/dotfiles/pi/agent/project-todo/cli.mts";
     launcher = pkgs.writeShellScriptBin "project-todo" ''

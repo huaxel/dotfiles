@@ -48,7 +48,7 @@ nushell-setup:
 # concurrent checks interleaves; each one still prints its own header, and any
 # failure fails the run.
 [parallel]
-ci: check-agents check-pi-settings check-qmd check-qlik check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-wsl check-macos check-secrets check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
+ci: check-agents check-pi-settings check-qmd check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-wsl check-macos check-secrets check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
     @echo ""
     @echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     @echo "  🟢  All CI checks passed!  🟢"
@@ -58,9 +58,21 @@ ci: check-agents check-pi-settings check-qmd check-qlik check-skills check-memor
 check-qmd:
     python3 scripts/tests/qmd-launcher.test.py
 
-# Exercise the Qlik broker with isolated clients and a fake Engine.
+# Install an approved standalone wheel, verified against its release SHA-256.
+install-qlik-ctl wheel sha256:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    wheel={{quote(wheel)}}
+    expected={{quote(sha256)}}
+    [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo 'Expected a lowercase SHA-256 digest' >&2; exit 2; }
+    actual=$(python3 -c 'import hashlib, sys; from pathlib import Path; print(hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest())' "$wheel")
+    [[ "$actual" == "$expected" ]] || { echo 'qlik-ctl wheel digest mismatch' >&2; exit 2; }
+    exec uv tool install --python 3.12 "$wheel[browser]"
+
+# Verify wiring only; Qlik broker tests run in the standalone package.
 check-qlik:
-    python3 scripts/tests/qlik-cli.test.py
+    qlik-ctl --version
+    qlik-ctl connections >/dev/null
 
 # Verify the vendored Rex picker without touching the live server or worktrees.
 check-rex:
