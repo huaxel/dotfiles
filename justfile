@@ -59,20 +59,20 @@ check-qmd:
     python3 scripts/tests/qmd-launcher.test.py
 
 # Install an approved standalone wheel, verified against its release SHA-256.
-install-qlik-ctl wheel sha256:
+install-qlix wheel sha256:
     #!/usr/bin/env bash
     set -euo pipefail
     wheel={{quote(wheel)}}
     expected={{quote(sha256)}}
     [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo 'Expected a lowercase SHA-256 digest' >&2; exit 2; }
     actual=$(python3 -c 'import hashlib, sys; from pathlib import Path; print(hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest())' "$wheel")
-    [[ "$actual" == "$expected" ]] || { echo 'qlik-ctl wheel digest mismatch' >&2; exit 2; }
+    [[ "$actual" == "$expected" ]] || { echo 'qlix wheel digest mismatch' >&2; exit 2; }
     exec uv tool install --python 3.12 "$wheel[browser]"
 
 # Verify wiring only; Qlik broker tests run in the standalone package.
 check-qlik:
-    qlik-ctl --version
-    qlik-ctl connections >/dev/null
+    qlix --version
+    qlix connections >/dev/null
 
 # Verify the vendored Rex picker without touching the live server or worktrees.
 check-rex:
