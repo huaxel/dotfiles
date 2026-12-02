@@ -58,16 +58,9 @@ ci: check-agents check-pi-settings check-qmd check-skills check-memory check-des
 check-qmd:
     python3 scripts/tests/qmd-launcher.test.py
 
-# Install an approved standalone wheel, verified against its release SHA-256.
-install-qlix wheel sha256:
-    #!/usr/bin/env bash
-    set -euo pipefail
-    wheel={{quote(wheel)}}
-    expected={{quote(sha256)}}
-    [[ "$expected" =~ ^[0-9a-f]{64}$ ]] || { echo 'Expected a lowercase SHA-256 digest' >&2; exit 2; }
-    actual=$(python3 -c 'import hashlib, sys; from pathlib import Path; print(hashlib.sha256(Path(sys.argv[1]).read_bytes()).hexdigest())' "$wheel")
-    [[ "$actual" == "$expected" ]] || { echo 'qlix wheel digest mismatch' >&2; exit 2; }
-    exec uv tool install --python 3.12 "$wheel[browser]"
+# Install or upgrade qlix from PyPI.
+install-qlix:
+    uv tool install --upgrade --python 3.12 "qlix[browser]"
 
 # Verify wiring only; Qlik broker tests run in the standalone package.
 check-qlik:
