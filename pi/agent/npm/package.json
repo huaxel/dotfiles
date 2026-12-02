@@ -8,7 +8,7 @@
     "@juanbenjumea/pi-go-on": "^0.1.2",
     "@juanbenjumea/pi-provider-openference": "^0.5.0",
     "@juanbenjumea/pi-provider-usage-fetcher": "^0.3.6",
-    "@juanbenjumea/pi-vibe-acp": "^0.3.3",
+    "@juanbenjumea/pi-vibe-acp": "^0.3.5",
     "@juicesharp/rpiv-todo": "^2.4.0",
     "@mobrienv/pi-tidy-tools": "^0.5.4",
     "@narumitw/pi-goal": "^0.51.0",
