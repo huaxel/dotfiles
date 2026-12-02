@@ -145,29 +145,18 @@ if (-not $SkipLinuxCleanup) {
     Write-Header "WSL internal cleanup"
 
     Write-Info "Running cleanup script inside WSL..."
-    $cleanupScript = @"
-        set -euo pipefail
-        echo '→ Pacman cache...'
-        sudo pacman -Sc --noconfirm 2>/dev/null || true
-        orphans=`$(pacman -Qtdq 2>/dev/null || true)
-        if [ -n "`$orphans" ]; then
-            echo "→ Removing orphaned packages..."
-            sudo pacman -Rns --noconfirm `$orphans 2>/dev/null || true
-        fi
-        echo '→ npm cache...'
-        npm cache clean --force 2>/dev/null || true
-        echo '→ pip cache...'
-        pip3 cache purge 2>/dev/null || true
-        echo '→ Codex cache...'
-        rm -rf ~/.codex/cache 2>/dev/null || true
-        echo '→ Journal...'
-        sudo journalctl --vacuum-time=7d 2>/dev/null || true
-        echo '→ Trimming filesystem...'
-        sudo fstrim -v / 2>/dev/null || echo '  (trim not supported)'
-        echo '✓ Cleanup complete'
-"@
-    wsl --distribution $Distro -- bash -c $cleanupScript 2>&1 |
-        ForEach-Object { Write-Host "  $_" -ForegroundColor Gray }
+    $cleanupPath = Join-Path $PSScriptRoot "compact-wsl.sh"
+    $previousEncoding = $OutputEncoding
+    try {
+        # Stream the checked-in script; no assumptions about drive mounts or the
+        # guest's current directory. Windows PowerShell otherwise uses ASCII.
+        $OutputEncoding = [System.Text.UTF8Encoding]::new($false)
+        $cleanupScript = [System.IO.File]::ReadAllText($cleanupPath).Replace("`r`n", "`n")
+        $cleanupScript | wsl --distribution $Distro -- bash -s -- --windows-cleanup-only 2>&1 |
+            ForEach-Object { Write-Host "  $_" -ForegroundColor Gray }
+    } finally {
+        $OutputEncoding = $previousEncoding
+    }
     if ($LASTEXITCODE -ne 0) {
         throw "WSL cleanup failed with exit code $LASTEXITCODE"
     }

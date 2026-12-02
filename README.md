@@ -44,4 +44,4 @@ Back up and restore machine-local state with `just backup-preflight`, `just back
 
 SOPS/age secrets are materialized by Home Manager or `scripts/deploy-secrets.ps1`. Full key, editing, and rotation instructions are in [`secrets/README.md`](secrets/README.md). Never commit plaintext secrets or machine-local credentials; OAuth tokens are per-machine and are not synced.
 
-For WSL VPN/mount operations, see `scripts/wsl-vpn-setup.sh`; compaction safeguards are documented in `scripts/compact-wsl.ps1`.
+For WSL VPN/mount operations, see `scripts/wsl-vpn-setup.sh`. Both compaction entry points share Linux cleanup in `scripts/compact-wsl.sh`; `scripts/compact-wsl.ps1` uses the narrower cleanup scope and documents the Windows VHDX safeguards.

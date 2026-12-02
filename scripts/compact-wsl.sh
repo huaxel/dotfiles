@@ -8,6 +8,7 @@
 #   2. Runs fstrim to tell the VHDX which blocks are free
 #   3. Enables sparse VHDX (WSL 2.6+) so freed space is returned to the host
 #
+# PowerShell invokes --windows-cleanup-only over stdin before its own VHDX operations.
 # No admin required. Uses `wsl --manage --set-sparse` (WSL 2.6+).
 # Falls back to export/re-import advice on older WSL versions.
 #
@@ -35,14 +36,21 @@ disk_usage() {
     echo "${size:-0}"
 }
 
+WINDOWS_CLEANUP_ONLY=false
+if [[ ${1:-} == --windows-cleanup-only ]]; then
+    WINDOWS_CLEANUP_ONLY=true
+fi
+
 # ── Pre-flight checks ──────────────────────────────────────────────────
 
-if [ "$(id -u)" -eq 0 ]; then
+if [ "$WINDOWS_CLEANUP_ONLY" = false ] && [ "$(id -u)" -eq 0 ]; then
     err "Do not run as root. Run as a normal user (sudo will be used internally)."
     exit 1
 fi
 
-if ! grep -qi microsoft /proc/version 2>/dev/null; then
+if [ "$WINDOWS_CLEANUP_ONLY" = true ]; then
+    LOCAL_ONLY=true
+elif ! grep -qi microsoft /proc/version 2>/dev/null; then
     warn "Not running inside WSL — the VHDX compaction step will be skipped."
     LOCAL_ONLY=true
 else
@@ -89,7 +97,9 @@ if command -v pacman &>/dev/null; then
     fi
 
     # Partial downloads / lock files
-    sudo rm -f /var/cache/pacman/pkg/*.part 2>/dev/null || true
+    if [ "$WINDOWS_CLEANUP_ONLY" = false ]; then
+        sudo rm -f /var/cache/pacman/pkg/*.part 2>/dev/null || true
+    fi
 else
     warn "pacman not found — skipping"
 fi
@@ -99,7 +109,9 @@ fi
 # The Nix store is the NixOS equivalent of pacman's cache, and it is where the
 # space actually goes: every rebuild adds a generation that pins its closure.
 # Keep a few for rollback, drop the rest, then collect the garbage.
-if command -v nix-collect-garbage &>/dev/null; then
+if [ "$WINDOWS_CLEANUP_ONLY" = true ]; then
+    : # Keep the PowerShell entry point at its existing cleanup scope.
+elif command -v nix-collect-garbage &>/dev/null; then
     header "Nix store cleanup"
     KEEP_GENERATIONS="${KEEP_GENERATIONS:-5}"
     STORE_BEFORE=$(disk_usage /nix/store)
@@ -146,61 +158,69 @@ if command -v pip3 &>/dev/null; then
 fi
 
 # uv cache (keeps only the newest version of each package)
-if command -v uv &>/dev/null; then
-    UV_CACHE=$(disk_usage ~/.cache/uv)
-    uv cache prune >/dev/null 2>&1 && ok "uv cache pruned (was ${UV_CACHE})" || warn "uv cache prune failed"
-fi
+if [ "$WINDOWS_CLEANUP_ONLY" = false ]; then
+    if command -v uv &>/dev/null; then
+        UV_CACHE=$(disk_usage ~/.cache/uv)
+        uv cache prune >/dev/null 2>&1 && ok "uv cache pruned (was ${UV_CACHE})" || warn "uv cache prune failed"
+    fi
 
-# cargo registry
-if [ -d ~/.cargo/registry ]; then
-    CARGO_REG=$(disk_usage ~/.cargo/registry)
-    cargo sweep -s 2>/dev/null || true
-    ok "cargo registry: ${CARGO_REG}"
-fi
+    # cargo registry
+    if [ -d ~/.cargo/registry ]; then
+        CARGO_REG=$(disk_usage ~/.cargo/registry)
+        cargo sweep -s 2>/dev/null || true
+        ok "cargo registry: ${CARGO_REG}"
+    fi
 
-# Visual Studio Code Server
-if [ -d ~/.vscode-server ]; then
-    VSCODE=$(disk_usage ~/.vscode-server)
-    info "VS Code Server: ${VSCODE} — keeping (re-downloads are slow)"
+    # Visual Studio Code Server
+    if [ -d ~/.vscode-server ]; then
+        VSCODE=$(disk_usage ~/.vscode-server)
+        info "VS Code Server: ${VSCODE} — keeping (re-downloads are slow)"
+    fi
 fi
 
 # Codex cache (AI inference results)
 if [ -d ~/.codex ]; then
     CODEX=$(disk_usage ~/.codex)
-    rm -rf ~/.codex/cache ~/.codex/*.cache 2>/dev/null || true
+    if [ "$WINDOWS_CLEANUP_ONLY" = true ]; then
+        rm -rf ~/.codex/cache 2>/dev/null || true
+    else
+        rm -rf ~/.codex/cache ~/.codex/*.cache 2>/dev/null || true
+    fi
     ok "Codex cache cleared (was ${CODEX})"
 fi
 
-# Claude cache
-if [ -d ~/.claude ]; then
-    CLAUDE=$(disk_usage ~/.claude)
-    rm -rf ~/.claude/cache 2>/dev/null || true
-    ok "Claude cache cleared (was ${CLAUDE})"
-fi
+if [ "$WINDOWS_CLEANUP_ONLY" = false ]; then
+    # Claude cache
+    if [ -d ~/.claude ]; then
+        CLAUDE=$(disk_usage ~/.claude)
+        rm -rf ~/.claude/cache 2>/dev/null || true
+        ok "Claude cache cleared (was ${CLAUDE})"
+    fi
 
-# Pi agent sessions (compact gently)
-if [ -d ~/.pi/sessions ]; then
-    PI=$(disk_usage ~/.pi)
-    info "pi agent data: ${PI} — keeping"
-fi
+    # Pi agent sessions (compact gently)
+    if [ -d ~/.pi/sessions ]; then
+        PI=$(disk_usage ~/.pi)
+        info "pi agent data: ${PI} — keeping"
+    fi
 
-# Docker — prune dangling if docker is running
-if command -v docker &>/dev/null && docker info 2>/dev/null | grep -q "Server Version"; then
-    DOCKER=$(disk_usage /var/lib/docker)
-    info "Docker data: ${DOCKER} — pruning..."
-    docker system prune -f 2>/dev/null && ok "Docker pruned" || warn "Docker prune skipped"
-fi
+    # Docker — prune dangling if docker is running
+    if command -v docker &>/dev/null && docker info 2>/dev/null | grep -q "Server Version"; then
+        DOCKER=$(disk_usage /var/lib/docker)
+        info "Docker data: ${DOCKER} — pruning..."
+        docker system prune -f 2>/dev/null && ok "Docker pruned" || warn "Docker prune skipped"
+    fi
 
-# Atom data (63G — check if it's still needed)
-# Atom data — the script can remove it if backed up externally
-if [ -d ~/atom-data ]; then
-    ATOM=$(disk_usage ~/atom-data)
-    if [ "${PURGE_ATOM_DATA:-false}" = "true" ] || [ "${1:-}" = "--purge-atom" ]; then
-        info "Removing atom-data (${ATOM}) as requested..."
-        rm -rf ~/atom-data
-        ok "atom-data deleted"
-    else
-        warn "atom-data: ${ATOM} — run with --purge-atom or export PURGE_ATOM_DATA=true to delete"
+    # Atom data (63G — check if it's still needed)
+    # Atom data — the script can remove it if backed up externally
+    if [ -d ~/atom-data ]; then
+        ATOM=$(disk_usage ~/atom-data)
+        if [ "${PURGE_ATOM_DATA:-false}" = "true" ] || [ "${1:-}" = "--purge-atom" ]; then
+            info "Removing atom-data (${ATOM}) as requested..."
+            rm -rf ~/atom-data
+            ok "atom-data deleted"
+        else
+            warn "atom-data: ${ATOM} — run with --purge-atom or export PURGE_ATOM_DATA=true to delete"
+        fi
     fi
 fi
 
@@ -222,6 +242,9 @@ header "Filesystem trim (fstrim)"
 
 info "Trimming all mounted filesystems..."
 sudo fstrim -v / 2>&1 || warn "fstrim / failed (may not be supported)"
+if [ "$WINDOWS_CLEANUP_ONLY" = true ]; then
+    exit 0 # Never call Windows or touch VHDX settings in this mode.
+fi
 sudo fstrim -v /mnt/wslg 2>&1 || true
 sudo fstrim -v /mnt/wsl 2>&1 || true
 ok "fstrim complete"

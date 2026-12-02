@@ -150,6 +150,12 @@ windows-terminal/settings.local.json
 # scripts/pi-settings-merge.mjs; the clean filter keeps these out of commits.
 pi/agent/settings.local.json
 
+# Legacy, incomplete Maven copy; not part of the deployed configuration.
+/config/tmc/apache-maven-3.5.4/
+
+# Generated evaluation reports; retain the cases and graders in Git.
+/skills/design-system-audit/evals/results/
+
 # Skill catalogs restored from the pinned Git snapshot by skill_bundle.py.
 /skills/synced/
 /skills/modern-web-guidance/

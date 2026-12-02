@@ -330,8 +330,6 @@ test-pi-extensions:
     node pi/agent/extensions/harness.test.mjs
     node pi/agent/extensions/restart.test.mjs
     node pi/agent/extensions/todos.test.mjs
-    node pi/agent/extensions/worksheet-loop.test.mjs
-    node pi/agent/extensions/worksheet-mode.test.mjs
 
 # Verify workstation backup/restore behavior with isolated fixtures.
 check-recovery:
@@ -392,11 +390,13 @@ check-windows:
     #!/usr/bin/env bash
     set -euo pipefail
     python3 scripts/tests/windows-wsl-config.test.py
+    python3 scripts/tests/compact-wsl.test.py
     if command -v pwsh >/dev/null 2>&1; then
         pwsh -NoProfile -Command '$failed=$false; $sources = git ls-files -- "*.ps1"; if($LASTEXITCODE -ne 0){exit 1}; $sources | ForEach-Object { $tokens=$null; $errors=$null; [void][System.Management.Automation.Language.Parser]::ParseFile((Join-Path (Get-Location) $_),[ref]$tokens,[ref]$errors); if($errors.Count){$failed=$true; $errors | ForEach-Object { Write-Error ("{0}: {1}" -f $_.Extent.File,$_.Message) }} }; if($failed){exit 1}'
         echo "  ✅ PowerShell sources parse"
         pwsh -NoProfile -NonInteractive -File scripts/tests/windows-gitconfig.test.ps1
         pwsh -NoProfile -NonInteractive -File scripts/tests/windows-links.test.ps1
+        pwsh -NoProfile -NonInteractive -File scripts/tests/compact-wsl.test.ps1
     else
         echo "  ⚠️  pwsh unavailable — static Windows checks passed; AST parse skipped"
     fi

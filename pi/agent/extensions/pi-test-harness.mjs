@@ -2,7 +2,7 @@
 //
 // Consolidates the mock-API, fake-clock, assert, and temp-dir helpers that
 // pi/agent/extensions tests were copy-pasting across go-on/restart/answer/
-// todos/worksheet-loop.  Import whatever you need:
+// todos.  Import whatever you need:
 //
 //   import { makePiHarness, fakeClock, assert, tempDir, runTests, registerResolveHook } from "./pi-test-harness.mjs";
 //   await registerResolveHook();
