@@ -132,6 +132,11 @@ AGENTS_DIR="$HOME/.agents"
 AGENTS_SKILLS="$AGENTS_DIR/skills"
 SKILLS_SOURCE="$SCRIPT_DIR/skills"
 
+if ! python3 "$SCRIPT_DIR/scripts/skill_bundle.py" hydrate --checkout "$SCRIPT_DIR"; then
+    critical "Could not restore the skill catalogs (requires Python 3 and a full Git checkout)"
+    exit 1
+fi
+
 # Harnesses discover skills through ~/.agents/skills, and some of them install
 # their own skills into that path when they start. Keep it a real directory of
 # per-skill links instead of one link to the checkout: an install then lands

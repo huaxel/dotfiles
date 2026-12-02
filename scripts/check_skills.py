@@ -6,6 +6,9 @@ import argparse
 import os
 import re
 from pathlib import Path
+import subprocess
+import tarfile
+from tempfile import TemporaryDirectory
 from urllib.parse import unquote, urlsplit
 
 try:
@@ -161,15 +164,23 @@ def link_targets(text: str) -> set[str]:
     return targets
 
 
-def check_catalog(root: Path) -> list[str]:
+def check_catalog(root: Path, pinned: Path | None = None) -> list[str]:
     errors = []
     names = {}
-    paths = sorted((root / "skills").rglob("SKILL.md"))
-    paths += sorted((root / "pi/agent/skills").rglob("SKILL.md"))
+    shared = root / "skills"
+    if pinned is None:
+        paths = [(p.relative_to(root), p) for p in shared.rglob("SKILL.md")]
+    else:
+        from skill_bundle import CATALOGS
+
+        bundled = {Path(p).name for p in CATALOGS}
+        paths = [(p.relative_to(root), p) for child in shared.iterdir() if child.name not in bundled
+                 for p in child.rglob("SKILL.md")]
+        paths += [(p.relative_to(pinned), p) for p in (pinned / "skills").rglob("SKILL.md")]
+    paths += [(p.relative_to(root), p) for p in (root / "pi/agent/skills").rglob("SKILL.md")]
     if not paths:
         return ["no skills found"]
-    for path in paths:
-        relative = path.relative_to(root)
+    for relative, path in sorted(paths):
         try:
             text = path.read_text(encoding="utf-8")
             info = metadata(text)
@@ -308,8 +319,22 @@ def main() -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[1])
     parser.add_argument("--local", action="store_true", help="also report machine-local copies; never modify them")
+    parser.add_argument("--pinned", action="store_true", help="validate the pinned catalogs instead of local hydrated copies")
     args = parser.parse_args()
-    errors = check_catalog(args.root)
+    if args.pinned:
+        from skill_bundle import CATALOG_COMMIT, stage_git
+
+        with TemporaryDirectory() as scratch:
+            snapshot = Path(scratch) / "snapshot"
+            try:
+                stage_git(args.root, snapshot)
+                errors = check_catalog(args.root, snapshot)
+            except subprocess.CalledProcessError:
+                errors = [f"cannot read skill catalog commit {CATALOG_COMMIT}; use a full checkout"]
+            except (OSError, EOFError, ValueError, tarfile.TarError) as exc:
+                errors = [str(exc)]
+    else:
+        errors = check_catalog(args.root)
     for error in errors:
         print(f"ERROR: {error}")
     if args.local:

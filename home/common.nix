@@ -299,8 +299,11 @@ in
   # Claude only discovers skills under ~/.claude/skills, not ~/.agents/skills.
   # Add missing per-skill symlinks without replacing plugin-managed or local skills.
   home.activation.claudeSkills = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    skills_source="${config.home.homeDirectory}/dotfiles/skills"
+    checkout="${config.home.homeDirectory}/dotfiles"
+    skills_source="$checkout/skills"
     skills_target="${config.home.homeDirectory}/.claude/skills"
+    run env PATH="${lib.makeBinPath [ pkgs.git ]}:$PATH" \
+      ${pkgs.python3}/bin/python3 "$checkout/scripts/skill_bundle.py" hydrate --checkout "$checkout"
     mkdir -p "$skills_target"
     find "$skills_source" -mindepth 2 -maxdepth 2 -type f -name SKILL.md -print | sort | while IFS= read -r skill_file; do
       skill_name="$(basename "$(dirname "$skill_file")")"

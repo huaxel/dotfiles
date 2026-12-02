@@ -10,6 +10,16 @@
 - Harness-local skills may be intentional overrides. `just doctor-skills` reports shared-name copies without overwriting them. A linked skill directory is a pointer rather than a copy, so a harness-specific variant is not reported as drift. Review the diff and ownership before replacing one; retain originals outside discovery roots.
 - If a harness's built-in skills appear here as untracked directories, a tool re-seeded the catalog on startup: this happened on 2026-11-11 and again on 2026-11-25, when the shared root was still a single link to this checkout. `~/.agents/skills` is now a directory of links, so a repeat install lands beside the catalog instead of inside Git and the next commit cannot carry it; `just doctor-skills` reports such an entry, and `just check-skills` still fails on copies that do reach this tree. Delete the copies (the originals stay in the harness) rather than adopting them. Attribution for the 2026-11-25 re-seed is still open, with these ruled out: `~/.cursor/skills-cursor` copying its current files (13 of 21 differed), any on-disk cache (the stale content existed only in this repository's history), a HEAD reflog event (none at that minute), and a shell command from a concurrent Pi, Claude, or Grok session (none touched the tree). A path-level `git restore` of historical paths leaves no reflog entry, so it remains a candidate; otherwise the writer is a harness materializing a cached bundle at startup. Reproduce with a fresh `just doctor-skills` run after each harness starts.
 
+## Pinned skill catalogs
+
+`skills/synced/` and `skills/modern-web-guidance/` are ignored, materialized from Dotfiles commit `8a15e103894550c1e26e1d23953b323cf37360a6` (pinned in `scripts/skill_bundle.py`). The pin includes the local Office fixes. Use a **full clone** so the snapshot is available offline, and Python 3 (`python` on native Windows). This reduces tracked files, not Git history or the size of an installation after hydration.
+
+Unix bootstrap, Home Manager activation, and native Windows skill sync hydrate as needed. After upgrading an existing Unix checkout, run `python3 scripts/skill_bundle.py hydrate --checkout .` to restore files behind existing discovery links without rerunning bootstrap. Hydration fills missing files, does not overwrite differing files or follow links at managed paths, and leaves unrelated user files alone. Back up or move any conflicting file before retrying. Native Windows refreshes its installed copies with `scripts/sync-agent-state.ps1`.
+
+`just check-skills` checks the pinned snapshot in a temporary directory, not the ignored local copies. Configure CI to check out full Git history (`fetch-depth: 0` with `actions/checkout`). Run `python scripts/tests/skill-bundle.test.py` on native Windows to exercise fresh and upgrade copies in a disposable home.
+
+To stage an independently verified offline artifact without Git on the receiving machine, use `python3 scripts/skill_bundle.py pack <new-bundle.tar.gz>` and record its SHA-256 separately. Then use `python3 scripts/skill_bundle.py restore <bundle.tar.gz> <expected-sha256> <new-stage-dir>`. This stages only the two pinned catalogs at their original relative paths; it is not an installer.
+
 ## Routing
 
 Auto-routed (the model may load these on its own):

@@ -2,6 +2,8 @@
 
 # Sync repository-managed skills and Pi extensions into native Windows locations.
 
+param([string]$HomeDir = $HOME)
+
 $DOTFILES_DIR = Split-Path -Parent $PSScriptRoot
 
 function Sync-Dir {
@@ -39,5 +41,8 @@ $PI_AGENT_DIR = if ($env:PI_CODING_AGENT_DIR) {
     Join-Path $DOTFILES_DIR "pi\agent"
 }
 
-Sync-Dir -SourceDir (Join-Path $DOTFILES_DIR "skills") -TargetDir (Join-Path $HOME ".agents\skills") -Label "skills"
+$skills = Join-Path $DOTFILES_DIR "skills"
+& python (Join-Path $PSScriptRoot "skill_bundle.py") hydrate --checkout $DOTFILES_DIR
+if ($LASTEXITCODE -ne 0) { throw "Could not restore the skill catalogs (requires Python 3 and a full Git checkout)" }
+Sync-Dir -SourceDir $skills -TargetDir (Join-Path $HomeDir ".agents\skills") -Label "skills"
 Sync-Dir -SourceDir (Join-Path $DOTFILES_DIR "pi/agent/extensions") -TargetDir (Join-Path $PI_AGENT_DIR "extensions") -Label "pi extensions"

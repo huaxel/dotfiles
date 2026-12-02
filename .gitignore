@@ -150,6 +150,10 @@ windows-terminal/settings.local.json
 # scripts/pi-settings-merge.mjs; the clean filter keeps these out of commits.
 pi/agent/settings.local.json
 
+# Skill catalogs restored from the pinned Git snapshot by skill_bundle.py.
+/skills/synced/
+/skills/modern-web-guidance/
+
 # Nix build outputs (`nix build .#…`, `nixos-rebuild build` leave these in the repo root).
 /result
 /result-*

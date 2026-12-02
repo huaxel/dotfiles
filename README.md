@@ -4,6 +4,8 @@ Personal cross-platform configuration: Nix/Home Manager on Unix, native scripts 
 
 ## Quick start
 
+Use a full Git clone and Python 3 so bootstrap can restore the [pinned skill catalogs](skills/README.md#pinned-skill-catalogs) offline.
+
 ```bash
 # macOS or Linux
 git clone https://github.com/huaxel/dotfiles.git ~/dotfiles
