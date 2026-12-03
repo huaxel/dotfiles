@@ -35,6 +35,7 @@ Auto-routed (the model may load these on its own):
 - **dream:** maintain Pi memory; correct entries against logs and refresh the wiki.
 - **rex-ladybird:** open, switch, and inspect pages in the Ladybird pane, by hand (`ctrl+b`) or from an agent (`ladyctl`, `rex do`).
 - **worktrees:** isolate tasks with Worktrunk and optionally launch a program or agent in a Rex tab or pane at the verified checkout. Use the existing Rex skill for terminal-only tasks.
+- **socratic-tutor:** run a real tutoring session (diagnostic, skill map at levels 0-5, spaced review, final assessment) when the user asks to be taught, quizzed, or drilled to mastery. One-off "explain X" questions are answered directly.
 
 Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
 
@@ -50,6 +51,7 @@ Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
 - **skill-diet:** slim or correct a skill using frozen old/new/no-skill comparisons; never launch evaluations merely because a skill was edited.
 - **create-verification-skill:** generate a project-local verification skill that drives the app the way a user does.
 - **grilling, show-me, wizard, web-perf, design-system-audit:** episodic workflows kept one command away.
+- **reframe:** name what the operator is building in the expert vocabulary, borrow terms from neighboring fields, then rewrite their description with them.
 - **obsidian-\*, json-canvas, defuddle, knap:** personal knowledge and rendering tooling, kept out of the automatic dev surface.
 
 Anything not listed here is either a Pi-only workflow under `pi/agent/skills/`, a project-scoped skill in a repository's `.agents/skills/`, or vendor material under `synced/`. Authoring a new skill uses `synced/.../skill-creator`; slimming an existing one uses `skill-diet`.
