@@ -38,5 +38,15 @@
     "sessionFile": "/home/juan/dotfiles/pi/agent/sessions/2026-11-17T14-36-01-208Z_01a1e9ef-ad38-7316-b205-fd16760a768a.jsonl",
     "cwd": "/home/juan/projects/ehb/four-prices",
     "notified": true
+  },
+  {
+    "timestamp": "2026-12-02T18:43:54.134Z",
+    "version": "1.7.0",
+    "kind": "fatal_error",
+    "message": "The operation was aborted due to timeout",
+    "stack": "TimeoutError: The operation was aborted due to timeout\n    at new DOMException (node:internal/per_context/domexception:76:18)\n    at Timeout._onTimeout (node:internal/abort_controller:210:9)\n    at listOnTimeout (node:internal/timers:685:17)\n    at process.processTimers (node:internal/timers:618:7)",
+    "sessionFile": "/home/juan/dotfiles/pi/agent/sessions/2026-12-02T17-15-11-781Z_01a237c0-cc24-73d9-b26e-5ff9676f0b5e.jsonl",
+    "cwd": "/home/juan/dotfiles",
+    "notified": true
   }
 ]

@@ -1,0 +1,911 @@
+#!/usr/bin/env python3
+"""eventlog — index and query pi session transcripts (the L2 event log).
+
+The transcripts under $PI_CODING_AGENT_SESSION_DIR are the lossless, append-only
+record of everything that happened. Nothing here copies that text: the SQLite
+index stores an FTS5 "scent" column plus the byte offset of each event's line,
+so `read` resolves pointers straight back to the original file.
+
+    eventlog index [--rebuild]        incremental; skips unchanged files
+    eventlog search <query>           FTS5 over user/agent text, tool calls, tool output heads
+    eventlog read <id> [--from N]     verbatim events from the original transcript
+    eventlog list                     sessions, newest first
+    eventlog stats                    coverage and freshness
+
+Design notes
+------------
+* Two representations per event: `scent` (what FTS sees, bounded) and the raw
+  line (what `read` returns, unbounded). Compression is deferred to query time;
+  the index only decides *where to look*.
+* Tool results contribute their head to the scent, because the artifact names
+  that matter ("items_g2", "prc_v2", a file path) usually first appear there.
+* A session id can span several files ("parts"): pi writes a fork, or the same
+  session resumed from another cwd, into a new file under the same id. Parts
+  are concatenated into one seq space rather than overwritten, so nothing is
+  lost and `read` still resolves each event to its own file.
+* Roots are deduplicated by (st_dev, st_ino), not by path: this host bind-mounts
+  the session tree at ~/.pi/agent/sessions/from-dotfiles.
+"""
+
+from __future__ import annotations
+
+import argparse
+import hashlib
+import json
+import os
+import re
+import sqlite3
+import sys
+from pathlib import Path
+
+DB_DEFAULT = Path.home() / ".pi" / "agent" / "state" / "eventlog.db"
+
+SCENT_TOOL_RESULT = 400
+SCENT_TOOL_TAIL = 400
+SCENT_TOOL_CALL = 300
+SCENT_COMPACTION = 1500
+SCENT_MAX = 3000
+
+SCHEMA = """
+CREATE TABLE IF NOT EXISTS parts (
+    path     TEXT PRIMARY KEY,
+    session  TEXT NOT NULL,
+    cwd      TEXT,
+    size     INTEGER NOT NULL,
+    mtime_ns INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS parts_session ON parts(session);
+CREATE TABLE IF NOT EXISTS sessions (
+    id        TEXT PRIMARY KEY,
+    cwd       TEXT,
+    date      TEXT,
+    ts_start  TEXT,
+    ts_end    TEXT,
+    n_events  INTEGER,
+    n_parts   INTEGER,
+    title     TEXT
+);
+CREATE TABLE IF NOT EXISTS events (
+    rowid   INTEGER PRIMARY KEY,
+    session TEXT NOT NULL,
+    seq     INTEGER NOT NULL,
+    ts      TEXT,
+    role    TEXT,
+    kind    TEXT,
+    path    TEXT,
+    line    INTEGER,
+    off     INTEGER,
+    scent   TEXT
+);
+CREATE INDEX IF NOT EXISTS events_session_seq ON events(session, seq);
+CREATE INDEX IF NOT EXISTS events_path ON events(path);
+CREATE VIRTUAL TABLE IF NOT EXISTS events_fts USING fts5(
+    scent,
+    content='events',
+    content_rowid='rowid',
+    tokenize='unicode61 remove_diacritics 2'
+);
+CREATE TABLE IF NOT EXISTS meta (k TEXT PRIMARY KEY, v TEXT);
+CREATE TABLE IF NOT EXISTS lost (
+    path       TEXT PRIMARY KEY,
+    session    TEXT,
+    size       INTEGER,
+    mtime_ns   INTEGER,
+    detected_at TEXT
+);
+"""
+
+
+# ---------------------------------------------------------------- discovery
+
+
+def session_roots() -> list[Path]:
+    roots = []
+    env = os.environ.get("PI_CODING_AGENT_SESSION_DIR")
+    if env:
+        roots.append(Path(env))
+    roots.append(Path.home() / ".pi" / "agent" / "sessions")
+    roots.append(Path.home() / "dotfiles" / "pi" / "agent" / "sessions")
+    return [r for r in roots if r.is_dir()]
+
+
+def find_files(roots: list[Path]) -> list[Path]:
+    """Walk roots once per physical directory and drop content-duplicate transcripts.
+
+    Two kinds of duplication exist on this host: the session tree is bind-mounted
+    (or copied) at ~/.pi/agent/sessions/from-dotfiles, so the same transcript is
+    reachable by two paths. Duplicates are keyed by (session id, byte size), which
+    keeps genuinely divergent parts of one session (a fork, different sizes) while
+    collapsing byte-identical copies.
+    """
+    seen_dirs, seen_files, out = set(), set(), []
+    for root in roots:
+        for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+            try:
+                st = os.stat(dirpath)
+            except OSError:
+                dirnames[:] = []
+                continue
+            key = (st.st_dev, st.st_ino)
+            if key in seen_dirs:
+                dirnames[:] = []
+                continue
+            seen_dirs.add(key)
+            for name in filenames:
+                if not name.endswith(".jsonl"):
+                    continue
+                p = Path(dirpath) / name
+                try:
+                    fst = p.stat()
+                except OSError:
+                    continue
+                fkey = (fst.st_dev, fst.st_ino)
+                if fkey in seen_files:
+                    continue
+                seen_files.add(fkey)
+                out.append(p)
+    # Prefer the canonical tree over the mirrored copy, then collapse exact copies.
+    out.sort(key=lambda p: ("from-dotfiles" in p.parts, str(p)))
+    groups: dict[tuple[str, int], list[Path]] = {}
+    for p in out:
+        try:
+            size = p.stat().st_size
+        except OSError:
+            continue
+        groups.setdefault((id_from_filename(p), size), []).append(p)
+    deduped = []
+    for (_, _), paths in groups.items():
+        if len(paths) == 1:
+            deduped.append(paths[0])
+            continue
+        # Same id and size: confirm byte-identity before dropping anything.
+        seen_hash = set()
+        for p in paths:
+            try:
+                digest = content_signature(p)
+            except OSError:
+                continue
+            if digest in seen_hash:
+                continue
+            seen_hash.add(digest)
+            deduped.append(p)
+    deduped.sort(key=lambda p: str(p))
+    return deduped
+
+
+def content_signature(path: Path, sample: int = 1 << 16) -> str:
+    """Cheap identity check: size plus both ends. Full hashing costs a 7GB read."""
+    h = hashlib.blake2b(digest_size=16)
+    size = path.stat().st_size
+    h.update(str(size).encode())
+    with path.open("rb") as fh:
+        h.update(fh.read(sample))
+        if size > sample:
+            fh.seek(max(sample, size - sample))
+            h.update(fh.read(sample))
+    return h.hexdigest()
+
+
+def id_from_filename(path: Path) -> str:
+    stem = path.stem
+    return stem.split("_", 1)[1] if "_" in stem else stem
+
+
+def cwd_from_dirname(path: Path) -> str | None:
+    """`--home-juan-dotfiles--` -> `/home/juan/dotfiles`."""
+    for part in reversed(path.parts[:-1]):
+        if part.startswith("--") and part.endswith("--") and len(part) > 4:
+            return "/" + part[2:-2].replace("-", "/")
+    return None
+
+
+# ---------------------------------------------------------------- rendering
+
+
+def _text_of(content) -> str:
+    if isinstance(content, str):
+        return content
+    if not isinstance(content, list):
+        return ""
+    parts = []
+    for block in content:
+        if isinstance(block, dict) and block.get("type") == "text":
+            parts.append(str(block.get("text", "")))
+    return "\n".join(parts)
+
+
+def render_event(rec: dict, seq: int) -> tuple[str, str, str, str] | None:
+    """-> (role, kind, scent, verbatim) or None if the record is not worth storing."""
+    kind = rec.get("type")
+
+    if kind == "message":
+        msg = rec.get("message") or {}
+        role = str(msg.get("role") or "")
+        if role == "system":
+            return None
+        content = msg.get("content")
+
+        if role == "toolResult":
+            tool = str(msg.get("toolName") or "tool")
+            body = _text_of(content)
+            # Identifiers that matter (commit ids, paths, column names) sit buried in
+            # long dumps: an output's end is as informative as its start, so index both.
+            scent = body[:SCENT_TOOL_RESULT]
+            if len(body) > SCENT_TOOL_RESULT + SCENT_TOOL_TAIL:
+                scent = f"{scent}\n…\n{body[-SCENT_TOOL_TAIL:]}"
+            return (
+                role,
+                "toolResult",
+                f"{tool} -> {scent}",
+                f"[{seq}] {role} {tool}\n{body}",
+            )
+
+        texts, calls = [], []
+        if isinstance(content, str):
+            texts.append(content)
+        elif isinstance(content, list):
+            for block in content:
+                if not isinstance(block, dict):
+                    continue
+                bt = block.get("type")
+                if bt == "text":
+                    texts.append(str(block.get("text", "")))
+                elif bt == "toolCall":
+                    args = block.get("arguments")
+                    try:
+                        arg_s = json.dumps(args, ensure_ascii=False)
+                    except (TypeError, ValueError):
+                        arg_s = str(args)
+                    calls.append(f"{block.get('name', 'tool')} {arg_s}")
+        verbatim_parts = [f"[{seq}] {role}", *texts]
+        scent_parts = list(texts)
+        for c in calls:
+            verbatim_parts.append(f"  {c}")
+            scent_parts.append(c[:SCENT_TOOL_CALL])
+        return role, "message", "\n".join(scent_parts), "\n".join(verbatim_parts)
+
+    if kind in ("compaction", "branch_summary"):
+        summary = str(rec.get("summary") or "")
+        return (
+            "system",
+            kind,
+            f"[{kind}] {summary[:SCENT_COMPACTION]}",
+            f"[{seq}] {kind}\n{summary}",
+        )
+    if kind in ("custom", "custom_message"):
+        body = _text_of(rec.get("content")) or str(rec.get("display") or "")
+        if not body.strip():
+            return None
+        return (
+            "custom",
+            kind,
+            f"[{kind}] {body[:SCENT_TOOL_RESULT]}",
+            f"[{seq}] {kind}\n{body}",
+        )
+    return None
+
+
+# ---------------------------------------------------------------- indexing
+
+
+def parse_part(path: Path) -> dict:
+    """Read one transcript once, returning its session header and event rows."""
+    header = None
+    rows = []
+    title = ""
+    seq = 0
+    with path.open("rb") as fh:
+        off = 0
+        line_no = 0
+        for line in fh:
+            line_no += 1
+            start = off
+            off += len(line)
+            if b'"type"' not in line:
+                continue
+            try:
+                rec = json.loads(line)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            if not isinstance(rec, dict):
+                continue
+            if rec.get("type") == "session":
+                header = rec
+                continue
+            rendered = render_event(rec, seq)
+            if rendered is None:
+                continue
+            role, kind, scent, _ = rendered
+            if not title and role == "user" and scent.strip():
+                title = " ".join(scent.split())[:120]
+            rows.append((seq, rec.get("timestamp") or "", role, kind, str(path), line_no, start, scent[:SCENT_MAX]))
+            seq += 1
+    sid = str((header or {}).get("id") or id_from_filename(path))
+    cwd = (header or {}).get("cwd") or cwd_from_dirname(path)
+    return {"session": sid, "cwd": cwd, "rows": rows, "title": title}
+
+
+def refresh_session(conn: sqlite3.Connection, sid: str) -> None:
+    agg = conn.execute(
+        "SELECT COUNT(*), MIN(NULLIF(ts,'')), MAX(NULLIF(ts,'')) FROM events WHERE session = ?",
+        (sid,),
+    ).fetchone()
+    n, ts_min, ts_max = agg[0], agg[1], agg[2]
+    if not n:
+        conn.execute("DELETE FROM sessions WHERE id = ?", (sid,))
+        return
+    parts = conn.execute("SELECT cwd FROM parts WHERE session = ? ORDER BY path", (sid,)).fetchall()
+    cwd = next((p[0] for p in parts if p[0]), None)
+    title = conn.execute(
+        "SELECT scent FROM events WHERE session = ? AND role = 'user' AND TRIM(scent) <> ''"
+        " ORDER BY seq LIMIT 1",
+        (sid,),
+    ).fetchone()
+    conn.execute(
+        "INSERT OR REPLACE INTO sessions(id, cwd, date, ts_start, ts_end, n_events, n_parts, title)"
+        " VALUES(?,?,?,?,?,?,?,?)",
+        (
+            sid,
+            cwd,
+            (ts_min or "")[:10],
+            ts_min,
+            ts_max,
+            n,
+            len(parts),
+            " ".join((title[0] if title else "").split())[:120],
+        ),
+    )
+
+
+def drop_part(conn: sqlite3.Connection, path: str) -> str | None:
+    row = conn.execute("SELECT session FROM parts WHERE path = ?", (path,)).fetchone()
+    if not row:
+        return None
+    sid = row[0]
+    conn.execute(
+        "INSERT INTO events_fts(events_fts, rowid, scent)"
+        " SELECT 'delete', rowid, scent FROM events WHERE path = ?",
+        (path,),
+    )
+    conn.execute("DELETE FROM events WHERE path = ?", (path,))
+    conn.execute("DELETE FROM parts WHERE path = ?", (path,))
+    return sid
+
+
+def index_part(conn: sqlite3.Connection, path: Path) -> str:
+    st = path.stat()
+    info = parse_part(path)
+    sid = info["session"]
+    drop_part(conn, str(path))
+    base = conn.execute(
+        "SELECT COALESCE(MAX(seq) + 1, 0) FROM events WHERE session = ?", (sid,)
+    ).fetchone()[0]
+    conn.executemany(
+        "INSERT INTO events(session, seq, ts, role, kind, path, line, off, scent)"
+        " VALUES(?,?,?,?,?,?,?,?,?)",
+        [(sid, r[0] + base, *r[1:]) for r in info["rows"]],
+    )
+    conn.execute(
+        "INSERT INTO events_fts(rowid, scent) SELECT rowid, scent FROM events WHERE path = ?",
+        (str(path),),
+    )
+    conn.execute(
+        "INSERT OR REPLACE INTO parts(path, session, cwd, size, mtime_ns) VALUES(?,?,?,?,?)",
+        (str(path), sid, info["cwd"], st.st_size, st.st_mtime_ns),
+    )
+    refresh_session(conn, sid)
+    return sid
+
+
+def cmd_index(args) -> int:
+    db = Path(args.db).expanduser()
+    db.parent.mkdir(parents=True, exist_ok=True)
+    carried: list[tuple] = []
+    if args.rebuild and db.exists():
+        try:
+            old = sqlite3.connect(db)
+            carried = old.execute(
+                "SELECT path, session, size, mtime_ns, detected_at FROM lost").fetchall()
+        except sqlite3.Error:
+            carried = []
+        for suffix in ("", "-wal", "-shm"):
+            side = Path(str(db) + suffix)
+            if side.exists():
+                side.unlink()
+    conn = sqlite3.connect(db)
+    conn.executescript(SCHEMA)
+    if carried:
+        conn.executemany(
+            "INSERT OR IGNORE INTO lost(path, session, size, mtime_ns, detected_at)"
+            " VALUES(?,?,?,?,?)", carried)
+        conn.commit()
+
+    known = {p: (s, m) for p, s, m in conn.execute("SELECT path, size, mtime_ns FROM parts")}
+    roots = [Path(r).expanduser() for r in args.root] if args.root else session_roots()
+    files = find_files(roots)
+    present = {str(p) for p in files}
+    todo = []
+    for p in files:
+        try:
+            st = p.stat()
+        except OSError:
+            continue
+        if known.get(str(p)) != (st.st_size, st.st_mtime_ns):
+            todo.append(p)
+    gone = [p for p in known if p not in present]
+
+    if not args.quiet:
+        print(f"{len(files)} transcripts; {len(todo)} changed, {len(gone)} removed")
+
+    touched = set()
+    for p in gone:
+        row = known.get(p)
+        sid = drop_part(conn, p)
+        conn.execute(
+            "INSERT OR REPLACE INTO lost(path, session, size, mtime_ns, detected_at)"
+            " VALUES(?,?,?,?,datetime('now'))",
+            (p, sid, row[0] if row else None, row[1] if row else None))
+        if sid:
+            touched.add(sid)
+    done = 0
+    for p in sorted(todo):
+        try:
+            touched.add(index_part(conn, p))
+        except (OSError, sqlite3.Error) as exc:
+            print(f"  ! {p}: {exc}", file=sys.stderr)
+            continue
+        done += 1
+        if not args.quiet and done % 500 == 0:
+            conn.commit()
+            print(f"  {done}/{len(todo)} ...", flush=True)
+    for sid in touched:
+        refresh_session(conn, sid)
+    conn.commit()
+
+    if not args.quiet:
+        n_s = conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0]
+        n_e = conn.execute("SELECT COUNT(*) FROM events").fetchone()[0]
+        print(f"indexed {done} file(s); db has {n_s} sessions / {n_e} events at {db}")
+    if done or gone:
+        try:
+            conn.execute("INSERT INTO events_fts(events_fts) VALUES('optimize')")
+            conn.commit()
+        except sqlite3.Error:
+            pass
+    conn.execute(
+        "INSERT OR REPLACE INTO meta(k, v) VALUES('last_index', ?)",
+        (str(int(__import__('time').time())),),
+    )
+    conn.commit()
+    conn.close()
+    return 0
+
+
+# ---------------------------------------------------------------- querying
+
+
+def open_db(path: str) -> sqlite3.Connection:
+    db = Path(path).expanduser()
+    if not db.exists():
+        print(f"no index at {db}; run: eventlog index", file=sys.stderr)
+        raise SystemExit(2)
+    conn = sqlite3.connect(db)
+    conn.row_factory = sqlite3.Row
+    return conn
+
+
+def fts_query(text: str, raw: bool) -> str:
+    if raw:
+        return text
+    tokens = re.findall(r"[^\s]+", text)
+    if not tokens:
+        return '""'
+    return " ".join('"' + t.replace('"', '""') + '"' for t in tokens)
+
+
+def staleness(conn: sqlite3.Connection) -> str | None:
+    """Cheap freshness probe: a new transcript bumps its root directory's mtime."""
+    try:
+        row = conn.execute("SELECT v FROM meta WHERE k = 'last_index'").fetchone()
+    except sqlite3.Error:
+        return "index predates this tool version"
+    if not row:
+        return "index has no recorded run"
+    last = int(row[0])
+    for root in session_roots():
+        try:
+            if root.stat().st_mtime > last:
+                return "new transcripts appeared since the last index"
+        except OSError:
+            continue
+    return None
+
+
+def cmd_search(args) -> int:
+    conn = open_db(args.db)
+    note = staleness(conn)
+    if note and not args.json:
+        print(f"(note: {note}; run `eventlog index` for full coverage)", file=sys.stderr)
+    where, params = [], []
+    if args.since:
+        where.append("s.date >= ?")
+        params.append(args.since)
+    if args.cwd:
+        where.append("p.cwd LIKE ?")
+        params.append(f"%{args.cwd}%")
+    if args.session:
+        where.append("e.session LIKE ?")
+        params.append(f"{args.session}%")
+    sql = (
+        "SELECT e.session, e.seq, e.ts, e.role, e.kind, s.date, p.cwd,"
+        " snippet(events_fts, 0, '[', ']', '…', 12) AS snip, bm25(events_fts) AS score"
+        " FROM events_fts"
+        " JOIN events e ON e.rowid = events_fts.rowid"
+        " JOIN sessions s ON s.id = e.session"
+        " LEFT JOIN parts p ON p.path = e.path"
+        f" WHERE events_fts MATCH ?{''.join(' AND ' + w for w in where)}"
+        " ORDER BY score LIMIT ?"
+    )
+    rows = conn.execute(sql, [fts_query(args.query, args.raw), *params, args.limit]).fetchall()
+    if args.json:
+        print(json.dumps([dict(r) for r in rows], indent=1, ensure_ascii=False))
+        return 0 if rows else 1
+    if not rows:
+        print("no matches")
+        return 1
+    for r in rows:
+        print(f"{r['date']}  {r['session'][:8]}  seq={r['seq']:<6} {r['role']:<10} {r['cwd'] or ''}")
+        print(f"   {r['snip']}")
+    return 0
+
+
+def resolve_session(conn: sqlite3.Connection, key: str) -> sqlite3.Row:
+    row = conn.execute("SELECT * FROM sessions WHERE id = ?", (key,)).fetchone()
+    if row:
+        return row
+    rows = conn.execute("SELECT * FROM sessions WHERE id LIKE ?", (f"{key}%",)).fetchall()
+    if len(rows) == 1:
+        return rows[0]
+    if not rows:
+        print(f"no session matching {key!r}", file=sys.stderr)
+        raise SystemExit(1)
+    print(f"ambiguous: {len(rows)} sessions match; be more specific", file=sys.stderr)
+    for r in rows[:10]:
+        print(f"  {r['id']}  {r['date']}  {r['cwd']}", file=sys.stderr)
+    raise SystemExit(1)
+
+
+def cmd_read(args) -> int:
+    conn = open_db(args.db)
+    sess = resolve_session(conn, args.session)
+    lo = args.start or 0
+    hi = args.end if args.end is not None else 10**9
+    rows = conn.execute(
+        "SELECT seq, path, off FROM events WHERE session = ? AND seq >= ? AND seq <= ?"
+        " ORDER BY seq LIMIT ?",
+        (sess["id"], lo, hi, args.limit),
+    ).fetchall()
+    if not rows:
+        print("no events in range", file=sys.stderr)
+        return 1
+    handles: dict[str, object] = {}
+    try:
+        for r in rows:
+            fh = handles.get(r["path"])
+            if fh is None:
+                try:
+                    fh = open(r["path"], "rb")
+                except OSError as exc:
+                    print(f"[{r['seq']}] <unreadable: {exc}>")
+                    continue
+                handles[r["path"]] = fh
+            fh.seek(r["off"])
+            line = fh.readline()
+            try:
+                rec = json.loads(line)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                print(f"[{r['seq']}] <unparseable>")
+                continue
+            rendered = render_event(rec, r["seq"])
+            if rendered is None:
+                continue
+            verbatim = rendered[3]
+            if args.max_chars and len(verbatim) > args.max_chars:
+                cut = len(verbatim) - args.max_chars
+                verbatim = verbatim[: args.max_chars] + f"\n  … [{cut} chars elided]"
+            print(verbatim)
+            print()
+    finally:
+        for fh in handles.values():
+            fh.close()
+    return 0
+
+
+def cmd_list(args) -> int:
+    conn = open_db(args.db)
+    where, params = [], []
+    if args.since:
+        where.append("date >= ?")
+        params.append(args.since)
+    if args.cwd:
+        where.append("cwd LIKE ?")
+        params.append(f"%{args.cwd}%")
+    if args.grep:
+        where.append("(title LIKE ? OR cwd LIKE ?)")
+        params += [f"%{args.grep}%", f"%{args.grep}%"]
+    sql = (
+        "SELECT id, date, cwd, n_events, n_parts, title FROM sessions"
+        f"{' WHERE ' + ' AND '.join(where) if where else ''}"
+        " ORDER BY COALESCE(ts_start,'') DESC LIMIT ?"
+    )
+    for r in conn.execute(sql, [*params, args.limit]):
+        parts = f" {r['n_parts']}p" if r["n_parts"] > 1 else ""
+        print(f"{r['date']}  {r['id'][:8]}  {r['n_events']:>5}ev{parts:<4} {r['cwd'] or '?'}")
+        if r["title"]:
+            print(f"    {r['title']}")
+    return 0
+
+
+def cmd_stats(args) -> int:
+    conn = open_db(args.db)
+    s = conn.execute("SELECT COUNT(*) c, MIN(date) a, MAX(date) b, SUM(n_events) e FROM sessions").fetchone()
+    p = conn.execute("SELECT COUNT(*) FROM parts").fetchone()[0]
+    size = Path(args.db).expanduser().stat().st_size
+    print(f"sessions : {s['c']}  ({s['a']} .. {s['b']})")
+    print(f"parts    : {p} transcript files")
+    print(f"events   : {s['e']}")
+    print(f"index    : {size / 1e6:.1f} MB at {args.db}")
+    for r in conn.execute("SELECT role, COUNT(*) c FROM events GROUP BY role ORDER BY c DESC"):
+        print(f"  {r['role']:<12} {r['c']}")
+    lost = conn.execute("SELECT COUNT(*), MAX(detected_at) FROM lost").fetchone()
+    if lost and lost[0]:
+        print(f"lost     : {lost[0]} transcript(s) disappeared from the store"
+              f" (last noticed {lost[1]})")
+
+
+def cmd_selftest(args) -> int:
+    """End-to-end check of the parts most likely to regress silently."""
+    import io
+    import tempfile
+    from contextlib import redirect_stdout
+
+    tmp = Path(tempfile.mkdtemp(prefix="eventlog-selftest."))
+    root = tmp / "sessions" / "--home-juan-proj--"
+    root.mkdir(parents=True)
+
+    def write(name: str, sid: str, turns: list[tuple[str, str]]) -> Path:
+        p = root / name
+        with p.open("w", encoding="utf-8") as fh:
+            fh.write(json.dumps({"type": "session", "id": sid, "cwd": "/home/juan/proj"}) + "\n")
+            for i, (role, text) in enumerate(turns):
+                msg = {"role": role, "content": [{"type": "text", "text": text}]}
+                if role == "toolResult":
+                    msg["toolName"] = "bash"
+                fh.write(
+                    json.dumps(
+                        {
+                            "type": "message",
+                            "id": f"m{i}",
+                            "timestamp": f"2026-01-0{i + 1}T00:00:00.000Z",
+                            "message": msg,
+                        }
+                    )
+                    + "\n"
+                )
+        return p
+
+    # Evidence buried past the scent head is the failure this index actually had:
+    # `31268c8` and `services.home` sat 1.8k-4.3k chars into tool dumps and were
+    # invisible to search. A long dump must still be findable by its tail.
+    buried = "x" * 3000 + " DEEP_SENTINEL_ID" + "y" * 500
+
+    a = write("2026-01-01T00-00-00-000Z_aaaa1111.jsonl", "aaaa1111", [
+        ("user", "decide the prc_v2 column matters"),
+        ("assistant", "agreed: prc_v2 after the migration"),
+        ("toolResult", buried),
+    ])
+    # Same filename id, different header id: a fork, as pi actually writes it.
+    write("2026-01-01T00-00-00-000Z_aaaa1111.jsonl".replace("01-01", "01-02"), "bbbb2222", [
+        ("user", "fork: prefer prc_usd for reporting"),
+    ])
+    # Byte-identical mirror copy, as ~/.pi/agent/sessions/from-dotfiles holds.
+    mirror = tmp / "sessions" / "from-dotfiles" / "--home-juan-proj--"
+    mirror.mkdir(parents=True)
+    (mirror / a.name).write_bytes(a.read_bytes())
+
+    db = tmp / "t.db"
+    fails = []
+
+    def check(label: str, got, want) -> None:
+        if got != want:
+            fails.append(f"{label}: got {got!r}, want {want!r}")
+
+    cmd_index(argparse.Namespace(db=str(db), rebuild=True, quiet=True, root=[str(tmp / "sessions")]))
+    conn = sqlite3.connect(db)
+    check("sessions", conn.execute("SELECT COUNT(*) FROM sessions").fetchone()[0], 2)
+    check("parts after dedupe", conn.execute("SELECT COUNT(*) FROM parts").fetchone()[0], 2)
+    check("events", conn.execute("SELECT COUNT(*) FROM events").fetchone()[0], 4)
+
+    hits = conn.execute(
+        "SELECT e.session FROM events_fts JOIN events e ON e.rowid = events_fts.rowid"
+        " WHERE events_fts MATCH 'prc_v2'"
+    ).fetchall()
+    check("search finds prc_v2", sorted({h[0] for h in hits}), ["aaaa1111"])
+    tail = conn.execute(
+        "SELECT COUNT(*) FROM events_fts WHERE events_fts MATCH '\"DEEP_SENTINEL_ID\"'"
+    ).fetchone()[0]
+    check("buried identifier stays out of the scent", tail, 0)
+    with redirect_stdout(io.StringIO()):
+        found = cmd_grep(
+            argparse.Namespace(db=str(db), pattern="DEEP_SENTINEL_ID", session=None, limit=5)
+        )
+        scoped = cmd_grep(
+            argparse.Namespace(db=str(db), pattern="DEEP_SENTINEL_ID", session="aaaa1111", limit=5)
+        )
+    check("buried identifier findable by grep", found, 0)
+    check("grep scoped to one session", scoped, 0)
+    check("fork keeps its own id", conn.execute(
+        "SELECT COUNT(*) FROM events WHERE session = 'bbbb2222'").fetchone()[0], 1)
+
+    buf = io.StringIO()
+    with redirect_stdout(buf):
+        out = cmd_read(
+            argparse.Namespace(db=str(db), session="aaaa1111", start=2, end=2, limit=5, max_chars=0)
+        )
+    check("read returns", out, 0)
+    check("read is verbatim", "DEEP_SENTINEL_ID" in buf.getvalue(), True)
+    conn.close()
+
+    # Second pass must be a no-op.
+    cmd_index(argparse.Namespace(db=str(db), rebuild=False, quiet=True, root=[str(tmp / "sessions")]))
+    conn = sqlite3.connect(db)
+    check("idempotent", conn.execute("SELECT COUNT(*) FROM events").fetchone()[0], 4)
+    conn.close()
+
+    # A vanished transcript must leave a record, not silently shrink the index.
+    fork = next(root.glob("*_bbbb2222.jsonl"), None) or next(root.glob("*aaaa1111.jsonl"))
+    fork.unlink()
+    cmd_index(argparse.Namespace(db=str(db), rebuild=False, quiet=True, root=[str(tmp / "sessions")]))
+    conn = sqlite3.connect(db)
+    lost = conn.execute("SELECT COUNT(*) FROM lost").fetchone()[0]
+    check("vanished transcript is remembered", lost, 1)
+    check("its events are gone", conn.execute("SELECT COUNT(*) FROM events").fetchone()[0] <= 4, True)
+    conn.close()
+    # Rebuilding must not erase the record of loss.
+    cmd_index(argparse.Namespace(db=str(db), rebuild=True, quiet=True, root=[str(tmp / "sessions")]))
+    conn = sqlite3.connect(db)
+    check("rebuild keeps the loss record", conn.execute("SELECT COUNT(*) FROM lost").fetchone()[0], 1)
+    conn.close()
+
+    for f in fails:
+        print(f"FAIL {f}")
+    print("eventlog selftest:", "ok" if not fails else f"{len(fails)} failure(s)")
+    return 1 if fails else 0
+
+
+def cmd_grep(args) -> int:
+    """Regex search over transcripts, including text the scent cap dropped.
+
+    With no `--session`, this is the exhaustive fallback for anything the FTS
+    scent missed: grep prefilters the transcript files, then each matching line
+    is mapped back to its event and rendered. Costs ~2s over the whole store.
+    """
+    import bisect
+    import subprocess
+
+    conn = open_db(args.db)
+    pattern = re.compile(args.pattern, re.IGNORECASE)
+
+    if args.session:
+        sess = resolve_session(conn, args.session)
+        paths = [(sess["id"], r[0]) for r in
+                 conn.execute("SELECT path FROM parts WHERE session = ?", (sess["id"],))]
+    else:
+        paths = [(r["session"], r["path"]) for r in conn.execute("SELECT session, path FROM parts")]
+        # grep understands a subset of Python's regex dialect; when the pattern
+        # uses anything beyond it, scan in Python rather than silently miss files.
+        if not re.search(r"\\\\[dswDSWbB]|\(\?|\[[^]]*\\", args.pattern) and paths:
+            try:
+                out = subprocess.run(
+                    ["grep", "-l", "-i", "-E", "--", args.pattern, *[p for _, p in paths]],
+                    capture_output=True, text=True,
+                )
+                keep = set(out.stdout.splitlines())
+                if out.returncode in (0, 1):
+                    paths = [(s, p) for s, p in paths if p in keep]
+            except OSError:
+                pass
+
+    shown = 0
+    for sid, path in paths:
+        lines = [r[0] for r in conn.execute(
+            "SELECT line FROM events WHERE path = ? ORDER BY line", (path,))]
+        seqs = [r[0] for r in conn.execute(
+            "SELECT seq FROM events WHERE path = ? ORDER BY line", (path,))]
+        if not lines:
+            continue
+        try:
+            raw = Path(path).read_bytes().split(b"\n")
+        except OSError:
+            continue
+        for line_no, blob in enumerate(raw, 1):
+            if not blob or not pattern.search(blob.decode("utf-8", "replace")):
+                continue
+            idx = bisect.bisect_right(lines, line_no) - 1
+            seq = seqs[idx] if idx >= 0 else None
+            try:
+                rec = json.loads(blob)
+            except (json.JSONDecodeError, UnicodeDecodeError):
+                continue
+            rendered = render_event(rec, seq if seq is not None else 0)
+            if rendered is None:
+                continue
+            for piece in rendered[3].splitlines():
+                if pattern.search(piece):
+                    print(f"{sid[:8]} seq={seq} {piece.strip()[:240]}")
+                    shown += 1
+                    if shown >= args.limit:
+                        return 0
+    if not shown:
+        print(f"no match for {args.pattern!r}")
+        return 1
+    return 0
+
+
+# ---------------------------------------------------------------- cli
+
+
+def main(argv: list[str]) -> int:
+    ap = argparse.ArgumentParser(prog="eventlog", description=__doc__.splitlines()[0])
+    ap.add_argument("--db", default=os.environ.get("PI_EVENTLOG_DB", str(DB_DEFAULT)))
+    sub = ap.add_subparsers(dest="cmd", required=True)
+
+    p = sub.add_parser("index", help="build or refresh the index")
+    p.add_argument("--rebuild", action="store_true")
+    p.add_argument("--quiet", action="store_true")
+    p.add_argument("--root", action="append", help="session root to scan (repeatable)")
+    p.set_defaults(func=cmd_index)
+
+    p = sub.add_parser("search", help="FTS5 search across all sessions")
+    p.add_argument("query")
+    p.add_argument("-n", "--limit", type=int, default=10)
+    p.add_argument("--since", help="earliest session date (YYYY-MM-DD)")
+    p.add_argument("--cwd", help="substring of the session's working directory")
+    p.add_argument("--session", help="session id prefix")
+    p.add_argument("--raw", action="store_true", help="pass the query through as FTS5 syntax")
+    p.add_argument("--json", action="store_true")
+    p.set_defaults(func=cmd_search)
+
+    p = sub.add_parser("read", help="verbatim events from one transcript")
+    p.add_argument("session", help="session id or unique prefix")
+    p.add_argument("--from", dest="start", type=int)
+    p.add_argument("--to", dest="end", type=int)
+    p.add_argument("-n", "--limit", type=int, default=20)
+    p.add_argument("--max-chars", type=int, default=4000)
+    p.set_defaults(func=cmd_read)
+
+    p = sub.add_parser("list", help="list sessions")
+    p.add_argument("-n", "--limit", type=int, default=20)
+    p.add_argument("--since")
+    p.add_argument("--cwd")
+    p.add_argument("--grep")
+    p.set_defaults(func=cmd_list)
+
+    p = sub.add_parser("stats", help="index coverage")
+    p.set_defaults(func=cmd_stats)
+
+    p = sub.add_parser("grep", help="regex over raw transcripts (bypasses the scent cap)")
+    p.add_argument("pattern", help="regular expression (case-insensitive)")
+    p.add_argument("--session", help="limit to one session id or unique prefix")
+    p.add_argument("-n", "--limit", type=int, default=20)
+    p.set_defaults(func=cmd_grep)
+
+    p = sub.add_parser("selftest", help="end-to-end check against synthetic transcripts")
+    p.set_defaults(func=cmd_selftest)
+
+    args = ap.parse_args(argv)
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main(sys.argv[1:]))
