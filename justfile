@@ -60,7 +60,7 @@ check-qmd:
 
 # Install or upgrade qlix from PyPI.
 install-qlix:
-    uv tool install --upgrade --python 3.12 "qlix[browser]"
+    uv tool install --upgrade --python 3.12 "qlix[browser,direct]"
 
 # Verify wiring only; Qlik broker tests run in the standalone package.
 check-qlik:
