@@ -76,6 +76,13 @@
         };
 
     in {
+      # Standalone packages consumable from other flakes (`nix build
+      # github:juanbenjumea/dotfiles#codexbar-cli`). Home profiles install the
+      # same derivation through home/common.nix.
+      packages = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (system: {
+        codexbar-cli = nixpkgs.legacyPackages.${system}.callPackage ./pkgs/codexbar-cli.nix { };
+      });
+
       # Evaluation-only helper: `nix flake check` validates it without
       # compiling anything for hosts that never run it.
       legacyPackages.x86_64-linux.nixVulkanIntel =

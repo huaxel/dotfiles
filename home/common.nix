@@ -42,6 +42,8 @@ let
       install -Dm755 "$TMPDIR/${release.directory}/atuin" "$out/bin/atuin"
     '';
   };
+
+  codexbar-cli = pkgs.callPackage ../pkgs/codexbar-cli.nix { };
 in
 {
   # Home Manager is the sole Unix user-configuration owner.
@@ -109,7 +111,11 @@ in
     uv
     yazi
     zoxide
-  ];
+  ]
+  # codexbar-cli is pinned to a prebuilt Linux release (see
+  # pkgs/codexbar-cli.nix for the version pin and the libexec layout the
+  # binary needs); there is no darwin prebuilt wired up here.
+  ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ codexbar-cli ];
 
   programs.git = {
     enable = true;

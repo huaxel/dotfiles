@@ -14,12 +14,7 @@ in
   home.username = "juan";
   home.homeDirectory = "/home/juan";
 
-  home.packages = [
-    pkgs.antigravity-cli
-    pkgs.nerd-fonts.jetbrains-mono
-    # Not in nixpkgs: pinned prebuilt upstream binary, see pkgs/codexbar-cli.nix.
-    (pkgs.callPackage ../pkgs/codexbar-cli.nix { })
-  ];
+  home.packages = [ pkgs.antigravity-cli pkgs.nerd-fonts.jetbrains-mono ];
 
   # Let Home Manager link the fonts above and write fontconfig for them.
   fonts.fontconfig.enable = true;
