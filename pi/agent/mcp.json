@@ -2,7 +2,10 @@
   "mcpServers": {
     "cloudflare-builds": {
       "url": "https://builds.mcp.cloudflare.com/mcp",
-      "exposure": "direct"
+      "exposure": "direct",
+      "toolExposure": {
+        "workers_builds_get_build_logs": "codemode"
+      }
     },
     "Executor": {
       "url": "https://mcp.executor.sh/mcp",
