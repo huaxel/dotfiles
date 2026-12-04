@@ -81,6 +81,7 @@
       # same derivation through home/common.nix.
       packages = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (system: {
         codexbar-cli = nixpkgs.legacyPackages.${system}.callPackage ./pkgs/codexbar-cli.nix { };
+        funes = nixpkgs.legacyPackages.${system}.callPackage ./pkgs/funes.nix { };
       });
 
       # Evaluation-only helper: `nix flake check` validates it without
