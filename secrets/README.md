@@ -45,12 +45,12 @@ For other machines to decrypt, add their public keys to `.sops.yaml`:
 
 ```yaml
 # Recipient → machine map (keep in sync; `just check-secrets` enforces it):
-# - age13tmsqsgvls98xku94mc53t0tn9et450nfkmydqrpl380cytt0pwsl7s8zl = arch-wsl — verified 2026-10-23
+# - age1th8kfs5kh6pj7t9d0tgnkjdvnafz8v2v8aulumkwj3jrda38qs4q2xmecw = nixos-wsl — verified 2026-12-04
 # - age1<other-machine-key> = <host> — verified YYYY-MM-DD
 creation_rules:
   - path_regex: secrets/.*$
     age: >
-      age13tmsqsgvls98xku94mc53t0tn9et450nfkmydqrpl380cytt0pwsl7s8zl,
+      age1th8kfs5kh6pj7t9d0tgnkjdvnafz8v2v8aulumkwj3jrda38qs4q2xmecw,
       age1<other-machine-key>
 ```
 
