@@ -185,7 +185,14 @@ in
     };
   };
 
-  home.sessionPath = [ "${config.home.homeDirectory}/.nix-profile/bin" ];
+  # ~/.local/bin holds the repo launchers (pi, qmd, codex, project-todo,
+  # web-search, eventlog). Nushell's env.nu prepends it, but POSIX login shells
+  # only see what Home Manager exports here, and none of those launchers
+  # resolved in a plain `bash -lc` without this entry.
+  home.sessionPath = [
+    "${config.home.homeDirectory}/.nix-profile/bin"
+    "${config.home.homeDirectory}/.local/bin"
+  ];
 
   home.sessionVariables = {
     LANG = "en_US.UTF-8";
@@ -329,10 +336,9 @@ in
   home.file.".local/bin/pi".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/bin/pi";
   # Pi searches transcripts for memory citations, and APPEND_SYSTEM.md tells
-  # every agent to call this by bare name. Its own discovery dir
+  # every agent to call this by bare name. Pi's own discovery dir
   # ($PI_CODING_AGENT_DIR/bin) is gitignored and holds only what Pi downloads
-  # plus hand-made links, so a fresh host had no `eventlog` at all;
-  # ~/.local/bin is on PATH everywhere Home Manager runs.
+  # plus hand-made links, so a fresh host had no `eventlog` at all.
   home.file.".local/bin/eventlog".source = config.lib.file.mkOutOfStoreSymlink
     "${config.home.homeDirectory}/dotfiles/pi/agent/scripts/eventlog";
   # Codex's shared daemon prevents Rexume from identifying the pane's agent.
