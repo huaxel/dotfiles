@@ -327,8 +327,6 @@ else
             profile="$NIX_PROFILE"
         elif [ "$OS" = "Darwin" ]; then
             profile="juan@macbook"
-        elif [ "$(hostname -s 2>/dev/null || hostname)" = "arch-wsl" ]; then
-            profile="juan@arch-wsl"
         elif [ "$(hostname -s 2>/dev/null || hostname)" = "liedelpi" ]; then
             profile="juan@liedelpi"
         else

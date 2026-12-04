@@ -62,7 +62,7 @@ in
   home.file.".config/llama.cpp/models-laptop.ini".source = ../config/llama.cpp/models-laptop.ini;
 
   # Keep the personal Rex server reachable from the Mac over Tailscale, as
-  # framearch-rex. Mirrors home/arch-wsl.nix; without these flags the server
+  # framearch-rex. Without these flags the server
   # listens only on the Unix socket and the tsnet node falls back to the
   # default "rex" name on restart. Enable the unit with
   # `systemctl --user enable rex.service` (not rex.socket: on-demand start

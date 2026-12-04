@@ -73,7 +73,6 @@ else
         aarch64-darwin) suggest="juan@macbook" ;;
         x86_64-linux)
             case "$(hostname -s 2>/dev/null)" in
-                arch-wsl) suggest="juan@arch-wsl" ;;
                 liedelpi*) suggest="juan@liedelpi" ;;
                 *) suggest="juan@framearch" ;;
             esac ;;

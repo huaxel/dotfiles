@@ -9,7 +9,6 @@ repository. Native Windows configuration is handled by platform scripts.
 
 ```text
 juan@framearch   x86_64-linux
-juan@arch-wsl    x86_64-linux
 juan@macbook     aarch64-darwin
 juan@liedelpi    aarch64-linux
 ```
@@ -125,7 +124,7 @@ Switch only after reviewing the activation diff:
 just nix-switch juan@framearch
 ```
 
-The same command works with `juan@arch-wsl`, `juan@macbook`, or `juan@liedelpi`
+The same command works with `juan@macbook` or `juan@liedelpi`
 on the matching machine. The recipe invokes the Home Manager app from the flake,
 so activation uses the locked input rather than fetching an unpinned GitHub
 command.
@@ -157,8 +156,7 @@ install -m 600 /secure/backup/age-keys.txt ~/.config/sops/age/keys.txt
 ```
 
 Then run the profile matching the machine: `juan@framearch`,
-`juan@arch-wsl`, `juan@macbook` (Apple Silicon), or `juan@liedelpi`
-(aarch64 Linux). The secret files are
+`juan@macbook` (Apple Silicon), or `juan@liedelpi` (aarch64 Linux). The secret files are
 materialized by sops-nix during activation. On a fresh clone, `bootstrap.sh`
 installs Nix and activates the matching profile automatically:
 
@@ -171,13 +169,13 @@ Use `SKIP_NIX_HOME=1` only when deliberately keeping Home Manager inactive, and
 
 ## Taking over an existing machine
 
-Machines previously deployed by the retired manager (arch-wsl, macbook, and
+Machines previously deployed by the retired manager (macbook and
 Windows) can move directly to the current owner for their platform. On Unix,
 activate the matching profile; Home Manager backs up conflicting paths when
 requested:
 
 ```bash
-just nix-switch juan@arch-wsl   # or juan@macbook / juan@framearch / juan@liedelpi
+just nix-switch juan@macbook   # or juan@framearch / juan@liedelpi
 ```
 
 On Windows, run `powershell -ExecutionPolicy Bypass -File
@@ -191,7 +189,6 @@ scripts\deploy-windows.ps1`. Existing regular files are preserved with a
   llamaman, xkb) imported by both Linux profiles.
 - `home/framearch.nix`: physical CachyOS desktop, model-storage paths, and
   the laptop model preset.
-- `home/arch-wsl.nix`: WSL interop and Windows-mounted paths.
 - `home/macbook.nix`: macOS user environment. Homebrew remains authoritative
   for applications and the macOS-integrated formulae; see below.
 - `home/darwin-packages.nix`: the macOS CLI toolchain Nix owns, in commented

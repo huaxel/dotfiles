@@ -147,11 +147,6 @@
           hostModule = ./home/framearch.nix;
         };
 
-        "juan@arch-wsl" = mkHome {
-          system = "x86_64-linux";
-          hostModule = ./home/arch-wsl.nix;
-        };
-
         "juan@nixos-wsl" = mkHome {
           system = "x86_64-linux";
           hostModule = ./home/nixos-wsl.nix;

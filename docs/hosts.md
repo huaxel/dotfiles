@@ -8,7 +8,6 @@ which. See also: `docs/patterns/window-management.md` (tilers),
 | Host | OS / arch | Profile | Role |
 |---|---|---|---|
 | framearch | Arch Linux, x86_64 | `juan@framearch` | desktop (niri) + llama.cpp inference host |
-| arch-wsl | Arch WSL2, x86_64 | `juan@arch-wsl` | terminal-only WSL sidecar for Windows |
 | nixos-wsl | NixOS WSL2, x86_64 | `juan@nixos-wsl` | current terminal-only WSL sidecar; system modules live in `nixos-wsl/` |
 | macbook | macOS, aarch64 | `juan@macbook` | portable daily driver (OmniWM + borders) |
 | lenovo-lola | Debian 13, x86_64 | none active | headless home server; minimal host baseline verified by Ansible |
@@ -33,10 +32,6 @@ either host; activation needs separate review.
   `fcef66f9…`), the Home Manager `memoryfield-embed` user service, and the
   Niri session. Bar: Noctalia experiment in progress, waybar kept as the
   revert path (`config-linux/niri/config.kdl`).
-- **arch-wsl** uses WSL2 mirrored networking so Windows VPN routes propagate.
-  No compositor mappings by design. VPN/CIFS via
-  `scripts/wsl-vpn-setup.sh`; CIFS mount in `/etc/fstab` (creds
-  `~/.smbcred`); compaction via `scripts/compact-wsl.sh` (sparse default).
 - **nixos-wsl** is the replacement WSL sidecar. It is the one host with no
   flake for its system half: `/etc/nixos/*.nix` (imported from
   `<nixos-wsl/modules>`) *is* the system, so those files are tracked verbatim in

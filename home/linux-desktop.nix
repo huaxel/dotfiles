@@ -1,6 +1,6 @@
-# Linux desktop configuration shared by framearch (niri) and arch-wsl.
+# Linux desktop configuration for framearch (niri).
 # Compositor-specific files live in the host module (framearch.nix maps
-# niri; arch-wsl.nix maps sway). Only compositor-agnostic helpers stay here
+# (niri). Only compositor-agnostic helpers stay here
 # (lock.sh, files-search.sh and the wofi menus are referenced by both).
 { ... }:
 
