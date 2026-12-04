@@ -328,6 +328,13 @@ in
   # Preserve launcher collisions via the normal nix-switch backup workflow.
   home.file.".local/bin/pi".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/bin/pi";
+  # Pi searches transcripts for memory citations, and APPEND_SYSTEM.md tells
+  # every agent to call this by bare name. Its own discovery dir
+  # ($PI_CODING_AGENT_DIR/bin) is gitignored and holds only what Pi downloads
+  # plus hand-made links, so a fresh host had no `eventlog` at all;
+  # ~/.local/bin is on PATH everywhere Home Manager runs.
+  home.file.".local/bin/eventlog".source = config.lib.file.mkOutOfStoreSymlink
+    "${config.home.homeDirectory}/dotfiles/pi/agent/scripts/eventlog";
   # Codex's shared daemon prevents Rexume from identifying the pane's agent.
   # The launcher changes only Rex terminals, and macOS uses Homebrew's binary.
   home.file.".local/bin/codex" = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
