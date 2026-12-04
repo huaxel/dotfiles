@@ -200,6 +200,47 @@ print(json.dumps({{"agent_dir":os.getenv("PI_CODING_AGENT_DIR"),"session_dir":os
         node.chmod(0o755)
         self.assertTrue(self.run_launcher()["path"].startswith(str(node.parent) + ":"))
 
+    def test_missing_managed_install_defers_to_path_pi(self):
+        # A host that never installed the managed tree (it is per-host and
+        # untracked) still has this launcher on PATH; a working `pi` behind it
+        # must not become a hard error, and must see the inherited env.
+        shutil.rmtree(self.agent / "install")
+        fallback = self.tools / "pi"
+        fallback.write_text(f'''#!{sys.executable}
+import json, os, sys
+print(json.dumps({{"fallback": True, "agent_dir": os.getenv("PI_CODING_AGENT_DIR"), "args": sys.argv[1:]}}))
+''')
+        fallback.chmod(0o755)
+        result = self.run_launcher(args=["--version"])
+        self.assertTrue(result["fallback"])
+        self.assertIsNone(result["agent_dir"])
+        self.assertEqual(result["args"], ["--version"])
+
+    def test_missing_managed_install_without_alternative_fails(self):
+        shutil.rmtree(self.agent / "install")
+        empty = self.home / "empty-path"
+        empty.mkdir()
+        result = subprocess.run([str(self.launcher)], env={**self.env, "PATH": str(empty)},
+                                text=True, capture_output=True, timeout=5)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("Could not read managed Pi version", result.stderr)
+
+    def test_fallback_does_not_loop_on_its_own_link(self):
+        shutil.rmtree(self.agent / "install")
+        link_dir = self.home / ".local/bin"
+        link_dir.mkdir(parents=True)
+        link = link_dir / "pi"
+        link.symlink_to(self.launcher)
+        fallback = self.tools / "pi"
+        fallback.write_text(f'''#!{sys.executable}
+print("fallback")
+''')
+        fallback.chmod(0o755)
+        result = subprocess.run([str(link)], env={**self.env, "PATH": f"{link_dir}:{self.tools}:/usr/bin:/bin"},
+                                text=True, capture_output=True, timeout=5)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(result.stdout.strip(), "fallback")
+
     def test_invalid_release_identifier_rejected(self):
         (self.agent / "install/current-version").write_text("../../outside\n")
         result = subprocess.run([str(self.launcher)], env=self.env, text=True, capture_output=True, timeout=5)

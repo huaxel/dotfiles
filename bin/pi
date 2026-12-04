@@ -4,6 +4,7 @@ case "$0" in
   */*) pi_launcher="$0" ;;
   *) pi_launcher=$(command -v "$0") || exit 127 ;;
 esac
+pi_entry=$pi_launcher
 pi_links=0
 while [ -L "$pi_launcher" ]; do
   pi_links=$((pi_links + 1))
@@ -20,6 +21,33 @@ done
 pi_bin_dir=${pi_launcher%/*}
 pi_repo_dir=$(CDPATH='' cd -P "$pi_bin_dir/.." && pwd) || exit 1
 pi_agent_dir=$pi_repo_dir/pi/agent
+pi_current_file=$pi_agent_dir/install/current-version
+
+# A host can have this launcher on PATH without ever installing the managed
+# release tree (it is untracked and built per host). Shadowing a working `pi`
+# into a hard error is worse than not being the entrypoint there, so hand off
+# untouched: nothing is exported in the fallback path, so the other `pi` sees
+# exactly the environment it would have seen without this launcher.
+if [ ! -r "$pi_current_file" ] || ! IFS= read -r pi_current_version < "$pi_current_file"; then
+  pi_ifs=$IFS
+  IFS=:
+  for pi_dir in $PATH; do
+    [ -n "$pi_dir" ] || continue
+    pi_candidate=$pi_dir/pi
+    [ -f "$pi_candidate" ] && [ -x "$pi_candidate" ] || continue
+    # -ef compares the resolved file, so a second symlink to this launcher
+    # cannot loop.
+    if [ "$pi_candidate" -ef "$pi_entry" ] || [ "$pi_candidate" -ef "$pi_launcher" ]; then
+      continue
+    fi
+    IFS=$pi_ifs
+    # shellcheck disable=SC2093  # deliberate: this process becomes the other pi
+    exec "$pi_candidate" "$@"
+  done
+  IFS=$pi_ifs
+  printf 'Could not read managed Pi version from %s, and no other pi is on PATH.\n' "$pi_current_file" >&2
+  exit 1
+fi
 
 # Normal shells and env-cleared subprocesses share instructions and resources.
 # An intentional alternate profile remains an intentional alternate profile.
@@ -28,11 +56,6 @@ if [ -z "${PI_CODING_AGENT_DIR:-}" ]; then
   export PI_CODING_AGENT_DIR
 fi
 
-pi_current_file=$pi_agent_dir/install/current-version
-if ! IFS= read -r pi_current_version < "$pi_current_file"; then
-  printf 'Could not read managed Pi version from %s.\n' "$pi_current_file" >&2
-  exit 1
-fi
 case "$pi_current_version" in
   ""|.|..|*[!0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz._+-]*)
     printf 'Managed Pi version is invalid.\n' >&2
