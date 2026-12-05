@@ -898,6 +898,59 @@ nix-switch profile="juan@framearch":
         echo "   Valid: $(nix eval --json '.#homeConfigurations' --apply builtins.attrNames)" >&2
         exit 1
     fi
+    # Refuse a profile that describes another machine. Activating the wrong
+    # host key rewrites $HOME here and reconfigures this host's units: on
+    # 2026-12-05 a `juan@nixos-wsl` switch run on framearch stopped rex.service
+    # and left the tailnet endpoint offline. Every profile writes
+    # ~/.config/host-profile, so a machine activated once knows its own key;
+    # the OS/arch probe only covers the first run on a fresh machine, where no
+    # marker exists yet and two x86_64 Linux boxes are indistinguishable.
+    # The two Debian server keys are build-checked drafts (docs/hosts.md). They
+    # look exactly like framearch to the probe below, so activating one here
+    # would record the wrong marker and then refuse this host's own key.
+    case "{{profile}}" in
+        juan@lenovo-lola | juan@acerpepe)
+            if [[ "${NIX_SWITCH_ALLOW_DRAFT:-0}" != 1 ]]; then
+                echo "❌ Refusing draft profile '{{profile}}': it is build-checked, not activated." >&2
+                echo "   See docs/hosts.md. For a deliberate activation:" >&2
+                echo "   NIX_SWITCH_ALLOW_DRAFT=1 just nix-switch {{profile}}" >&2
+                exit 1
+            fi
+            echo "⚠️  Activating draft profile '{{profile}}' (NIX_SWITCH_ALLOW_DRAFT=1)." >&2
+            ;;
+    esac
+    marker="$HOME/.config/host-profile"
+    if [[ -r "$marker" ]]; then
+        host_key=$(tr -d '[:space:]' < "$marker")
+        if [[ -n "$host_key" && "$host_key" != "{{profile}}" ]]; then
+            echo "❌ Refusing '{{profile}}': this machine is '$host_key'." >&2
+            echo "   Another host's key rewrites this host's home directory and its units." >&2
+            echo "   If '$host_key' no longer describes this machine (renamed or reused host)," >&2
+            echo "   remove $marker and run this again: the next switch records its own key." >&2
+            exit 1
+        fi
+    fi
+    case "{{profile}}" in
+        juan@macbook) want_os=Darwin want_arch=arm64 want_wsl=no ;;
+        juan@liedelpi) want_os=Linux want_arch=aarch64 want_wsl=no ;;
+        juan@nixos-wsl) want_os=Linux want_arch=x86_64 want_wsl=yes ;;
+        juan@framearch | juan@lenovo-lola | juan@acerpepe) want_os=Linux want_arch=x86_64 want_wsl=no ;;
+        *)
+            want_os= want_arch= want_wsl=
+            echo "⚠️  No platform expectation for '{{profile}}'; add it to this recipe's table." >&2
+            ;;
+    esac
+    if [[ -n "$want_os" ]]; then
+        have_os=$(uname -s)
+        have_arch=$(uname -m)
+        have_wsl=no
+        if grep -qi microsoft /proc/version 2>/dev/null; then have_wsl=yes; fi
+        if [[ "$have_os" != "$want_os" || "$have_arch" != "$want_arch" || "$have_wsl" != "$want_wsl" ]]; then
+            echo "❌ Refusing '{{profile}}': this host is $have_os/$have_arch (wsl=$have_wsl)." >&2
+            echo "   That key describes another machine; switching it here rewrites this host's home directory and its units." >&2
+            exit 1
+        fi
+    fi
     # Eval-only: without --no-build this realises every system's closure first,
     # which is minutes of substitution for outputs that never run here. The
     # switch below is the build.

@@ -23,7 +23,20 @@ starting points. Both use `home/server-minimal.nix` instead of the workstation
 secrets, custom services, or system settings. Home Manager still generates its
 standard profile dependencies and support files. The native
 `x86_64-linux` `just ci` path build-checks these outputs. They are not active on
-either host; activation needs separate review.
+either host; activation needs separate review, and `just nix-switch` refuses
+them unless `NIX_SWITCH_ALLOW_DRAFT=1` is set, because the platform probe below
+cannot separate them from `juan@framearch`.
+
+## Profile guard
+
+`just nix-switch <profile>` refuses a host key that belongs to another machine.
+Every profile writes `~/.config/host-profile` on activation, and a switch that
+disagrees with that marker stops before it touches `$HOME` or this host's
+units. An OS/arch probe covers a machine that has never been activated, but it
+cannot tell two `x86_64-linux` boxes apart — which is how a `juan@nixos-wsl`
+switch once ran on framearch and took `rex.service` down. If a machine's key
+genuinely changes (renamed or reused hardware), delete `~/.config/host-profile`
+and switch again; the next activation records the new key.
 
 ## Per-host notes
 

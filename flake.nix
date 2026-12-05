@@ -40,7 +40,7 @@
           meta.description = "Pinned Ansible CLI for home-server operations";
         };
 
-      mkHome = { system, hostModule, extraModules ? [ ] }:
+      mkHome = { system, profile, hostModule, extraModules ? [ ] }:
         home-manager.lib.homeManagerConfiguration {
           pkgs = import nixpkgs {
             inherit system;
@@ -61,6 +61,9 @@
               else null;
           };
           modules = [
+            # Lets `just nix-switch` refuse to activate another machine's key
+            # over this one; see the host guard in the nix-switch recipe.
+            { home.file.".config/host-profile".text = "${profile}\n"; }
             sops-nix.homeManagerModules.sops
             ./home/common.nix
             hostModule
@@ -69,10 +72,13 @@
 
       # Minimal server-user profiles intentionally avoid the workstation
       # common module, its secrets, activation hooks, and developer toolchain.
-      mkMinimalServerHome = system:
+      mkMinimalServerHome = { system, profile }:
         home-manager.lib.homeManagerConfiguration {
           pkgs = nixpkgs.legacyPackages.${system};
-          modules = [ ./home/server-minimal.nix ];
+          modules = [
+            { home.file.".config/host-profile".text = "${profile}\n"; }
+            ./home/server-minimal.nix
+          ];
         };
 
     in {
@@ -145,28 +151,38 @@
       homeConfigurations = {
         "juan@framearch" = mkHome {
           system = "x86_64-linux";
+          profile = "juan@framearch";
           hostModule = ./home/framearch.nix;
         };
 
         "juan@nixos-wsl" = mkHome {
           system = "x86_64-linux";
+          profile = "juan@nixos-wsl";
           hostModule = ./home/nixos-wsl.nix;
           extraModules = [ rex.homeManagerModules.default ];
         };
 
         "juan@macbook" = mkHome {
           system = "aarch64-darwin";
+          profile = "juan@macbook";
           hostModule = ./home/macbook.nix;
         };
 
         "juan@liedelpi" = mkHome {
           system = "aarch64-linux";
+          profile = "juan@liedelpi";
           hostModule = ./home/liedelpi.nix;
         };
 
         # Draft-only outputs; these are build-checked but not activated.
-        "juan@lenovo-lola" = mkMinimalServerHome "x86_64-linux";
-        "juan@acerpepe" = mkMinimalServerHome "x86_64-linux";
+        "juan@lenovo-lola" = mkMinimalServerHome {
+          system = "x86_64-linux";
+          profile = "juan@lenovo-lola";
+        };
+        "juan@acerpepe" = mkMinimalServerHome {
+          system = "x86_64-linux";
+          profile = "juan@acerpepe";
+        };
       };
     };
 }
