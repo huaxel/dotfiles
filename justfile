@@ -338,7 +338,6 @@ test-pi-extensions:
     node pi/agent/extensions/skills-drift.test.mjs
     node pi/agent/extensions/harness.test.mjs
     node pi/agent/extensions/restart.test.mjs
-    node pi/agent/extensions/todos.test.mjs
 
 # Verify workstation backup/restore behavior with isolated fixtures.
 check-recovery:

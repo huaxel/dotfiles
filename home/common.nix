@@ -292,10 +292,17 @@ in
       "${config.home.homeDirectory}/dotfiles/npmrc";
   home.file.".gitignore_global".source = ../gitignore_global;
   home.file.".local/bin/web-search".source = ../bin/web-search;
+  # Share Pi's managed Git package; don't require a second development checkout.
   home.file.".local/bin/project-todo".source = let
-    cli = "${config.home.homeDirectory}/dotfiles/pi/agent/project-todo/cli.mts";
+    agentDir = "${config.home.homeDirectory}/dotfiles/pi/agent";
     launcher = pkgs.writeShellScriptBin "project-todo" ''
-      exec ${pkgs.nodejs_24}/bin/node ${lib.escapeShellArg cli} "$@"
+      agent_dir="''${PI_CODING_AGENT_DIR:-${agentDir}}"
+      cli="$agent_dir/git/github.com/huaxel/pi-todos/project-todo/cli.mts"
+      if [ ! -f "$cli" ]; then
+        printf '%s\n' 'project-todo: Pi package not synced; run pi update --extensions first.' >&2
+        exit 1
+      fi
+      exec ${pkgs.nodejs_24}/bin/node "$cli" "$@"
     '';
   in "${launcher}/bin/project-todo";
   home.file.".local/bin/rbnb-authorize-key".source = ../bin/rbnb-authorize-key;
