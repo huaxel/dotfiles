@@ -125,13 +125,11 @@ in
   # codexbar-cli is pinned to a prebuilt Linux release (see
   # pkgs/codexbar-cli.nix for the version pin and the libexec layout the
   # binary needs); there is no darwin prebuilt wired up here.
-  #
-  # funes ships an aarch64-darwin asset, but neither that binary nor a darwin
-  # trufflehog build can be checked from the Linux hosts, so the darwin
-  # profiles (macbook) keep their own install. That install is only usable for
-  # `funes push`/`scrub` once trufflehog stops receiving `--no-update` twice:
-  # point FUNES_TRUFFLEHOG at a wrapper equivalent to pkgs/trufflehog.nix.
-  ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ codexbar-cli funes trufflehog-funes ];
+  ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ codexbar-cli ]
+  # funes and its scanner ship darwin assets too, and both were built and run
+  # on macbook (funes' installCheck runs `funes --version` there), so every
+  # Unix profile gets them. pkgs/funes.nix keeps autoPatchelf to Linux.
+  ++ [ funes trufflehog-funes ];
 
   programs.git = {
     enable = true;

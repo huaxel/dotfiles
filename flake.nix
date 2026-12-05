@@ -84,14 +84,26 @@
     in {
       # Standalone packages consumable from other flakes (`nix build
       # github:juanbenjumea/dotfiles#codexbar-cli`). Home profiles install the
-      # same derivation through home/common.nix.
-      packages = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (system: {
-        codexbar-cli = nixpkgs.legacyPackages.${system}.callPackage ./pkgs/codexbar-cli.nix { };
-        funes = nixpkgs.legacyPackages.${system}.callPackage ./pkgs/funes.nix { };
-        # nixpkgs trufflehog plus a wrapper that tolerates funes passing
-        # `--no-update` itself; see pkgs/trufflehog.nix.
-        trufflehog = nixpkgs.legacyPackages.${system}.callPackage ./pkgs/trufflehog.nix { };
-      });
+      # same derivation through home/common.nix. codexbar-cli has no darwin
+      # prebuilt, so that one stays Linux-only; funes and trufflehog are built
+      # and run on macbook as well.
+      packages = nixpkgs.lib.genAttrs [
+        "x86_64-linux"
+        "aarch64-linux"
+        "aarch64-darwin"
+      ] (system:
+        let
+          pkgs = nixpkgs.legacyPackages.${system};
+        in
+        {
+          funes = pkgs.callPackage ./pkgs/funes.nix { };
+          # nixpkgs trufflehog plus a wrapper that tolerates funes passing
+          # `--no-update` itself; see pkgs/trufflehog.nix.
+          trufflehog = pkgs.callPackage ./pkgs/trufflehog.nix { };
+        }
+        // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
+          codexbar-cli = pkgs.callPackage ./pkgs/codexbar-cli.nix { };
+        });
 
       # Evaluation-only helper: `nix flake check` validates it without
       # compiling anything for hosts that never run it.

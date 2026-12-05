@@ -55,9 +55,11 @@ stdenvNoCC.mkDerivation {
 
   # Upstream links against the system glibc (/lib64/ld-linux-x86-64.so.2), which
   # no NixOS host has. Patching the interpreter keeps the shipped binary usable
-  # there; on a distro host it is equally fine.
-  nativeBuildInputs = [ autoPatchelfHook ];
-  buildInputs = [ stdenv.cc.cc.lib ];
+  # there; on a distro host it is equally fine. The darwin asset is Mach-O and
+  # autoPatchelf aborts on it (`ELFError: Magic number does not match`), so the
+  # hook and its libc both apply to Linux only.
+  nativeBuildInputs = lib.optionals stdenv.hostPlatform.isLinux [ autoPatchelfHook ];
+  buildInputs = lib.optionals stdenv.hostPlatform.isLinux [ stdenv.cc.cc.lib ];
 
   installPhase = ''
     runHook preInstall
