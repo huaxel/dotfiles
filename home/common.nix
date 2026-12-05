@@ -44,6 +44,16 @@ let
   };
 
   codexbar-cli = pkgs.callPackage ../pkgs/codexbar-cli.nix { };
+
+  # funes (agent memory) and the trufflehog it scans with. funes shells out to
+  # `--no-update`, which nixpkgs' trufflehog wrapper also injects, so the
+  # packaged trufflehog here dedupes it (pkgs/trufflehog.nix). Keep both from
+  # the flake: `funes update` cannot replace a read-only store binary, so bump
+  # pkgs/funes.nix instead. An installer copy left in ~/.local/bin shadows this
+  # one on PATH (that directory wins over ~/.nix-profile/bin), and then
+  # `funes update` drifts from the pin — remove such a copy, do not update it.
+  funes = pkgs.callPackage ../pkgs/funes.nix { };
+  trufflehog-funes = pkgs.callPackage ../pkgs/trufflehog.nix { };
 in
 {
   # Home Manager is the sole Unix user-configuration owner.
@@ -115,7 +125,13 @@ in
   # codexbar-cli is pinned to a prebuilt Linux release (see
   # pkgs/codexbar-cli.nix for the version pin and the libexec layout the
   # binary needs); there is no darwin prebuilt wired up here.
-  ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ codexbar-cli ];
+  #
+  # funes ships an aarch64-darwin asset, but neither that binary nor a darwin
+  # trufflehog build can be checked from the Linux hosts, so the darwin
+  # profiles (macbook) keep their own install. That install is only usable for
+  # `funes push`/`scrub` once trufflehog stops receiving `--no-update` twice:
+  # point FUNES_TRUFFLEHOG at a wrapper equivalent to pkgs/trufflehog.nix.
+  ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ codexbar-cli funes trufflehog-funes ];
 
   programs.git = {
     enable = true;

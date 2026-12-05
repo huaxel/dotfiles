@@ -88,6 +88,9 @@
       packages = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" ] (system: {
         codexbar-cli = nixpkgs.legacyPackages.${system}.callPackage ./pkgs/codexbar-cli.nix { };
         funes = nixpkgs.legacyPackages.${system}.callPackage ./pkgs/funes.nix { };
+        # nixpkgs trufflehog plus a wrapper that tolerates funes passing
+        # `--no-update` itself; see pkgs/trufflehog.nix.
+        trufflehog = nixpkgs.legacyPackages.${system}.callPackage ./pkgs/trufflehog.nix { };
       });
 
       # Evaluation-only helper: `nix flake check` validates it without
