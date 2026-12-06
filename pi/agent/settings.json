@@ -44,8 +44,7 @@
   ],
   "extensions": [
     "./extensions/git-interceptor.ts",
-    "./extensions/skills-drift.ts",
-    "-extensions/context-projection.ts"
+    "./extensions/skills-drift.ts"
   ],
   "doubleEscapeAction": "tree",
   "treeFilterMode": "default",
