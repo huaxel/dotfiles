@@ -9,18 +9,12 @@ const {
   default: restart,
   extractHandoffText,
   hasNativeCodexCheckpoint,
-  isNativeCodexModel,
-  shouldOfferContextHandoff,
 } = await import(new URL("./restart.ts", import.meta.url));
 const { initTheme } = await import("@earendil-works/pi-coding-agent");
 initTheme();
 
-assert(isNativeCodexModel({ provider: "openai-codex", api: "openai-codex-responses" }), "native Codex model detected");
 assert(hasNativeCodexCheckpoint([{ type: "compaction", details: { kind: "openai-codex-native-compaction" } }]), "native checkpoint detected");
 assert(!hasNativeCodexCheckpoint([{ type: "compaction", details: { kind: "text-summary" } }]), "text summary is not treated as native checkpoint");
-assert(!shouldOfferContextHandoff({ provider: "openai-codex", api: "openai-codex-responses" }), "restart guard yields to native compaction");
-assert(shouldOfferContextHandoff({ provider: "openai-codex", api: "openai-codex-responses" }, true), "restart guard recovers after compaction failure");
-assert(shouldOfferContextHandoff({ provider: "openai-codex", api: "openai-responses" }), "non-native Codex API keeps restart guard");
 
 assert(
   extractHandoffText({
@@ -50,7 +44,7 @@ assert(
   "non-text completion is rejected",
 );
 
-function makeHarness({ completion, selectChoice, editorText = "", contextPercent = 85, nativeCheckpoint = false, confirmChoice = true, modelAfterIdle } = {}) {
+function makeHarness({ completion, review = (draft) => draft, editorText = "", nativeCheckpoint = false, confirmChoice = true, modelAfterIdle } = {}) {
   const harness = makePiHarness();
   const notifications = [];
   const completeOptions = [];
@@ -59,7 +53,9 @@ function makeHarness({ completion, selectChoice, editorText = "", contextPercent
   const confirmMessages = [];
   const sent = [];
   const statuses = [];
-  let selectCount = 0;
+  const reviewed = [];
+  const parentSessions = [];
+  const sendOptions = [];
   let confirmCount = 0;
   let editor = editorText;
 
@@ -103,7 +99,6 @@ function makeHarness({ completion, selectChoice, editorText = "", contextPercent
     model: { provider: "test", id: "model" },
     isIdle: () => !modelAfterIdle,
     waitForIdle: async () => { if (modelAfterIdle) ctx.model = modelAfterIdle; },
-    getContextUsage: () => ({ percent: contextPercent }),
     sessionManager: {
       getBranch: () => branch,
       getLeafId: () => "entry-2",
@@ -130,9 +125,9 @@ function makeHarness({ completion, selectChoice, editorText = "", contextPercent
       getEditorText: () => editor,
       setEditorText: (text) => { editor = text; },
       setStatus: (id, text) => statuses.push({ id, text }),
-      select: async () => {
-        selectCount += 1;
-        return selectChoice;
+      editor: async (_title, draft) => {
+        reviewed.push(draft);
+        return review(draft);
       },
       custom: async (factory) => {
         let component;
@@ -144,7 +139,11 @@ function makeHarness({ completion, selectChoice, editorText = "", contextPercent
       },
     },
     newSession: async (options) => {
-      await options.withSession({ sendUserMessage: async (message) => sent.push(message) });
+      parentSessions.push(options.parentSession);
+      await options.withSession({ sendUserMessage: async (message, options) => {
+        sent.push(message);
+        sendOptions.push(options);
+      } });
       return { cancelled: false };
     },
   };
@@ -166,7 +165,10 @@ function makeHarness({ completion, selectChoice, editorText = "", contextPercent
     sent,
     statuses,
     getEditor: () => editor,
-    getSelectCount: () => selectCount,
+    reviewed,
+    parentSessions,
+    sendOptions,
+    propose: (handoff, signal) => harness.tools.get("propose_restart").execute("call-1", { handoff }, signal, undefined, ctx),
     getConfirmCount: () => confirmCount,
   };
 }
@@ -237,25 +239,43 @@ function makeHarness({ completion, selectChoice, editorText = "", contextPercent
 }
 
 {
-  const h = makeHarness({ selectChoice: undefined, contextPercent: 90 });
-  await h.drive("agent_settled", {}, h.ctx);
-  await h.drive("agent_settled", {}, h.ctx);
-  assert(h.getSelectCount() === 1, "dismissed guard does not reopen at the same percentage");
+  const h = makeHarness({ nativeCheckpoint: true, review: (draft) => `${draft} (reviewed)` });
+  await h.propose("  Continue with the next task.  ");
+  assert(h.sent.length === 0 && h.reviewed.length === 0, "model cannot switch sessions or open review");
+  assert(h.statuses.at(-1)?.text === "Handoff staged — /restart --staged", "draft is advertised passively");
+  await h.commands.get("restart")("--staged", h.ctx);
+  assert(h.reviewed[0] === "Continue with the next task.", "editor shows the staged handoff");
+  assert(h.sent[0] === "Continue with the next task. (reviewed)", "only the reviewed text seeds the replacement");
+  assert(h.parentSessions[0] === h.ctx.sessionManager.getSessionFile(), "new session keeps the parent link");
+  assert(h.sendOptions[0]?.expandPromptTemplates === false, "handoff is sent as literal text, not an extension command");
+  assert(h.getConfirmCount() === 0 && h.completeContexts.length === 0, "staged path does not send old history to a summarizer");
 }
 
 {
-  const h = makeHarness({ contextPercent: 85 });
-  await h.drive("agent_settled", {}, h.ctx);
-  assert(h.getSelectCount() === 0, "80% warning remains passive");
-  assert(h.statuses.at(-1)?.text === "Context 85% — /restart available", "passive warning uses footer status");
-  assert(h.getEditor() === "", "passive warning does not modify the editor");
+  const h = makeHarness({ review: () => undefined });
+  await h.propose("Draft");
+  await h.commands.get("restart")("--staged", h.ctx);
+  assert(h.sent.length === 0 && h.completeContexts.length === 0, "cancelled review starts nothing");
+}
+
+for (const [event, data] of [["message_start", { message: { role: "user" } }], ["session_tree", {}], ["session_shutdown", {}]]) {
+  const h = makeHarness();
+  await h.propose("Draft");
+  await h.drive(event, data, h.ctx);
+  await h.commands.get("restart")("--staged", h.ctx);
+  assert(h.sent.length === 0 && h.reviewed.length === 0 && h.completeContexts.length === 0, `${event} invalidates the draft without falling back`);
 }
 
 {
-  const h = makeHarness({ selectChoice: "Prepare handoff", contextPercent: 90 });
+  const h = makeHarness();
   await h.drive("agent_settled", {}, h.ctx);
-  assert(h.getSelectCount() === 1, "90% warning offers an explicit handoff action");
-  assert(h.getEditor() === "", "handoff prompt does not prefill the editor");
+  assert(h.statuses.length === 0, "settling a turn no longer triggers a threshold warning");
+  await h.drive("session_compact_failed", { aborted: true }, h.ctx);
+  assert(h.statuses.length === 0, "aborting compaction does not prompt restart");
+  await h.drive("session_compact_failed", { aborted: false }, h.ctx);
+  assert(h.statuses.at(-1)?.text === "Compaction failed — /restart available", "actual failure shows a passive escape hatch");
+  await h.drive("session_compact", {}, h.ctx);
+  assert(h.statuses.at(-1)?.text === undefined, "successful compaction clears the failure status");
 }
 
 {

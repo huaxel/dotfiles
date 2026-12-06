@@ -1,17 +1,17 @@
 /**
  * /restart — a deliberate handoff to a fresh session.
- * The context guard shows a passive status at 80%, offers a prompt at 90%,
- * and defers to native Codex compaction until that compaction fails.
+ * The agent may draft a handoff, but only the user can switch sessions.
  */
 import type { AgentMessage } from "@earendil-works/pi-agent-core";
 import { type Message, uuidv7 } from "@earendil-works/pi-ai";
-import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
 import {
   BorderedLoader,
   buildSessionContext,
   convertToLlm,
   serializeConversation,
 } from "@earendil-works/pi-coding-agent";
+import { Type } from "typebox";
 
 const SYSTEM_PROMPT = `You are a context transfer assistant. Given a conversation history and a goal for a new thread, generate a focused handoff prompt that:
 
@@ -34,25 +34,9 @@ Format:
 
 No preamble. Only the prompt.`;
 
-const NOTICE_THRESHOLD_PCT = 80;
-const PROMPT_THRESHOLD_PCT = 90;
-const AFK_MS = 60_000;
-const RE_PROMPT_GAP = 10;
+const MAX_HANDOFF_CHARS = 8_000;
 const CONTEXT_STATUS_ID = "restart-context";
 const NATIVE_COMPACTION_KIND = "openai-codex-native-compaction";
-
-/** Whether the active model is handled by the native Codex compaction extension. */
-export function isNativeCodexModel(model: { provider?: unknown; api?: unknown } | null | undefined): boolean {
-  return model?.provider === "openai-codex" && model?.api === "openai-codex-responses";
-}
-
-/** Avoid competing with native compaction unless it has already failed. */
-export function shouldOfferContextHandoff(
-  model: { provider?: unknown; api?: unknown } | null | undefined,
-  compactionFailed = false,
-): boolean {
-  return !isNativeCodexModel(model) || compactionFailed;
-}
 
 /** Whether a branch contains an opaque Codex checkpoint unavailable to text handoff. */
 export function hasNativeCodexCheckpoint(
@@ -91,100 +75,60 @@ function withoutPrivateReasoning(messages: AgentMessage[]): AgentMessage[] {
 }
 
 export default function (pi: ExtensionAPI) {
-  const lastPct = new Map<string, number>();
-  const guardOpen = new Set<string>();
-  const compactionFailed = new Set<string>();
+  let staged: { sessionId: string; handoff: string } | undefined;
+  let compactionFailed = false;
 
-  /* ── Context guard ── */
-  pi.on("session_start", (_e, ctx) => {
-    const sid = ctx.sessionManager.getSessionId();
-    lastPct.delete(sid);
-    compactionFailed.delete(sid);
-    if (ctx.mode === "tui") ctx.ui.setStatus(CONTEXT_STATUS_ID, undefined);
-  });
-
-  pi.on("session_shutdown", (_e, ctx) => {
-    const sid = ctx.sessionManager.getSessionId();
-    lastPct.delete(sid);
-    guardOpen.delete(sid);
-    compactionFailed.delete(sid);
-    if (ctx.mode === "tui") ctx.ui.setStatus(CONTEXT_STATUS_ID, undefined);
-  });
-
-  pi.on("model_select", (_e, ctx) => {
-    const sid = ctx.sessionManager.getSessionId();
-    lastPct.delete(sid);
-    compactionFailed.delete(sid);
-    if (ctx.mode === "tui") ctx.ui.setStatus(CONTEXT_STATUS_ID, undefined);
-  });
-
-  pi.on("session_compact", (_e, ctx) => {
-    const sid = ctx.sessionManager.getSessionId();
-    lastPct.delete(sid);
-    if (ctx.mode === "tui") ctx.ui.setStatus(CONTEXT_STATUS_ID, undefined);
-    if (isNativeCodexModel(ctx.model)) {
-      compactionFailed.delete(sid);
-    }
-  });
-
-  pi.on("session_compact_failed", (_e, ctx) => {
-    if (isNativeCodexModel(ctx.model)) {
-      const sid = ctx.sessionManager.getSessionId();
-      // A failed compaction is a new decision point, even if the user dismissed
-      // an earlier handoff prompt at the same percentage.
-      lastPct.delete(sid);
-      compactionFailed.add(sid);
-    }
-  });
-
-  pi.on("agent_settled", async (_e, ctx) => {
+  function updateStatus(ctx: ExtensionContext) {
     if (ctx.mode !== "tui") return;
-    const usage = ctx.getContextUsage?.();
-    if (!usage || usage.percent === null) return;
+    ctx.ui.setStatus(CONTEXT_STATUS_ID, staged?.sessionId === ctx.sessionManager.getSessionId()
+      ? "Handoff staged — /restart --staged"
+      : compactionFailed ? "Compaction failed — /restart available" : undefined);
+  }
 
-    const sid = ctx.sessionManager.getSessionId();
-    const pct = Math.round(usage.percent);
-    if (pct < NOTICE_THRESHOLD_PCT || !shouldOfferContextHandoff(ctx.model, compactionFailed.has(sid))) {
-      ctx.ui.setStatus(CONTEXT_STATUS_ID, undefined);
-      return;
-    }
+  function reset(ctx: ExtensionContext) {
+    staged = undefined;
+    compactionFailed = false;
+    updateStatus(ctx);
+  }
+  pi.on("session_start", (_event, ctx) => reset(ctx));
+  pi.on("session_shutdown", (_event, ctx) => reset(ctx));
+  pi.on("session_tree", (_event, ctx) => reset(ctx));
+  pi.on("message_start", ({ message }, ctx) => {
+    if (message.role !== "user" || !staged) return;
+    staged = undefined;
+    updateStatus(ctx);
+  });
+  pi.on("session_compact", (_event, ctx) => {
+    compactionFailed = false;
+    updateStatus(ctx);
+  });
+  pi.on("session_compact_failed", (event, ctx) => {
+    if (event.aborted) return;
+    compactionFailed = true;
+    updateStatus(ctx);
+  });
 
-    ctx.ui.setStatus(
-      CONTEXT_STATUS_ID,
-      pct < PROMPT_THRESHOLD_PCT
-        ? `Context ${pct}% — /restart available`
-        : `Context ${pct}% — consider /restart`,
-    );
-    if (pct < PROMPT_THRESHOLD_PCT || guardOpen.has(sid)) return;
-
-    const prev = lastPct.get(sid);
-    if (prev !== undefined && pct < prev + RE_PROMPT_GAP) return;
-    // Record the prompt before opening UI so timeout/dismissal cannot retrigger
-    // the dialog on every subsequent settled run at the same context percentage.
-    lastPct.set(sid, pct);
-
-    guardOpen.add(sid);
-    let choice: string | undefined;
-    try {
-      choice = await ctx.ui.select(
-        `Context at ${pct}% — prepare a handoff?`,
-        ["Prepare handoff", "Not now"],
-        { timeout: AFK_MS },
-      );
-    } catch { /* timeout/dismissal */ } finally {
-      guardOpen.delete(sid);
-    }
-    if (ctx.sessionManager.getSessionId() !== sid) return;
-    if (choice === "Not now") {
-      ctx.ui.notify(`Muted until ${pct + RE_PROMPT_GAP}%`, "info");
-    } else if (choice === "Prepare handoff") {
-      ctx.ui.notify("Run /restart when you are ready to start a fresh session.", "warning");
-    }
+  pi.registerTool({
+    name: "propose_restart",
+    label: "Stage restart handoff",
+    description: "At a meaningful phase boundary in interactive Pi, draft a handoff for a fresh session. This does not restart the session; the user can review and accept it with /restart --staged.",
+    parameters: Type.Object({
+      handoff: Type.String({ minLength: 1, maxLength: MAX_HANDOFF_CHARS, description: "Self-contained brief: goal and constraints, decisions and why, relevant files and checks, and the next task." }),
+    }),
+    execute(_id, { handoff }, signal, _onUpdate, ctx) {
+      if (ctx.mode !== "tui") throw new Error("Staged restart requires interactive mode");
+      signal?.throwIfAborted();
+      const text = handoff.trim();
+      if (!text || text.length > MAX_HANDOFF_CHARS) throw new Error("Handoff is empty or too long");
+      staged = { sessionId: ctx.sessionManager.getSessionId(), handoff: text };
+      updateStatus(ctx);
+      return Promise.resolve({ content: [{ type: "text", text: "Handoff staged. The user can review it with /restart --staged. The current session is unchanged." }], details: {} });
+    },
   });
 
   /* ── /restart command ── */
   pi.registerCommand("restart", {
-    description: "Generate a handoff prompt and start a fresh session",
+    description: "Start a fresh session from a generated handoff or review a draft with /restart --staged",
     handler: async (args, ctx) => {
       if (ctx.mode !== "tui") {
         ctx.ui.notify("/restart requires interactive mode", "error");
@@ -193,7 +137,37 @@ export default function (pi: ExtensionAPI) {
       // Extension commands execute immediately, even during streaming. Do NOT
       // abort here: killing the in-flight turn loses its (uncommitted) content
       // from the handoff. Wait for the current run to settle instead.
+      const sessionId = ctx.sessionManager.getSessionId();
       if (!ctx.isIdle()) await ctx.waitForIdle();
+      if (ctx.sessionManager.getSessionId() !== sessionId) return;
+
+      const currentFile = ctx.sessionManager.getSessionFile();
+      async function startSession(prompt: string) {
+        try {
+          const result = await ctx.newSession({
+            parentSession: currentFile,
+            withSession: (rc) => rc.sendUserMessage(prompt, { expandPromptTemplates: false }),
+          });
+          if (result.cancelled) ctx.ui.notify("New session cancelled", "info");
+        } catch (err: unknown) {
+          const message = err instanceof Error ? err.message : String(err);
+          ctx.ui.notify(`Failed to start new session: ${message}`, "error");
+        }
+      }
+
+      if (args.trim() === "--staged") {
+        const draft = staged;
+        if (!draft || draft.sessionId !== sessionId) {
+          ctx.ui.notify("No handoff staged. Use /restart [goal] to generate one.", "info");
+          return;
+        }
+        const text = await ctx.ui.editor("Review handoff — submitting sends it to the model in a new session", draft.handoff);
+        if (staged !== draft || ctx.sessionManager.getSessionId() !== sessionId) return;
+        const prompt = text?.trim();
+        if (!prompt) return;
+        await startSession(prompt);
+        return;
+      }
 
       const model = ctx.model;
       if (!model) {
@@ -231,7 +205,6 @@ export default function (pi: ExtensionAPI) {
       }
 
       const conversation = serializeConversation(convertToLlm(withoutPrivateReasoning(msgs)));
-      const currentFile = ctx.sessionManager.getSessionFile();
       const goal = args.trim() || "Continue from where we left off.";
 
       let generationError: unknown;
@@ -292,15 +265,7 @@ export default function (pi: ExtensionAPI) {
         return;
       }
 
-      // Fire immediately — no editor review. Abort during generation (Escape)
-      // is the cancellation point; the loader resolves null and we bail above.
-      try {
-        const result = await ctx.newSession({ parentSession: currentFile, withSession: (rc) => rc.sendUserMessage(prompt) });
-        if (result.cancelled) ctx.ui.notify("New session cancelled", "info");
-      } catch (err: unknown) {
-        const message = err instanceof Error ? err.message : String(err);
-        ctx.ui.notify(`Failed to start new session: ${message}`, "error");
-      }
+      await startSession(prompt);
     },
   });
 
@@ -308,7 +273,7 @@ export default function (pi: ExtensionAPI) {
     description: "Prepare /restart command",
     handler: (ctx) => {
       if (ctx.ui.getEditorText().trim()) {
-        ctx.ui.notify("Context is high. Clear your draft before preparing /restart.", "warning");
+        ctx.ui.notify("Clear your draft before preparing /restart.", "warning");
         return;
       }
       ctx.ui.setEditorText("/restart");

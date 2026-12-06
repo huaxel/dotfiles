@@ -89,8 +89,8 @@ export function makePiHarness() {
     registerShortcut(name, def) {
       shortcuts.set(name, def.handler);
     },
-    registerTool(name, def) {
-      tools.set(name, def);
+    registerTool(def) {
+      tools.set(def.name, def);
     },
     registerFlag() {},
     getFlag() {},
