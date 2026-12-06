@@ -35,17 +35,18 @@
     "npm:@juanbenjumea/pi-dynamic-footer",
     "npm:@juanbenjumea/pi-agy",
     "npm:pi-memory",
-    "npm:@sting8k/pi-vcc",
+    "git:git@github.com:huaxel/pi-context-bundle.git@cd54855de164db2909100533a06912b9ef33a5fc",
     "npm:@juanbenjumea/pi-go-on",
     "git:github.com/huaxel/pi-todos",
     "git:github.com/earendil-works/pi-claude-code@d5b5e04c314d3452d357174d16d10dda34daa2d2",
     "npm:@juanbenjumea/pi-vibe-acp",
-    "npm:@mobrienv/pi-tidy-tools",
-    "npm:@foliox/transparent-compact-pi@0.13.5"
+    "npm:@mobrienv/pi-tidy-tools"
   ],
   "extensions": [
     "./extensions/git-interceptor.ts",
-    "./extensions/skills-drift.ts"
+    "./extensions/skills-drift.ts",
+    "-extensions/restart.ts",
+    "-extensions/context-projection.ts"
   ],
   "doubleEscapeAction": "tree",
   "treeFilterMode": "default",

@@ -85,10 +85,12 @@ Keep deployment paths stable; organize new material under the matching area belo
   may then contain stripped defaults (and pi may ask you to choose them again).
   The same compat-symlink pattern is used for `auth.json`
   (ad-hoc after `/login`, since auth is gitignored per-machine).
-- Published Pi packages live in `~/projects/pi-extensions/` (separate working
-  collection, one directory per package, published to npm under `@juanbenjumea`),
-  not in this repository. The runtime consumes them from the registry; the only
-  tree-local Pi code is `pi/agent/extensions/`.
+- Pi package sources live in `~/projects/pi-extensions/` (one repository per
+  package). The runtime consumes them from npm or pinned Git sources; tree-local
+  extensions live in `pi/agent/extensions/`. The private `pi-context-bundle` Git
+  pin owns compaction, recall, and `/restart`. Hosts need non-interactive GitHub
+  SSH access to fetch it. Standalone VCC and Transparent Compact are not loaded,
+  and the local restart and projection files are explicitly disabled.
 - `skills/` — reusable skills shared by agents and projects. See
   [`skills/README.md`](../skills/README.md) for ownership, harness selection,
   and catalog verification.
