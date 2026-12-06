@@ -90,7 +90,8 @@ Keep deployment paths stable; organize new material under the matching area belo
   extensions live in `pi/agent/extensions/`. The private `pi-context-bundle` Git
   pin owns compaction, recall, and `/restart`. Hosts need non-interactive GitHub
   SSH access to fetch it. Standalone VCC and Transparent Compact are not loaded,
-  and the local restart and projection files are explicitly disabled.
+  and the local projection extension is explicitly disabled. Restart code and
+  tests live in the bundle repository.
 - `skills/` — reusable skills shared by agents and projects. See
   [`skills/README.md`](../skills/README.md) for ownership, harness selection,
   and catalog verification.
