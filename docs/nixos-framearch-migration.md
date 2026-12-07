@@ -147,6 +147,15 @@ already in the shared `$HOME`.
 1. Firmware menu: `NixOS-boot-efi` and `cachyos`. The NixOS GRUB menu also
    lists CachyOS through os-prober. Set the default with
    `efibootmgr -o <nixos>,<cachyos>` when the trial is over.
+
+   If the firmware menu has no NixOS entry, the chroot could not write efivars
+   even though GRUB did install (`/EFI/nixos` exists on the ESP). Add it from
+   CachyOS or a NixOS generation afterwards:
+
+   ```bash
+   sudo efibootmgr -c -d /dev/nvme0n1 -p 1 -L NixOS-boot-efi \
+     -l '\EFI\nixos\grubx64.efi'
+   ```
 2. Log in as `juan`; SDDM autologin should land in niri.
 3. `systemctl --failed`, then `journalctl -b -p err`.
 4. `sudo tailscale up --hostname framearch-juan`, approve in the admin console,
