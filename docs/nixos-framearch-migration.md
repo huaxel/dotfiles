@@ -132,8 +132,19 @@ sudo mkdir -p /mnt/nixos/{boot/efi,home}
 sudo mount -o subvol=@home /dev/nvme0n1p2 /mnt/nixos/home
 sudo mount /dev/nvme0n1p1 /mnt/nixos/boot/efi
 
-sudo nixos-install --root /mnt/nixos --no-root-password --flake ~/dotfiles#framearch
-sudo nixos-enter --root /mnt/nixos -c 'passwd juan'
+# Neither nixos-install nor nixos-enter is installed on this host: both come
+# from nixos-install-tools at the flake's pinned nixpkgs revision. Root's PATH
+# also has no `nix`, so hand it the profile's directory explicitly.
+tools=$(nix build "github:NixOS/nixpkgs/$(jq -r '.nodes[.nodes.root.inputs.nixpkgs].locked.rev' flake.lock)#nixos-install-tools" --no-link --print-out-paths)
+
+sudo env PATH="$(dirname "$(command -v nix)"):/usr/bin:/bin" \
+  NIX_CONFIG="experimental-features = nix-command flakes" \
+  "$tools/bin/nixos-install" --root /mnt/nixos --no-root-password --flake "$PWD#framearch"
+
+# The chroot's PATH is nearly empty (the target's /run/current-system does not
+# exist before the first boot), so name passwd by its absolute path.
+sudo "$tools/bin/nixos-enter" --root /mnt/nixos \
+  -c '/nix/var/nix/profiles/system/sw/bin/passwd juan'
 ```
 
 There is no `/nix` mount and no `/nix` entry in the installed fstab: the store
@@ -211,8 +222,15 @@ lands in NixOS. `juan` has **no password yet** (`!` in shadow); SDDM autologin
 still works, but `sudo` does not until it is set:
 
 ```bash
-sudo nixos-enter --root /mnt/nixos -c 'passwd juan'    # before the reboot
+# nixos-enter is not on this host's PATH; see step 2 for resolving `$tools`.
+sudo "$tools/bin/nixos-enter" --root /mnt/nixos \
+  -c '/nix/var/nix/profiles/system/sw/bin/passwd juan'
 ```
+
+Inside that chroot `id`, `grep` and friends are not on `PATH`, because
+`/run/current-system` does not exist until the machine boots. Use absolute
+paths, or prefix a command with
+`/nix/var/nix/profiles/system/sw/bin`.
 
 1. Menu: NixOS GRUB lists `NixOS`, `CachyOS (chainload)`, then the
    generations. The chainload entry exists because os-prober found nothing
