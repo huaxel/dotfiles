@@ -57,8 +57,7 @@ in a new subvolume of the existing filesystem.
 nvme0n1p1   300M vfat   ESP        /EFI/cachyos (existing) + /EFI/nixos (new)
 nvme0n1p2   931G btrfs  @          CachyOS root, untouched
                         @home      SHARED  -> /home on both systems
-                        /@/nix     SHARED  -> /nix on both systems
-                        @nixos     NixOS root (new): /, /boot, /var
+                        @nixos     NixOS root (new): /, /boot, /var, /nix
 nvme1n1p1   1.8T ext4   /mnt/ai_models, untouched
 ```
 
@@ -66,10 +65,21 @@ Three decisions in that layout:
 
 - **Shared `@home`.** Home Manager activation must run against the real
   `~/dotfiles` checkout, not a staging copy, or the trial tests nothing.
-- **Shared `/nix`** (note the leading slash: a directory inside `@`, which
-  CachyOS mounts at `/`). Both systems then resolve the same store paths, so
-  `~/.config` symlinks written by Home Manager stay valid in both. GC remains
-  safe because each system's profile generations are roots in the same store.
+- **A separate store.** Sharing CachyOS's would have been nicer for symlinks,
+  and it is what the first draft of `hardware.nix` declared. It cannot be done
+  safely: CachyOS keeps `/nix` as a plain *directory* inside `@`, btrfs mounts
+  only whole subvolumes, and NixOS puts every `/nix` filesystem entry into
+  stage-1 (`lib.pathsNeededForBoot` hardcodes `/nix`). The generated fstab
+  proved it: the bind came out as
+  `x-initrd.mount /mnt/cachyos/nix /nix none requires-mounts-for=/sysroot/mnt/cachyos,bind`,
+  a stage-1 chain whose source subvolume is not mounted there. A mistake in
+  that chain is an unbootable system, and no test can catch it: `nixos-vm`
+  uses QEMU's own filesystems, so this fstab is never mounted. NixOS therefore
+  keeps its own store, at the cost of a one-time ~10 GiB closure copy at
+  install. Consequence: the two systems share `$HOME` but not the store, so
+  `~/.config` symlinks point into whichever store activated last. NixOS's first
+  session rewrites them; booting back into CachyOS leaves them dangling until
+  `just nix-switch juan@framearch` runs there.
 - **Kernels on btrfs, not the ESP.** GRUB's `copyKernels` only turns itself on
   when `/boot` is a separate partition; here `/boot` is inside `@nixos`, so the
   300 MiB ESP holds bootloaders only (`NixOS-boot-efi`, ~15 MiB). Verified in
@@ -110,23 +120,27 @@ readable at all.
 From the running CachyOS, no live USB:
 
 ```bash
-sudo snapper -c root create --description "pre-nixos-install"   # a rollback point for this one
-sudo btrfs subvolume create /@nixos
+# `@nixos` must be a sibling of @ and @home, not a child of @.
+sudo mkdir -p /mnt/top
+sudo mount -o subvolid=5 /dev/nvme0n1p2 /mnt/top
+sudo btrfs subvolume create /mnt/top/@nixos
+sudo umount /mnt/top
 
 sudo mkdir -p /mnt/nixos
 sudo mount -o subvol=@nixos /dev/nvme0n1p2 /mnt/nixos
-sudo mkdir -p /mnt/nixos/{boot/efi,home,nix}
-sudo mount -o subvol=@home   /dev/nvme0n1p2 /mnt/nixos/home
-sudo mount -o subvol=/@/nix  /dev/nvme0n1p2 /mnt/nixos/nix
+sudo mkdir -p /mnt/nixos/{boot/efi,home}
+sudo mount -o subvol=@home /dev/nvme0n1p2 /mnt/nixos/home
 sudo mount /dev/nvme0n1p1 /mnt/nixos/boot/efi
 
 sudo nixos-install --root /mnt/nixos --no-root-password --flake ~/dotfiles#framearch
 sudo nixos-enter --root /mnt/nixos -c 'passwd juan'
 ```
 
-`/nix` is already populated, so installation substitutes little and reuses the
-existing store. Home Manager runs on first boot, not during install, because
-`sops-nix` needs the age key from the restored home.
+There is no `/nix` mount and no `/nix` entry in the installed fstab: the store
+lives inside `@nixos` (see "A separate store" above). `nixos-install` copies the
+9.9 GiB closure into it, which is the one cost of not sharing. Home Manager runs
+on first boot, not during install, because `sops-nix` needs the age key that is
+already in the shared `$HOME`.
 
 ### 3. First boot
 
@@ -177,10 +191,11 @@ the header of `nixos/framearch/vm-test.nix`.
 On a throwaway btrfs image (loop file, no real disk involved) the install
 commands were run for real:
 
-- `btrfs subvolume create` of `@`, `@home`, `@nix`, then mounted in the order
-  below and checked with `mount` (subvolids 256/257/258 at `/`, `/home`,
-  `/nix`, plus a vfat image at `/boot/efi`). Cleaned up afterwards with no
-  leftover mounts or loop devices.
+- `btrfs subvolume create` of a root and a home, then mounted in the order
+  below and checked with `mount` (subvolids 256/257 at `/` and `/home`, plus a
+  vfat image at `/boot/efi`). Cleaned up afterwards with no leftover mounts or
+  loop devices. That rehearsal predates the separate-store decision, so it
+  covered a `/nix` mount this layout no longer has.
 - `nixos-install --root … --flake .#framearch` started a genuine install and
   populated the target store (4090 paths) before it was stopped.
 
@@ -214,9 +229,11 @@ running when it was stopped.
 
 - **Boot**: CachyOS's `@` and `/EFI/cachyos` are untouched; pick `cachyos` in
   the firmware menu.
-- **Home**: the store is shared, so Home Manager symlinks written by NixOS
-  resolve on CachyOS too. If anything differs, `just nix-switch juan@framearch`
-  on CachyOS restores it.
+- **Home**: `$HOME` is shared but the store is not, so NixOS's Home Manager
+  symlinks dangle under CachyOS. `just nix-switch juan@framearch` on CachyOS
+  rewrites them from its own store. No user data is touched either way; the
+  read-only `@home-pre-nixos-install` snapshot is there if activation went
+  wrong for a reason other than symlinks.
 - **Remove NixOS**: from CachyOS,
   `sudo btrfs subvolume delete /@nixos`, `sudo rm -rf /boot/efi/EFI/nixos`,
   and `sudo efibootmgr -b <n> -B` for the `NixOS-boot-efi` entry. No partition

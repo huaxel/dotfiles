@@ -12,11 +12,23 @@
 #
 #   @home   both systems mount it at /home, so Home Manager activation runs
 #           against the real dotfiles checkout instead of a staging copy.
-#   /@/nix  both systems mount it at /nix (note the leading slash: it is a
-#           directory inside `@`, which CachyOS mounts at /). Sharing the store
-#           is what keeps ~/.config symlinks valid in both systems: the same
-#           store paths exist either way. GC stays safe because each system's
-#           profile generations are roots in the same store.
+#
+# The store is deliberately NOT shared. CachyOS keeps /nix as a plain DIRECTORY
+# inside `@`, and btrfs can mount only whole subvolumes, so reaching it would
+# mean mounting `@` and bind-mounting its `nix` to /nix. NixOS treats /nix as
+# needed-for-boot unconditionally (`lib.pathsNeededForBoot` hardcodes it), so
+# that bind would have to be created inside stage-1 with its source subvolume
+# also mounted there, ordered correctly. A mistake in that chain is an
+# unbootable system, and the VM test below cannot exercise it: QEMU substitutes
+# its own filesystems, so this fstab is never mounted by any test. NixOS
+# therefore keeps its own store inside @nixos, at the price of a one-time
+# ~10 GiB closure copy at install.
+#
+# Consequence to know about: both systems share $HOME but not $NIX_STORE, so
+# Home Manager symlinks in ~/.config point into whichever store activated last.
+# The first NixOS session rewrites them; booting back into CachyOS leaves them
+# dangling until `just nix-switch juan@framearch` runs there again. That is the
+# documented rollback step, not a data loss.
 { config, lib, pkgs, modulesPath, ... }:
 
 let
@@ -106,9 +118,12 @@ in
     options = [ "fmask=0077" "dmask=0077" ];
   };
 
-  # See the header: shared with CachyOS on purpose.
+  # See the header: shared with CachyOS on purpose. `@nixos` is a sibling of
+  # these at the filesystem top level, not a child of `@`.
+  #
+  # There is deliberately no /nix entry: NixOS's store is the `nix` directory
+  # inside @nixos, which is why the header rejects sharing CachyOS's store.
   fileSystems."/home" = btrfsFs "@home";
-  fileSystems."/nix" = btrfsFs "/@/nix" // { neededForBoot = true; };
 
   # nofail: an absent or unplugged model disk must not block boot. Services
   # that need it wait/retry instead (see ai-stack.nix).
