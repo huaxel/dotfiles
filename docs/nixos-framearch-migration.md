@@ -214,6 +214,45 @@ Two consequences worth keeping in mind:
   fails or never reports an address; recover after boot with
   `sudo rm -rf /var/lib/tailscale/*`, then `sudo tailscale up --hostname framearch-juan`.
 
+### 2d. The remote-trial safety net
+
+This machine is operated over Tailscale, with nobody at the console. A first
+boot that comes up but never reaches the network is therefore unrecoverable in
+band: no login, no way to choose "CachyOS" in the menu, and every subsequent
+boot repeats it. `nixos/framearch/remote-trial.nix` bounds that:
+
+* starts from a timer one minute after boot (a timer, not `WantedBy=
+  multi-user.target`: a oneshot that waits would hold back every unit ordered
+  after the target and keep `is-system-running` at "starting");
+* waits up to 10 minutes for any established inbound SSH connection, or any
+  session systemd marks `Remote=yes`;
+* if none appears, resolves the firmware entry labelled `cachyos` **from
+  `efibootmgr` output at run time** (never a hardcoded number), sets it as
+  `BootNext`, and reboots. `BootOrder` is untouched, so the following boot
+  returns to NixOS: a fallback, not a reversal.
+
+Inspect it without rebooting:
+
+```bash
+nixos-remote-trial --dry-run                             # what would happen now
+FRAMEARCH_TRIAL_IGNORE_SESSIONS=1 nixos-remote-trial --dry-run   # while connected
+```
+
+Measured: with a real session present it prints `decision=none
+reason=remote-session` and stands down; forced, it prints `decision=fallback
+label=cachyos bootnum=0005`, i.e. the lookup resolves this host's real firmware
+entry. In the VM (no sessions) it prints `decision=fallback ... bootnum=absent`,
+because the test VM boots legacy and has no EFI entries.
+
+**Its limit, stated plainly:** it runs in userspace. If GRUB fails, the kernel
+panics, or the machine never reaches `multi-user.target`, nothing runs and the
+box needs physical access. It covers "boots but is unreachable", which is the
+likelihood that matters here.
+
+Retire it (`services.framearchRemoteTrial.enable = false`) once the trial is
+over and CachyOS is deleted; with no `cachyos` entry left it would find no
+target and leave the system alone, which is safe but pointless.
+
 ### 3. First boot
 
 Installed 2026-12-07: generation 3, `/EFI/NixOS-boot-efi/grubx64.efi` on the

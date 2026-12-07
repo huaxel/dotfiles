@@ -15,11 +15,18 @@ in
     ./hardware.nix
     ./desktop.nix
     ./ai-stack.nix
+    ./remote-trial.nix
   ];
 
   # The live host serves the model catalog from the external Halo Box build;
   # ai-stack.nix keeps its sandbox faithful to the Arch unit.
   services.framearchAi.haloBox.enable = true;
+
+  # This machine is reached over Tailscale and has no operator at the console.
+  # If a boot does not come back on the network, hand the next boot to the
+  # other firmware entry instead of stranding it. Remove this once the trial is
+  # over and CachyOS is gone; see nixos/framearch/remote-trial.nix.
+  services.framearchRemoteTrial.enable = true;
 
   # CachyOS calls this box framearch-juan. Tailscale MagicDNS, the embedding
   # endpoint in config/environment.d/10-dotfiles.conf, and every rex client

@@ -79,6 +79,15 @@
         not_listening 8002   # no /opt artifact -> no router
         echo "--- failed units (only halo-box is expected) ---"
         systemctl --failed --no-pager --no-legend || true
+        echo "--- remote-trial watchdog (no SSH here, so it must choose the fallback) ---"
+        trial_out=$(/run/current-system/sw/bin/nixos-remote-trial --dry-run 2>&1)
+        echo "$trial_out"
+        if echo "$trial_out" | grep -q '^decision=fallback' && ! echo "$trial_out" | grep -qi 'command not found'; then
+          echo "ok: watchdog chooses the fallback when no session exists"
+        else
+          echo "FAIL: watchdog did not choose the fallback cleanly without a session"
+          fail=1
+        fi
         echo "--- links ---"
         ${pkgs.iproute2}/bin/ip -br addr || true
         echo "result: $([ "$fail" -eq 0 ] && echo PASS || echo FAIL)"
