@@ -36,7 +36,7 @@
     "npm:@juanbenjumea/pi-dynamic-footer",
     "npm:@juanbenjumea/pi-agy",
     "npm:pi-memory",
-    "git:git@github.com:huaxel/pi-context-bundle.git@cd54855de164db2909100533a06912b9ef33a5fc",
+    "git:git@github.com:huaxel/pi-context-bundle.git",
     "npm:@juanbenjumea/pi-go-on",
     "git:github.com/huaxel/pi-todos",
     "git:github.com/earendil-works/pi-claude-code@d5b5e04c314d3452d357174d16d10dda34daa2d2",
