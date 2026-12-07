@@ -144,7 +144,7 @@ already in the shared `$HOME`.
 
 ### 3. First boot
 
-Installed 2026-12-07: generation 2, `/EFI/NixOS-boot-efi/grubx64.efi` on the
+Installed 2026-12-07: generation 3, `/EFI/NixOS-boot-efi/grubx64.efi` on the
 ESP, and firmware entry `Boot0000` first in `BootOrder`, so the next reboot
 lands in NixOS. `juan` has **no password yet** (`!` in shadow); SDDM autologin
 still works, but `sudo` does not until it is set:
@@ -165,8 +165,13 @@ sudo nixos-enter --root /mnt/nixos -c 'passwd juan'    # before the reboot
 3. `systemctl --failed`, then `journalctl -b -p err`.
 4. `sudo tailscale up --hostname framearch-juan`, approve in the admin console,
    confirm `tailscale status` shows `framearch-rex` once Rex starts.
-5. `cd ~/dotfiles && just nix-switch juan@framearch` - writes
-   `~/.config/host-profile` and renders `~/.config/llama.cpp/models.ini`.
+5. **Do not run `just nix-switch` here.** Home Manager activates automatically
+   on NixOS: `home-manager-juan.service` is linked into
+   `multi-user.target.wants` and runs as `juan` before
+   `systemd-user-sessions.service`, so the shared `$HOME` points into the NixOS
+   store before any login can happen. The recipe refuses on NixOS for the
+   reason in the next section. Change the user environment with
+   `just nixos-switch`, which rebuilds the system generation.
 6. `sudo smbpasswd -a juan` (passwords are per-host state).
 7. Model stack: restore the artifacts and start the units.
 
@@ -178,6 +183,33 @@ systemctl status memoryfield-embed halo-box --no-pager
 ss -ltnp | grep -E ':(8001|8002)\b'
 ```
 
+## The user environment is a system service
+
+`home-manager.users.juan` makes Home Manager part of the system generation, so
+`just nix-switch` is wrong on this host even though the profile key is the same
+`juan@framearch` on both systems. Standalone Home Manager would activate the
+*Arch* variant of the profile: `enableMemoryfieldEmbed = true` (port 8001, which
+the system `memoryfield-embed` unit already holds) and the Rex drop-in pointing
+at `/usr/lib/systemd/user/rex.service`, a path NixOS does not have. The recipe
+therefore refuses when `/run/current-system` exists, with
+`NIX_SWITCH_ALLOW_NIXOS=1` as the documented override, and `just nixos-switch`
+replaces it (`nixos-rebuild switch --flake .#framearch`).
+
+Checked in the installed generation rather than assumed:
+
+| Fact | Evidence |
+|---|---|
+| activation runs before login | `home-manager-juan.service`: `Before=systemd-user-sessions.service`, `User=juan`, `WantedBy=multi-user.target` |
+| it links the profile, so `~/.nix-profile` heals | the live CachyOS `~/.nix-profile` is a store `-profile` path, not the global per-user dir, which is Home Manager's own `linkGeneration` work |
+| nothing in activation reaches outside the store | `grep /usr/` and `grep /opt/` over the generation's `activate`: no matches; the 95 tools are in `home-manager-path` |
+| the host marker is written | `home-files/.config/host-profile` → `juan@framearch` |
+
+One leftover the shared `$HOME` keeps: `~/.config/systemd/user/rex.service.d/`
+still holds CachyOS's `rex-server.conf` and `display.conf.hm-backup`. NixOS does
+not declare that drop-in, so on NixOS the symlink dangles and systemd logs a
+warning while ignoring it. Harmless, and worth leaving in place while the
+rollback is still live: CachyOS's Rex needs it.
+
 ## Verification
 
 | Check | Expected | Status |
@@ -187,7 +219,10 @@ ss -ltnp | grep -E ':(8001|8002)\b'
 | `nix flake check --all-systems --no-build` | every output evaluates | passes |
 | `nix develop .#ci -c just ci` | whole project gate | passes |
 | install sequence (subvolumes, mounts, `nixos-install`) | completed on the real disk | passes (2026-12-07) |
-| installed fstab | `/`, `/boot/efi`, `/home`, `/mnt/ai_models` | verified |
+| installed fstab | `/`, `/boot/efi`, `/home`, `/mnt/ai_models` | verified (image UUIDs, `subvol=@nixos`/`@home`, ESP `CA99-5E0A`, models `nofail`) |
+| installed groups | all ten `extraGroups`, including `rfkill:983` | verified after generation 3 |
+| `just nix-switch` on NixOS | refuses, exit 1; `NIX_SWITCH_ALLOW_NIXOS=1` continues | verified (marker override, 2026-12-07) |
+| `just --list` | `nixos-build`, `nixos-switch`, `nixos-vm` present | verified |
 | ESP + firmware entry | `/EFI/NixOS-boot-efi/grubx64.efi`, `Boot0000` | verified |
 | GRUB kernel path | `($drive2)/@nixos/nix/store/...`, subvolume-qualified | verified |
 | `systemctl --failed` on the new boot | empty | to do |
@@ -205,11 +240,28 @@ the header of `nixos/framearch/vm-test.nix`.
 
 ### What has been exercised, and what has not
 
-The install itself ran on the real disk on 2026-12-07, twice: generation 1
-(os-prober era) and generation 2 (with the explicit chainload entry). Both
-completed with `installation finished!`; the closure copy took a few minutes on
-NVMe, not the ~40 minutes a loopback image predicted. 10,853 store paths landed
-in `@nixos/nix`.
+The install itself ran on the real disk on 2026-12-07, three times: generation 1
+(os-prober era), generation 2 (with the explicit chainload entry) and generation
+3 (the `rfkill` group, below). Each completed with `installation finished!`; the
+first closure copy took a few minutes on NVMe, not the ~40 minutes a loopback
+image predicted, and the later two were seconds because the store was already
+populated. 10,853 store paths landed in `@nixos/nix`.
+
+Generation 3 exists because auditing the *installed* `/etc/group` found `juan`
+in nine of the ten groups the config asks for: `rfkill` was missing, because
+NixOS defines no such group and drops an unknown `extraGroups` entry without a
+warning. CachyOS has it (gid 983) and the login user belonged to it, so the
+group is now declared with Arch's gid and the target was reinstalled to prove
+it:
+
+```
+wheel:x:1:juan  libvirtd:x:67:juan  docker:x:131:juan  render:x:303:juan  rfkill:x:983:juan
+```
+
+Reinstalling is also the cheap way to verify an installed-system change without
+rebooting: `nixos-install` rewrites `/mnt/nixos/etc` from the new generation in
+seconds. It does not touch `$HOME`, `/mnt/ai_models`, the ESP's CachyOS
+directory, or the firmware variables.
 
 Two things that cost time and are worth knowing on another machine:
 

@@ -916,6 +916,21 @@ nixos-vm:
     grep -q 'result: PASS' "$log"
     echo "✅ NixOS VM smoke test passed"
 
+# Rebuild and activate this machine's NixOS system, including the Home Manager
+# profile the system module owns. The counterpart of `nix-switch`: on NixOS the
+# user environment is part of the system generation, so changing it means
+# rebuilding the system rather than activating a standalone profile.
+# Usage: just nixos-switch (or just nixos-switch framearch)
+nixos-switch host="framearch":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # New flake files are invisible to evaluation until Git tracks them.
+    git ls-files --others --exclude-standard -z -- nixos pkgs home config/environment.d | xargs -0 -r git add -N
+    if ! git diff --quiet; then
+        echo "⚠️  Uncommitted changes: nixos-rebuild builds the tree as it is." >&2
+    fi
+    sudo nixos-rebuild switch --flake "{{dotfiles-dir}}#{{host}}"
+
 # Validate and activate one Home Manager profile.
 # Profile is the flake's host key, not the OS hostname:
 # framearch-juan -> juan@framearch.
@@ -923,6 +938,24 @@ nixos-vm:
 nix-switch profile="juan@framearch":
     #!/usr/bin/env bash
     set -euo pipefail
+    # Refuse on NixOS. There the user environment is part of the system
+    # generation (`home-manager.users.juan`), and this recipe would activate
+    # the *Arch* variant of the same host key instead: it re-enables Home
+    # Manager's embedding unit on port 8001, which the system unit already
+    # holds, and recreates the Rex drop-in that points at
+    # /usr/lib/systemd/user/rex.service, a path NixOS does not have. Use
+    # `just nixos-switch` there. The marker is overridable so the refusal can
+    # be exercised on a machine that is not NixOS.
+    nixos_marker="${NIX_SWITCH_NIXOS_MARKER:-/run/current-system}"
+    if [[ -e "$nixos_marker" ]]; then
+        if [[ "${NIX_SWITCH_ALLOW_NIXOS:-0}" != 1 ]]; then
+            echo "❌ This machine is NixOS: its user environment comes from the system module." >&2
+            echo "   Use 'just nixos-switch' (nixos-rebuild switch --flake .#framearch) instead." >&2
+            echo "   A standalone Home Manager switch here activates the Arch variant of the profile." >&2
+            exit 1
+        fi
+        echo "⚠️  Activating a standalone Home Manager profile on NixOS (NIX_SWITCH_ALLOW_NIXOS=1)." >&2
+    fi
     # Expose untracked Nix modules to the flake with intent-to-add entries.
     # (Nix >= 2.35 ignores GIT_INDEX_FILE, so a temporary index no longer
     # works; `git add -N` is what Nix itself recommends and is idempotent.)

@@ -7,7 +7,7 @@ which. See also: `docs/patterns/window-management.md` (tilers),
 
 | Host | OS / arch | Profile | Role |
 |---|---|---|---|
-| framearch | Arch Linux (CachyOS), x86_64 | `juan@framearch` | desktop (niri) + llama.cpp inference host; NixOS port staged as `nixosConfigurations.framearch` |
+| framearch | CachyOS in `@` + NixOS 27.05 in `@nixos` (same btrfs), x86_64 | `juan@framearch` (both) | desktop (niri) + llama.cpp inference host; NixOS installed and default in `BootOrder`, CachyOS kept as the rollback |
 | nixos-wsl | NixOS WSL2, x86_64 | `juan@nixos-wsl` | current terminal-only WSL sidecar; system modules live in `nixos-wsl/` |
 | macbook | macOS, aarch64 | `juan@macbook` | portable daily driver (OmniWM + borders) |
 | lenovo-lola | Debian 13, x86_64 | none active | headless home server; minimal host baseline verified by Ansible |
@@ -37,6 +37,12 @@ cannot tell two `x86_64-linux` boxes apart — which is how a `juan@nixos-wsl`
 switch once ran on framearch and took `rex.service` down. If a machine's key
 genuinely changes (renamed or reused hardware), delete `~/.config/host-profile`
 and switch again; the next activation records the new key.
+
+On a NixOS machine the marker cannot help: the same `juan@framearch` key
+describes both of framearch's boots. There the user environment belongs to the
+system generation, so `just nix-switch` refuses outright when
+`/run/current-system` exists and `just nixos-switch` takes its place. See
+`docs/nixos-framearch-migration.md`.
 
 ## Per-host notes
 

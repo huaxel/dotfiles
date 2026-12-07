@@ -184,6 +184,13 @@ in
     linger = true;
   };
 
+  # `rfkill` is a stock Arch group (gid 983) that the shared `$HOME`'s account
+  # belonged to; NixOS defines no such group, and an unknown name in
+  # `extraGroups` above is dropped without a word (the installed /etc/group
+  # has no rfkill line). Declare it so unprivileged radio toggling keeps
+  # working, and keep Arch's gid so the two systems agree about the group.
+  users.groups.rfkill.gid = 983;
+
   # ------------------------------------------------------------ programs
   # Prebuilt binaries from /home/juan (mise runtimes, uv venvs, vendor
   # toolchains) expect a glibc loader at a fixed path. nix-ld supplies the

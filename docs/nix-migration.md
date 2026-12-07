@@ -129,6 +129,11 @@ on the matching machine. The recipe invokes the Home Manager app from the flake,
 so activation uses the locked input rather than fetching an unpinned GitHub
 command.
 
+This is the Arch/Linux path. On a machine running NixOS the user environment is
+part of the system generation, so the recipe refuses there and `just
+nixos-switch` rebuilds the system instead; see
+`docs/nixos-framearch-migration.md`.
+
 ## New-machine bootstrap
 
 Install the Nix daemon using the platform's supported installer. On Arch Linux
