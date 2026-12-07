@@ -43,7 +43,11 @@ case "\$*" in
     ;;
   *--encrypt*)
     : >"$MARKER"
-    cat
+    # The real sops encrypts its file argument. A bare \`cat\` reads stdin, and
+    # an open stdin pipe (an agent runner, not a terminal) never closes, which
+    # hung the whole gate for minutes instead of failing.
+    for last; do :; done
+    cat "\$last"
     ;;
   *) exit 1 ;;
 esac
