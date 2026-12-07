@@ -385,14 +385,34 @@ switch. They are deliberately out of the system configuration until their
 `/usr/bin/...` paths are replaced with store paths:
 
 - user services: `aanbestedingen-api`, `framearch-datastore-http`,
-  `housing-evidence`, `hex-remote`, `gas-meter-{observer,sampler}`,
-  `rexume`, the `aanbestedingen-*` refresh timers, `framearch-restic`
-  (+ prune) and its notification template;
+  `housing-evidence`, `hex-remote`, `rexume`, and the `aanbestedingen-*`
+  refresh timers. All of them need a runtime that is not in the store
+  (`/usr/bin/python3`, `~/.cargo/bin` + `just`, mise's node), so each needs a
+  real design decision rather than a path swap. The two `gas-meter-*` units are
+  transient (`systemd-run`), so they end at any reboot, not just this one;
 - GitHub Actions runners: five `actions.runner.huaxel-*` services plus the
   `ci-jit-dispatcher@` template. Re-registration needs a fresh token per repo,
   so this stays a manual step;
 - podman containers and the `binary-ab` A/B experiment under `/tmp`;
 - the CachyLLama router (`llama.cpp.service`), inactive on the live host.
+
+## Ported: the nightly backup
+
+`nixos/framearch/home-backup.nix` owns `framearch-restic`,
+`framearch-restic-prune`, and the `framearch-backup-notify@` template, with the
+live schedule (02:30 daily, Sunday 04:00 prune) and the live command, tag,
+exclude file, and acerpepe mirror. `restic` is nixpkgs' 0.20.0, the same version
+Arch packages, so no newer client migrates the repository format.
+
+The password file, the exclude file, and the notify script/URL stay unmanaged:
+they are the user's own data in the shared `$HOME`, and Home Manager only reads
+them. Verified on 2026-12-07: the generated units pass
+`systemd-analyze verify --user`, both calendars parse, and nixpkgs' restic opens
+the existing repository and lists 30 snapshots (newest 2026-12-07 02:33, the
+current path set including `datastore`).
+
+Careful reading `restic snapshots --latest`: it returns one snapshot **per path
+group**, not one overall, so a truncated list can look months out of date.
 
 `llama.cpp.service`'s Arch environment file (`etc/conf.d/llama.cpp`) and its
 pacman restore hook exist only to survive `pacman -Syu`; NixOS has neither

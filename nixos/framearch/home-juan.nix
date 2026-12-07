@@ -12,6 +12,9 @@
     # (which declares the dotfiles.* options) and then the host module.
     ../../home/common.nix
     ../../home/framearch.nix
+    # The nightly restic backup lives in ~/.config/systemd/user on CachyOS;
+    # NixOS has no such hand-written units, so they are declared here.
+    ./home-backup.nix
   ];
 
   # The host-profile marker makes `just nix-switch` refuse another machine's
