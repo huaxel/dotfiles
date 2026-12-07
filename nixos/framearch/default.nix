@@ -43,9 +43,22 @@ in
     efiSupport = true;
     efiInstallAsRemovable = false;
     configurationLimit = 10;
-    # CachyOS lives in `@` of the same filesystem. Listing it in the NixOS
-    # menu means one menu can reach both systems.
+    # os-prober cannot find CachyOS here: it lives in the sibling `@`
+    # subvolume, and the installer's chroot only has `@nixos` mounted, so the
+    # probe reported zero matches on the first install (2026-12-07). The
+    # explicit entry chainloads CachyOS's own GRUB from the shared ESP, so one
+    # menu reaches both systems. Kept in addition to the probe, which still
+    # covers a normal partition layout.
     useOSProber = true;
+    extraEntries = ''
+      menuentry "CachyOS (chainload)" {
+        insmod part_gpt
+        insmod fat
+        insmod chain
+        search --no-floppy --fs-uuid --set=root CA99-5E0A
+        chainloader /EFI/cachyos/grubx64.efi
+      }
+    '';
   };
   boot.loader.efi.canTouchEfiVariables = true;
   # The ESP is mounted at /boot/efi (CachyOS's own convention) while /boot

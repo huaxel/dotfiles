@@ -44,9 +44,10 @@ and switch again; the next activation records the new key.
   (`halo-box/strix-llama.cpp`, managed outside Home Manager), `/mnt/ai_models` (ext4, UUID
   `fcef66f9…`), the Home Manager `memoryfield-embed` user service, and the
   Niri session. Its system half exists as `nixosConfigurations.framearch`
-  (`nixos/framearch/`) but is not installed: the migration installs it on its
-  own partitions while CachyOS stays bootable. See
-  `docs/nixos-framearch-migration.md` for the disk plan, the install sequence,
+  (`nixos/framearch/`) and was **installed on 2026-12-07** into the `@nixos`
+  subvolume of the same btrfs, sharing `@home` but not the Nix store; CachyOS
+  in `@` is untouched and still bootable. First boot is what remains. See
+  `docs/nixos-framearch-migration.md` for the layout, the install record,
   and the list of services still to port. Bar: Noctalia experiment in progress, waybar kept as the
   revert path (`config-linux/niri/config.kdl`).
 - **nixos-wsl** is the replacement WSL sidecar. It is the one host with no

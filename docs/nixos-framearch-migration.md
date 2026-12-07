@@ -144,19 +144,24 @@ already in the shared `$HOME`.
 
 ### 3. First boot
 
-1. Firmware menu: `NixOS-boot-efi` and `cachyos`. The NixOS GRUB menu also
-   lists CachyOS through os-prober. Set the default with
-   `efibootmgr -o <nixos>,<cachyos>` when the trial is over.
+Installed 2026-12-07: generation 2, `/EFI/NixOS-boot-efi/grubx64.efi` on the
+ESP, and firmware entry `Boot0000` first in `BootOrder`, so the next reboot
+lands in NixOS. `juan` has **no password yet** (`!` in shadow); SDDM autologin
+still works, but `sudo` does not until it is set:
 
-   If the firmware menu has no NixOS entry, the chroot could not write efivars
-   even though GRUB did install (`/EFI/nixos` exists on the ESP). Add it from
-   CachyOS or a NixOS generation afterwards:
+```bash
+sudo nixos-enter --root /mnt/nixos -c 'passwd juan'    # before the reboot
+```
 
-   ```bash
-   sudo efibootmgr -c -d /dev/nvme0n1 -p 1 -L NixOS-boot-efi \
-     -l '\EFI\nixos\grubx64.efi'
-   ```
+1. Menu: NixOS GRUB lists `NixOS`, `CachyOS (chainload)`, then the
+   generations. The chainload entry exists because os-prober found nothing
+   from the installer's chroot (only `@nixos` is mounted there, not `@`), so
+   the entry is declared in `nixos/framearch/default.nix` and points at
+   `/EFI/cachyos/grubx64.efi`. The firmware menu still has `cachyos` as
+   `Boot0005`, which is the path that does not depend on NixOS's GRUB at all.
+   `efibootmgr -o 0005,0000` puts CachyOS back first.
 2. Log in as `juan`; SDDM autologin should land in niri.
+
 3. `systemctl --failed`, then `journalctl -b -p err`.
 4. `sudo tailscale up --hostname framearch-juan`, approve in the admin console,
    confirm `tailscale status` shows `framearch-rex` once Rex starts.
@@ -181,7 +186,10 @@ ss -ltnp | grep -E ':(8001|8002)\b'
 | `just nixos-vm` | headless boot, report ends `result: PASS` | passes (2026-12-07) |
 | `nix flake check --all-systems --no-build` | every output evaluates | passes |
 | `nix develop .#ci -c just ci` | whole project gate | passes |
-| install sequence (subvolumes, mounts, `nixos-install` start) | exercised on a loop image | passes |
+| install sequence (subvolumes, mounts, `nixos-install`) | completed on the real disk | passes (2026-12-07) |
+| installed fstab | `/`, `/boot/efi`, `/home`, `/mnt/ai_models` | verified |
+| ESP + firmware entry | `/EFI/NixOS-boot-efi/grubx64.efi`, `Boot0000` | verified |
+| GRUB kernel path | `($drive2)/@nixos/nix/store/...`, subvolume-qualified | verified |
 | `systemctl --failed` on the new boot | empty | to do |
 | `niri msg outputs` | `DP-4`, `DP-1`, `HDMI-A-1` | to do |
 | `xkbcli list \| grep mac_colemak` | layout present | to do |
@@ -197,18 +205,13 @@ the header of `nixos/framearch/vm-test.nix`.
 
 ### What has been exercised, and what has not
 
-On a throwaway btrfs image (loop file, no real disk involved) the install
-commands were run for real:
+The install itself ran on the real disk on 2026-12-07, twice: generation 1
+(os-prober era) and generation 2 (with the explicit chainload entry). Both
+completed with `installation finished!`; the closure copy took a few minutes on
+NVMe, not the ~40 minutes a loopback image predicted. 10,853 store paths landed
+in `@nixos/nix`.
 
-- `btrfs subvolume create` of a root and a home, then mounted in the order
-  below and checked with `mount` (subvolids 256/257 at `/` and `/home`, plus a
-  vfat image at `/boot/efi`). Cleaned up afterwards with no leftover mounts or
-  loop devices. That rehearsal predates the separate-store decision, so it
-  covered a `/nix` mount this layout no longer has.
-- `nixos-install --root … --flake .#framearch` started a genuine install and
-  populated the target store (4090 paths) before it was stopped.
-
-Two things that cost time and are worth knowing before touching the real disk:
+Two things that cost time and are worth knowing on another machine:
 
 1. **A non-NixOS host has no `nixos-install`, and root's `PATH` has no `nix`.**
    Take the tool from the nixpkgs revision the flake pins and give root the
@@ -228,11 +231,11 @@ Two things that cost time and are worth knowing before touching the real disk:
    root-side nix work started from there fails with `path … should have
    permissions 755`. Use a world-traversable scratch directory.
 
-Not verified: a completed install and a first boot on the real hardware. The
-rehearsal was abandoned at the store-copy phase because a loopback image copies
-at ~1-2 MB/s here (6 GiB ≈ 40 minutes), both on btrfs and on the ext4 model
-disk. The copy is the only slow part; the command line above is what was
-running when it was stopped.
+Not verified: the first boot on the real hardware, and everything the VM could
+not cover (AMD Vulkan in the Halo Box sandbox, real `/mnt/ai_models`, the tailnet
+enrolment, Home Manager activation against the shared `$HOME`, niri on the three
+physical outputs). The install wrote the system, the store, the ESP entry and
+the firmware variable; nothing has run from it yet.
 
 ## Rollback
 
