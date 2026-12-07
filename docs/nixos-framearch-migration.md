@@ -175,6 +175,34 @@ sudo umount /mnt/nixos/boot/efi
 sudo mount /boot/efi
 ```
 
+### 2c. Prepare the target before the first boot
+
+Three pieces of runtime state live outside the Nix store, so `nixos-install`
+does not create them and a fresh root means fresh values. All three were
+seeded into `/mnt/nixos` on 2026-12-07; each is a plain file copy with a
+one-line undo.
+
+| Seeded | From | Why | Undo |
+|---|---|---|---|
+| `/etc/ssh/ssh_host_*` | CachyOS | Same machine, so clients keep trusting it. Without this, `sshd-keygen.service` mints new keys on first boot and every client fails with `REMOTE HOST IDENTIFICATION HAS CHANGED`. The unit is guarded by `ConditionFileNotEmpty=|!/etc/ssh/ssh_host_mldsa44_ed25519_key`, so a seeded set skips generation entirely. | delete the files, reboot |
+| `/etc/NetworkManager/system-connections/` | CachyOS | The wifi profiles (`Juju`, `Juju-0`) are per-install state; without them the first boot has wired DHCP only. Both pin `interface-name=wlan0`, the same NIC. | delete the files |
+| `/var/lib/tailscale/tailscaled.state` | CachyOS | Reuses the existing node identity, so the node keeps the name `framearch-juan` and `ssh framearch-juan` keeps working, with no `tailscale up` at boot: the installed daemon runs `--state=/var/lib/tailscale/tailscaled.state` and the copied profile has `WantRunning: true`. A new node instead would collide with the old registration and be renamed `framearch-juan-1`. | delete the directory; the next boot enrols fresh |
+
+All three are byte-identical copies (`sha256sum` compared on both sides) with
+the source's modes: host private keys `0600`, NM profiles `0600`, state `0600`
+inside a `0700` directory. NixOS activation only adds `/etc` symlinks, so these
+runtime files survive rebuilds.
+
+Two consequences worth keeping in mind:
+
+* both boots now share one tailnet node identity. Only one runs at a time,
+  which a dual-boot machine does by construction. To get distinct nodes back,
+  delete the state directory on whichever side should re-enrol.
+* the state was written by tailscale 1.106.4 and is read by 1.104.7, the pinned
+  nixpkgs version. If the older daemon rejects it, the symptom is a unit that
+  fails or never reports an address; recover after boot with
+  `sudo rm -rf /var/lib/tailscale/*`, then `sudo tailscale up --hostname framearch-juan`.
+
 ### 3. First boot
 
 Installed 2026-12-07: generation 3, `/EFI/NixOS-boot-efi/grubx64.efi` on the
@@ -196,8 +224,11 @@ sudo nixos-enter --root /mnt/nixos -c 'passwd juan'    # before the reboot
 2. Log in as `juan`; SDDM autologin should land in niri.
 
 3. `systemctl --failed`, then `journalctl -b -p err`.
-4. `sudo tailscale up --hostname framearch-juan`, approve in the admin console,
-   confirm `tailscale status` shows `framearch-rex` once Rex starts.
+4. Tailscale needs no `tailscale up`: the state from step 2c brings the node up
+   as `framearch-juan` at boot. Check with `tailscale status` (expect
+   `framearch-juan`, and `framearch-rex` once Rex starts), then
+   `ssh framearch-juan` from another tailnet machine. If the daemon logged a
+   state-version error instead, use the recovery line in 2c.
 5. **Do not run `just nix-switch` here.** Home Manager activates automatically
    on NixOS: `home-manager-juan.service` is linked into
    `multi-user.target.wants` and runs as `juan` before
