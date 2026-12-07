@@ -142,6 +142,24 @@ lives inside `@nixos` (see "A separate store" above). `nixos-install` copies the
 on first boot, not during install, because `sops-nix` needs the age key that is
 already in the shared `$HOME`.
 
+**Mount the ESP exactly once.** The installer writes the ESP through
+`/mnt/nixos/boot/efi`, so CachyOS's own `/boot/efi` has to be unmounted while it
+runs: two rw mounts of the same vfat get independent superblocks and therefore
+incoherent caches. Unmount before, remount after, and check the FAT with
+nothing mounted:
+
+```bash
+sudo umount /boot/efi                  # before installing
+sudo mount /boot/efi                   # after
+sudo fsck.fat -n /dev/nvme0n1p1        # read-only, only while unmounted
+```
+
+Measured 2026-12-07: a reinstall ran with both mounts live (the second one
+mounted by hand), and the read-only FAT check afterwards reported
+`11 files, 244/76646 clusters` with no errors, so nothing was lost. Both systems
+mount it `fmask=0077,dmask=0077` (CachyOS's fstab spells it `umask=0077`), which
+is why the ESP reads as root-only.
+
 ### 3. First boot
 
 Installed 2026-12-07: generation 3, `/EFI/NixOS-boot-efi/grubx64.efi` on the
@@ -225,6 +243,8 @@ rollback is still live: CachyOS's Rex needs it.
 | `just --list` | `nixos-build`, `nixos-switch`, `nixos-vm` present | verified |
 | ESP + firmware entry | `/EFI/NixOS-boot-efi/grubx64.efi`, `Boot0000` | verified |
 | GRUB kernel path | `($drive2)/@nixos/nix/store/...`, subvolume-qualified | verified |
+| default menu entry | generation 3's `init`, Strix Halo kernel params, `root=fstab` | verified |
+| ESP | mounted once; `fsck.fat -n` clean after a double-mounted reinstall | verified (2026-12-07) |
 | `systemctl --failed` on the new boot | empty | to do |
 | `niri msg outputs` | `DP-4`, `DP-1`, `HDMI-A-1` | to do |
 | `xkbcli list \| grep mac_colemak` | layout present | to do |
