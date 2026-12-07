@@ -54,7 +54,7 @@ in a new subvolume of the existing filesystem.
 ## Disk layout
 
 ```text
-nvme0n1p1   300M vfat   ESP        /EFI/cachyos (existing) + /EFI/nixos (new)
+nvme0n1p1   300M vfat   ESP        /EFI/cachyos (existing) + /EFI/NixOS-boot-efi (new)
 nvme0n1p2   931G btrfs  @          CachyOS root, untouched
                         @home      SHARED  -> /home on both systems
                         @nixos     NixOS root (new): /, /boot, /var, /nix
@@ -159,6 +159,21 @@ mounted by hand), and the read-only FAT check afterwards reported
 `11 files, 244/76646 clusters` with no errors, so nothing was lost. Both systems
 mount it `fmask=0077,dmask=0077` (CachyOS's fstab spells it `umask=0077`), which
 is why the ESP reads as root-only.
+
+The ESP is currently mounted **only** at CachyOS's `/boot/efi`;
+`/mnt/nixos/boot/efi` is an empty directory on `@nixos`. That is the correct
+idle state, but it has a trap: any rebuild into the target (a later
+`nixos-install`, or `nixos-rebuild --root /mnt/nixos`) writes the bootloader to
+`efiSysMountPoint`, so it would write into that directory and leave the
+firmware's copy stale, without an error. Before rebuilding into the target:
+
+```bash
+sudo umount /boot/efi                  # never both at once
+sudo mount /dev/nvme0n1p1 /mnt/nixos/boot/efi
+# ... rebuild ...
+sudo umount /mnt/nixos/boot/efi
+sudo mount /boot/efi
+```
 
 ### 3. First boot
 
@@ -319,7 +334,8 @@ the firmware variable; nothing has run from it yet.
   read-only `@home-pre-nixos-install` snapshot is there if activation went
   wrong for a reason other than symlinks.
 - **Remove NixOS**: from CachyOS,
-  `sudo btrfs subvolume delete /@nixos`, `sudo rm -rf /boot/efi/EFI/nixos`,
+  `sudo btrfs subvolume delete /@nixos`,
+  `sudo rm -rf /boot/efi/EFI/NixOS-boot-efi`,
   and `sudo efibootmgr -b <n> -B` for the `NixOS-boot-efi` entry. No partition
   was changed, so there is nothing to grow back.
 
