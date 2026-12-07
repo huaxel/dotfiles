@@ -1,0 +1,209 @@
+# NixOS system configuration for framearch, the physical workstation that
+# currently runs CachyOS. Home Manager still owns the user environment; this
+# file owns everything root-owned that used to live in /etc, pacman, and
+# hand-written systemd units.
+#
+# Target state, not yet activated: see docs/nixos-framearch-migration.md for
+# the install and rollback procedure.
+{ config, lib, pkgs, ... }:
+
+let
+  user = "juan";
+in
+{
+  imports = [
+    ./hardware.nix
+    ./desktop.nix
+    ./ai-stack.nix
+  ];
+
+  # The live host serves the model catalog from the external Halo Box build;
+  # ai-stack.nix keeps its sandbox faithful to the Arch unit.
+  services.framearchAi.haloBox.enable = true;
+
+  # CachyOS calls this box framearch-juan. Tailscale MagicDNS, the embedding
+  # endpoint in config/environment.d/10-dotfiles.conf, and every rex client
+  # address it by that name, so the hostname is not cosmetic.
+  networking.hostName = "framearch-juan";
+
+  time.timeZone = "Europe/Brussels";
+  i18n.defaultLocale = "en_US.UTF-8";
+  console.keyMap = "us";
+
+  system.stateVersion = "27.05";
+
+  # ----------------------------------------------------------------- boot
+  # GRUB, not systemd-boot: the ESP here is 300 MiB and already 648 KiB into
+  # it with CachyOS's own stub. systemd-boot copies a kernel plus initrd per
+  # generation onto that ESP; GRUB reads them from /boot on btrfs instead, so
+  # the shared ESP only ever holds /EFI/nixos beside /EFI/cachyos.
+  boot.loader.grub = {
+    enable = true;
+    device = "nodev"; # EFI-only install; no MBR write
+    efiSupport = true;
+    efiInstallAsRemovable = false;
+    configurationLimit = 10;
+    # CachyOS lives in `@` of the same filesystem. Listing it in the NixOS
+    # menu means one menu can reach both systems.
+    useOSProber = true;
+  };
+  boot.loader.efi.canTouchEfiVariables = true;
+  # The ESP is mounted at /boot/efi (CachyOS's own convention) while /boot
+  # stays on btrfs. Without this, the EFI install would write to /boot.
+  boot.loader.efi.efiSysMountPoint = "/boot/efi";
+  boot.loader.timeout = 3;
+
+  # --------------------------------------------------------------- nix
+  nixpkgs.config.allowUnfree = true;
+  nix.settings = {
+    experimental-features = [ "nix-command" "flakes" ];
+    trusted-users = [ "root" "@wheel" ];
+    # btrfs with zstd:3 already compresses, but dedup by hard link keeps the
+    # store smaller across generations and costs one background pass.
+    auto-optimise-store = true;
+  };
+  nix.gc = {
+    automatic = true;
+    dates = "weekly";
+    options = "--delete-older-than 14d";
+  };
+  nix.optimise.automatic = true;
+
+  # --------------------------------------------------------- networking
+  networking.networkmanager.enable = true;
+  networking.firewall = {
+    # The tailnet is the management plane: ssh, the embedding endpoint, the
+    # tenderpad API, samba, and rex all bind there.
+    trustedInterfaces = [ "tailscale0" ];
+    # Mirror the live ufw policy (80/443 for the ingresses, 4000 for the
+    # tenderpad/CI endpoint, 8000 for the model router). Everything else stays
+    # closed and is reached through the trusted tailnet instead.
+    allowedTCPPorts = [ 22 80 443 4000 8000 ];
+  };
+
+  services.tailscale.enable = true;
+  services.openssh = {
+    enable = true;
+    settings.PermitRootLogin = "no";
+  };
+
+  # Avahi is what makes .local names and CUPS discovery work on the LAN.
+  services.avahi = {
+    enable = true;
+    nssmdns4 = true;
+    openFirewall = true;
+  };
+
+  # CachyOS exported two shares over the tailnet only (`hosts allow
+  # 100.64.0.0/10`): the home directory and the model store. Samba passwords
+  # are per-host state; set them with `smbpasswd -a juan` after install.
+  services.samba = {
+    enable = true;
+    openFirewall = false;
+    settings = {
+      global = {
+        workgroup = "WORKGROUP";
+        "server string" = config.networking.hostName;
+        security = "user";
+        "map to guest" = "never";
+        "server min protocol" = "SMB2";
+        "hosts allow" = "100.64.0.0/10";
+        "load printers" = "no";
+        "disable spoolss" = "yes";
+      };
+      framearch-home = {
+        path = "/home/juan";
+        browseable = "yes";
+        "read only" = "no";
+        "valid users" = "juan";
+        "inherit permissions" = "yes";
+        "ea support" = "yes";
+      };
+      framearch-models = {
+        path = "/mnt/ai_models";
+        browseable = "yes";
+        "read only" = "no";
+        "valid users" = "juan";
+      };
+    };
+  };
+
+  services.printing.enable = true;
+  services.udisks2.enable = true;
+
+  # ------------------------------------------------------------ storage
+  services.fstrim.enable = true;
+  services.smartd.enable = true;
+  services.journald.settings.Journal = {
+    # /var/log is its own subvolume; 2 GiB is what the CachyOS install kept.
+    SystemMaxUse = "2G";
+  };
+
+  # --------------------------------------------------------- virtualisation
+  virtualisation.docker.enable = true;
+  virtualisation.libvirtd.enable = true;
+
+  # ------------------------------------------------------------- users
+  # uid 1000 is load-bearing: /home/juan is restored from a backup of the
+  # CachyOS filesystem, and the model preset paths are absolute.
+  users.users.juan = {
+    isNormalUser = true;
+    uid = 1000;
+    description = "Juan Benjumea";
+    # Same groups the Arch install had. `libvirtd` is the NixOS spelling of
+    # Arch's `libvirt`; `storage` does not exist here (use `disk` if needed).
+    extraGroups = [
+      "wheel"
+      "networkmanager"
+      "video"
+      "render"
+      "audio"
+      "docker"
+      "libvirtd"
+      "rfkill"
+      "lp"
+      "users"
+    ];
+    shell = pkgs.bashInteractive;
+    # Rex, the user timers (restic, tenderpad refresh), and the rexume agent
+    # must run without an interactive login; linger is what a login manager
+    # does not provide.
+    linger = true;
+  };
+
+  # ------------------------------------------------------------ programs
+  # Prebuilt binaries from /home/juan (mise runtimes, uv venvs, vendor
+  # toolchains) expect a glibc loader at a fixed path. nix-ld supplies the
+  # loader; these libraries cover the common ctypes/dlopen cases.
+  programs.nix-ld = {
+    enable = true;
+    libraries = with pkgs; [
+      stdenv.cc.cc.lib
+      zlib
+      openssl
+      libxcrypt
+    ];
+  };
+  environment.localBinInPath = true;
+
+  environment.systemPackages = with pkgs; [
+    btrfs-progs
+    curl
+    git
+    htop
+    iproute2
+    lm_sensors
+    pciutils
+    rsync
+    smartmontools
+    socat
+    usbutils
+    wget
+  ];
+
+  security.polkit.enable = true;
+  security.rtkit.enable = true;
+
+  # Root's own shell history is not part of the Home Manager profile.
+  programs.bash.completion.enable = true;
+}

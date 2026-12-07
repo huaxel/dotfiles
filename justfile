@@ -873,6 +873,49 @@ nix-check profile="juan@framearch":
     nix build '.#homeConfigurations."{{profile}}".activationPackage' --no-link --quiet
     echo "✅ Nix profile {{profile}} builds"
 
+# Build one NixOS system closure without activating anything.
+# `nix flake check --all-systems --no-build` already evaluates these outputs;
+# this realises the closure, which is what catches a broken full-system build.
+# Usage: just nixos-build framearch
+nixos-build host="framearch":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    # New flake files are invisible to evaluation until Git tracks them.
+    git ls-files --others --exclude-standard -z -- nixos pkgs home | xargs -0 -r git add -N
+    nix build \
+      ".#nixosConfigurations.{{host}}.config.system.build.toplevel" \
+      --no-link --print-out-paths
+    echo "✅ NixOS system {{host}} builds"
+
+# Boot the framearch NixOS system headlessly and print its smoke report.
+# Answers "does the system layer come up?" without touching any disk; see
+# nixos/framearch/vm-test.nix for what the report asserts.
+nixos-vm:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    git ls-files --others --exclude-standard -z -- nixos | xargs -0 -r git add -N
+    vm=$(nix build .#nixosConfigurations.framearch-vm.config.system.build.vm --no-link --print-out-paths)
+    log=$(mktemp -t framearch-vm.XXXXXX.log)
+    echo "→ booting (serial console → $log)"
+    # The runner never exits on its own, so stop it as soon as the report is on
+    # the console instead of waiting out a fixed timeout, and run it from a
+    # scratch directory: it creates <hostname>.qcow2 in the cwd, and a checkout
+    # is not where an 84 MiB disk image belongs.
+    workdir=$(mktemp -d)
+    ( cd "$workdir" && exec "$vm/bin/run-framearch-juan-vm" >"$log" 2>&1 ) &
+    runner=$!
+    for _ in $(seq 1 150); do
+        grep -q 'FRAMEARCH-VM-SMOKE-END' "$log" && break
+        sleep 2
+    done
+    # Scoped to this run's image path, so a stray other VM is never touched.
+    pkill -f "$workdir" 2>/dev/null || true
+    wait "$runner" 2>/dev/null || true
+    rm -rf "$workdir"
+    sed -n '/FRAMEARCH-VM-SMOKE ===/,/FRAMEARCH-VM-SMOKE-END/p' "$log"
+    grep -q 'result: PASS' "$log"
+    echo "✅ NixOS VM smoke test passed"
+
 # Validate and activate one Home Manager profile.
 # Profile is the flake's host key, not the OS hostname:
 # framearch-juan -> juan@framearch.

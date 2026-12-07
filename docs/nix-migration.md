@@ -235,19 +235,27 @@ these mutable Arch mechanisms into declarations:
 - AMD firmware, Vulkan userspace, kernel parameters, and render/video groups;
 - model storage mounts and cache-directory ownership.
 
+Progress (2026-12-06): `nixos/framearch/` declares the port-80 forwarder, the
+embedding unit, the render/video/audio groups, the Strix Halo kernel
+parameters, the `nofail` model mount, and the Home Manager
+`enableMemoryfieldEmbed = false` switch. The Halo Box build stays an external
+artifact until it is pinned, and `/etc/conf.d/llama.cpp` is deliberately not
+translated: its pacman restore hook exists only to survive package upgrades.
+
 This must be tested from a separate bootable NixOS installation or rollback
 path. Do not replace the running Arch system in place as part of the Home
 Manager pilot.
 
 ### State of the system-side work
 
-Main carries no NixOS system configuration for framearch. The draft branch that
-once held it — `nixos-framearch-future`: `nixosModules.framearchAi`,
-`nixosConfigurations.framearch`, and a hardware module with the AMD groups,
-kernel tuning, and the opt-in `/mnt/ai_models` mount on
-`/dev/disk/by-uuid/fcef66f9-3a98-42ff-83f6-890cb249a22e` — no longer exists
-locally or on the remote, and the flake no longer exports the llama.cpp package
-it selected. The service contract it encoded is still the target:
+`nixosConfigurations.framearch` exists on main again (`nixos/framearch/`), with
+the hardware module, the AMD groups and kernel tuning, the opt-in
+`/mnt/ai_models` mount on
+`/dev/disk/by-uuid/fcef66f9-3a98-42ff-83f6-890cb249a22e`, and the AI service
+layer. It is build-checked but not installed: the install into a new subvolume
+of the existing btrfs filesystem (no repartitioning), the rollback path, and the
+services still to port are in `docs/nixos-framearch-migration.md`. The service
+contract it encodes:
 
 - the router and embedding services run as the login user, not root, with the
   render/video/audio groups;

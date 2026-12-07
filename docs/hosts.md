@@ -7,7 +7,7 @@ which. See also: `docs/patterns/window-management.md` (tilers),
 
 | Host | OS / arch | Profile | Role |
 |---|---|---|---|
-| framearch | Arch Linux, x86_64 | `juan@framearch` | desktop (niri) + llama.cpp inference host |
+| framearch | Arch Linux (CachyOS), x86_64 | `juan@framearch` | desktop (niri) + llama.cpp inference host; NixOS port staged as `nixosConfigurations.framearch` |
 | nixos-wsl | NixOS WSL2, x86_64 | `juan@nixos-wsl` | current terminal-only WSL sidecar; system modules live in `nixos-wsl/` |
 | macbook | macOS, aarch64 | `juan@macbook` | portable daily driver (OmniWM + borders) |
 | lenovo-lola | Debian 13, x86_64 | none active | headless home server; minimal host baseline verified by Ansible |
@@ -43,7 +43,11 @@ and switch again; the next activation records the new key.
 - **framearch** owns the external Halo Box llama-server build
   (`halo-box/strix-llama.cpp`, managed outside Home Manager), `/mnt/ai_models` (ext4, UUID
   `fcef66f9…`), the Home Manager `memoryfield-embed` user service, and the
-  Niri session. Bar: Noctalia experiment in progress, waybar kept as the
+  Niri session. Its system half exists as `nixosConfigurations.framearch`
+  (`nixos/framearch/`) but is not installed: the migration installs it on its
+  own partitions while CachyOS stays bootable. See
+  `docs/nixos-framearch-migration.md` for the disk plan, the install sequence,
+  and the list of services still to port. Bar: Noctalia experiment in progress, waybar kept as the
   revert path (`config-linux/niri/config.kdl`).
 - **nixos-wsl** is the replacement WSL sidecar. It is the one host with no
   flake for its system half: `/etc/nixos/*.nix` (imported from

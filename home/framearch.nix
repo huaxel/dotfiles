@@ -3,30 +3,9 @@
 let
   home = config.home.homeDirectory;
 
-  # Memoryfield's embedding endpoint. Runs nixpkgs' own llama.cpp, on the CPU
-  # on purpose: nomic-embed-text is a 137M-parameter model, the GPU belongs to
-  # the host's Halo Box router build, and this keeps memory search independent
-  # of whatever llama.cpp fork the host happens to run.
-  llamaCpp = pkgs.llama-cpp;
-
-  memoryfieldEmbeddingScript = pkgs.writeShellScript "memoryfield-llama-embedding" ''
-    set -eu
-    attempts=0
-    while [ "$attempts" -lt 30 ]; do
-      ip="$(${pkgs.tailscale}/bin/tailscale ip -4 2>/dev/null || true)"
-      if [ -n "$ip" ]; then
-        exec ${llamaCpp}/bin/llama-server \
-          --hf-repo nomic-ai/nomic-embed-text-v1.5-GGUF:Q8_0 \
-          --embedding --pooling mean \
-          --host "$ip" --port 8001 \
-          --threads 8 --batch-size 512
-      fi
-      attempts=$((attempts + 1))
-      sleep 2
-    done
-    echo "Tailscale IPv4 address did not become available" >&2
-    exit 1
-  '';
+  # The embedding server is shared with the NixOS system module; see
+  # pkgs/llama-embed.nix for why it runs on the CPU and binds to the tailnet.
+  memoryfieldEmbeddingScript = pkgs.callPackage ../pkgs/llama-embed.nix { };
 in
 {
   imports = [ ./linux-desktop.nix ./rex.nix ];
@@ -36,6 +15,19 @@ in
       type = lib.types.bool;
       default = true;
       description = "Run the Home Manager embedding service; disable when NixOS owns it.";
+    };
+
+    # Arch installs Rex as a distro package, so the unit lives in /usr/lib and
+    # this profile only adds a drop-in that swaps ExecStart for the launcher
+    # script. On NixOS the Rex flake's Home Manager module owns the unit, there
+    # is nothing under /usr/lib to point at, and the link must not be created.
+    rexSystemUnit = lib.mkOption {
+      type = lib.types.nullOr lib.types.path;
+      default = "/usr/lib/systemd/user/rex.service";
+      description = ''
+        Distro-installed Rex user unit this profile overrides, or null when
+        Home Manager (NixOS) owns the unit.
+      '';
     };
   };
 
@@ -76,24 +68,26 @@ in
   # prevents; it replaces the former hand-written
   # rex.service.d/display.conf, which pinned panes to DISPLAY=:0 even when the
   # host had no X server.
-  home.file.".local/bin/rex-server-framearch" = {
+  home.file.".local/bin/rex-server-framearch" = lib.mkIf (config.services.juan.framearchUser.rexSystemUnit != null) {
     source = ../scripts/rex-server-framearch.sh;
     executable = true;
   };
 
-  home.file.".config/systemd/user/rex.service.d/rex-server.conf".text = ''
-    [Service]
-    ExecStart=
-    ExecStart=%h/.local/bin/rex-server-framearch
-  '';
+  home.file.".config/systemd/user/rex.service.d/rex-server.conf" = lib.mkIf (config.services.juan.framearchUser.rexSystemUnit != null) {
+    text = ''
+      [Service]
+      ExecStart=
+      ExecStart=%h/.local/bin/rex-server-framearch
+    '';
+  };
 
   # Declare the enablement so a fresh build reproduces the always-on model
   # (without it the server only starts on demand and the tailnet endpoint is
   # dead between local sessions). The wants link points at the packaged unit,
   # so Delegate=/KillMode=/OOMPolicy= stay upstream's rather than being
   # shadowed by a hand-written unit.
-  home.file.".config/systemd/user/default.target.wants/rex.service" = {
-    source = config.lib.file.mkOutOfStoreSymlink "/usr/lib/systemd/user/rex.service";
+  home.file.".config/systemd/user/default.target.wants/rex.service" = lib.mkIf (config.services.juan.framearchUser.rexSystemUnit != null) {
+    source = config.lib.file.mkOutOfStoreSymlink config.services.juan.framearchUser.rexSystemUnit;
     # systemctl already created this link pointing at the same unit; without
     # force, activation treats the mismatch as a collision and aborts.
     force = true;
@@ -109,7 +103,9 @@ in
     PRIME_AGENT_CODING_AGENT_DIR = "${home}/prime-agent/agent";
   };
 
-  systemd.user.services.noctalia = lib.mkIf (noctaliaPackage != null && nixGLIntelPackage != null) {
+  # nixGL is only needed on a non-NixOS host whose mesa lives outside the
+  # store (Arch). On NixOS the wrapper is null and Noctalia runs directly.
+  systemd.user.services.noctalia = lib.mkIf (noctaliaPackage != null) {
     Unit = {
       Description = "Noctalia desktop shell";
       After = [ "graphical-session.target" ];
@@ -117,7 +113,10 @@ in
     };
     Service = {
       Type = "simple";
-      ExecStart = "${nixGLIntelPackage}/bin/nixGLIntel ${noctaliaPackage}/bin/noctalia";
+      ExecStart =
+        if nixGLIntelPackage != null
+        then "${nixGLIntelPackage}/bin/nixGLIntel ${noctaliaPackage}/bin/noctalia"
+        else "${noctaliaPackage}/bin/noctalia";
       Restart = "always";
       RestartSec = "5s";
     };

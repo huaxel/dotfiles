@@ -81,6 +81,35 @@
           ];
         };
 
+      mkFramearchSystem = extraModules: nixpkgs.lib.nixosSystem {
+        system = "x86_64-linux";
+        modules = [
+          # Named explicitly (not the directory) so the VM variant's own
+          # `imports = [ ./default.nix ]` resolves to the same path and the
+          # module system dedupes it instead of defining options twice.
+          ./nixos/framearch/default.nix
+          home-manager.nixosModules.home-manager
+          {
+            home-manager.useGlobalPkgs = true;
+            home-manager.useUserPackages = true;
+            home-manager.backupFileExtension = "hm-backup";
+            home-manager.extraSpecialArgs = {
+              noctaliaPackage = noctalia.packages.x86_64-linux.default;
+              # nixGL wraps GL for hosts whose mesa is outside the store (Arch).
+              # NixOS mesa is in the store, so no wrapper.
+              nixGLIntelPackage = null;
+            };
+            home-manager.users.juan = {
+              imports = [
+                sops-nix.homeManagerModules.sops
+                rex.homeManagerModules.default
+                ./nixos/framearch/home-juan.nix
+              ];
+            };
+          }
+        ] ++ extraModules;
+      };
+
     in {
       # Standalone packages consumable from other flakes (`nix build
       # github:juanbenjumea/dotfiles#codexbar-cli`). Home profiles install the
@@ -169,7 +198,6 @@
           profile = "juan@framearch";
           hostModule = ./home/framearch.nix;
         };
-
         "juan@nixos-wsl" = mkHome {
           system = "x86_64-linux";
           profile = "juan@nixos-wsl";
@@ -199,5 +227,28 @@
           profile = "juan@acerpepe";
         };
       };
+
+      # NixOS system for the physical workstation. The migration is staged:
+      # this output builds and boots from its own partition while CachyOS stays
+      # bootable; see docs/nixos-framearch-migration.md. It reuses the Home
+      # Manager profile above with the two switches that only apply when NixOS
+      # owns the system services (see nixos/framearch/home-juan.nix).
+      nixosConfigurations.framearch = mkFramearchSystem [ ];
+
+      # Boot smoke test of the system layer; see nixos/framearch/vm-test.nix.
+      # Runs headless: `just nixos-vm`.
+      nixosConfigurations.framearch-vm = mkFramearchSystem [
+        ./nixos/framearch/vm-test.nix
+        # Home Manager activation needs the sops age key, which a test VM does
+        # not have (and must not be given). Keep the user module valid but
+        # empty instead of pulling in the whole profile.
+        {
+          home-manager.users.juan = nixpkgs.lib.mkForce {
+            home.username = "juan";
+            home.homeDirectory = "/home/juan";
+            home.stateVersion = "24.11";
+          };
+        }
+      ];
     };
 }

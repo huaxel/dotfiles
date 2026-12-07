@@ -163,3 +163,5 @@ pi/agent/settings.local.json
 # Nix build outputs (`nix build .#…`, `nixos-rebuild build` leave these in the repo root).
 /result
 /result-*
+# QEMU images from a manual `run-*-vm` invocation.
+/*.qcow2

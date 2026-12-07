@@ -1,0 +1,251 @@
+# framearch: CachyOS → NixOS
+
+`flake.nix` exposes `nixosConfigurations.framearch`. `docs/nix-migration.md`'s
+rule still holds: the running Arch root is never replaced in place. NixOS gets
+its own subvolume, CachyOS keeps `@` and its own GRUB entry, and the old system
+only disappears after the new one has been used for real.
+
+Status 2026-12-07: the system closure builds, boots headless in a VM, and
+passes the project gate. Nothing is installed, no partition was edited.
+
+## What is declared where
+
+| Concern | File |
+|---|---|
+| boot, network, users, samba, docker/libvirt, nix settings | `nixos/framearch/default.nix` |
+| subvolumes, ESP, Strix Halo kernel parameters, zram, GPU | `nixos/framearch/hardware.nix` |
+| niri + SDDM, portals, pipewire, fonts, `mac_colemak` layout | `nixos/framearch/desktop.nix` |
+| embedding endpoint, Halo Box router, TCP/80 forwarder | `nixos/framearch/ai-stack.nix` |
+| the user environment (same profile Arch uses) | `nixos/framearch/home-juan.nix` → `home/framearch.nix` |
+| headless boot test of the system layer | `nixos/framearch/vm-test.nix`, `just nixos-vm` |
+
+The embedding script lives in `pkgs/llama-embed.nix` so the Home Manager unit
+(Arch) and the NixOS system unit cannot drift apart.
+
+## Why this does not repartition
+
+The original plan shrank `@` from a live USB. That was based on a wrong
+estimate - 764 GiB was reported used and roughly 400 GiB looked live, so the
+rest was assumed to be snapshots, taken from a `du` that had timed out.
+
+Measured on 2026-12-07, after deleting the 52 remaining snapper snapshots:
+
+| | Before | After |
+|---|---|---|
+| `/` used | 764 GiB (790 GiB with the new builds) | 631 GiB |
+| Free | 162 GiB (137 GiB) | 293 GiB |
+
+Two corrections worth keeping:
+
+- btrfs reclaims asynchronously. An immediate reading after the delete showed
+  byte-identical "used" numbers; the ~160 GiB appeared afterwards. Do not
+  conclude a delete freed nothing from the first reading.
+- The default subvolume was `@/.snapshots/1061` (a "writable copy of #1059"), so
+  that snapshot could not be deleted until `btrfs subvolume set-default 256 /`
+  pointed it back at `@`. That rollback point is gone.
+
+`snapper` is still installed with the snap-pac hooks, so the next
+`pacman -Syu` creates new pre/post pairs. Run `just nixos-vm` style checks or
+prune them before the install, or `btrfs filesystem usage` will drift again.
+
+With 293 GiB free there is no reason to touch the partition table: NixOS fits
+in a new subvolume of the existing filesystem.
+
+## Disk layout
+
+```text
+nvme0n1p1   300M vfat   ESP        /EFI/cachyos (existing) + /EFI/nixos (new)
+nvme0n1p2   931G btrfs  @          CachyOS root, untouched
+                        @home      SHARED  -> /home on both systems
+                        /@/nix     SHARED  -> /nix on both systems
+                        @nixos     NixOS root (new): /, /boot, /var
+nvme1n1p1   1.8T ext4   /mnt/ai_models, untouched
+```
+
+Three decisions in that layout:
+
+- **Shared `@home`.** Home Manager activation must run against the real
+  `~/dotfiles` checkout, not a staging copy, or the trial tests nothing.
+- **Shared `/nix`** (note the leading slash: a directory inside `@`, which
+  CachyOS mounts at `/`). Both systems then resolve the same store paths, so
+  `~/.config` symlinks written by Home Manager stay valid in both. GC remains
+  safe because each system's profile generations are roots in the same store.
+- **Kernels on btrfs, not the ESP.** GRUB's `copyKernels` only turns itself on
+  when `/boot` is a separate partition; here `/boot` is inside `@nixos`, so the
+  300 MiB ESP holds bootloaders only (`NixOS-boot-efi`, ~15 MiB). Verified in
+  the generated `grub-config.xml`: `copyKernels=false`,
+  `efiSysMountPoint=/boot/efi`, `fsIdentifier=uuid`.
+
+## Steps
+
+### 0. Commit first
+
+`nixos-install --flake` reads the git tree, and untracked modules are invisible
+to it.
+
+```bash
+cd ~/dotfiles && git status --short && git add -A nixos docs pkgs flake.nix justfile && git commit
+```
+
+### 1. Backup before anything shares `$HOME`
+
+Home is ~465 GiB of the 631 GiB in use; `/mnt/ai_models` has 775 GiB free.
+
+```bash
+backup=/mnt/ai_models/backup/framearch-cachyos-$(date +%Y%m%d)
+sudo mkdir -p "$backup"
+sudo rsync -aHAX --info=progress2 /home/juan/ "$backup/home/"
+sudo rsync -a /etc/ "$backup/etc/"
+sudo rsync -a /opt/ "$backup/opt/"
+test -r "$backup/home/.config/sops/age/keys.txt" || echo "AGE KEY MISSING"
+sudo chmod -R go-rwx "$backup"
+```
+
+`/opt/halo-box` and `/opt/cachy-llama` have no source in this repository; the
+backup is their only copy. The age key is what makes the sops-managed files
+readable at all.
+
+### 2. Create the subvolume and install
+
+From the running CachyOS, no live USB:
+
+```bash
+sudo snapper -c root create --description "pre-nixos-install"   # a rollback point for this one
+sudo btrfs subvolume create /@nixos
+
+sudo mkdir -p /mnt/nixos
+sudo mount -o subvol=@nixos /dev/nvme0n1p2 /mnt/nixos
+sudo mkdir -p /mnt/nixos/{boot/efi,home,nix}
+sudo mount -o subvol=@home   /dev/nvme0n1p2 /mnt/nixos/home
+sudo mount -o subvol=/@/nix  /dev/nvme0n1p2 /mnt/nixos/nix
+sudo mount /dev/nvme0n1p1 /mnt/nixos/boot/efi
+
+sudo nixos-install --root /mnt/nixos --no-root-password --flake ~/dotfiles#framearch
+sudo nixos-enter --root /mnt/nixos -c 'passwd juan'
+```
+
+`/nix` is already populated, so installation substitutes little and reuses the
+existing store. Home Manager runs on first boot, not during install, because
+`sops-nix` needs the age key from the restored home.
+
+### 3. First boot
+
+1. Firmware menu: `NixOS-boot-efi` and `cachyos`. The NixOS GRUB menu also
+   lists CachyOS through os-prober. Set the default with
+   `efibootmgr -o <nixos>,<cachyos>` when the trial is over.
+2. Log in as `juan`; SDDM autologin should land in niri.
+3. `systemctl --failed`, then `journalctl -b -p err`.
+4. `sudo tailscale up --hostname framearch-juan`, approve in the admin console,
+   confirm `tailscale status` shows `framearch-rex` once Rex starts.
+5. `cd ~/dotfiles && just nix-switch juan@framearch` - writes
+   `~/.config/host-profile` and renders `~/.config/llama.cpp/models.ini`.
+6. `sudo smbpasswd -a juan` (passwords are per-host state).
+7. Model stack: restore the artifacts and start the units.
+
+```bash
+sudo cp -a "$backup/opt/." /opt/
+sudo mkdir -p /etc/halo-box && sudo cp -a "$backup/etc/halo-box/." /etc/halo-box/
+sudo systemctl start memoryfield-embed halo-box
+systemctl status memoryfield-embed halo-box --no-pager
+ss -ltnp | grep -E ':(8001|8002)\b'
+```
+
+## Verification
+
+| Check | Expected | Status |
+|---|---|---|
+| `just nixos-build` | system closure realises | passes |
+| `just nixos-vm` | headless boot, report ends `result: PASS` | passes (2026-12-07) |
+| `nix flake check --all-systems --no-build` | every output evaluates | passes |
+| `nix develop .#ci -c just ci` | whole project gate | passes |
+| install sequence (subvolumes, mounts, `nixos-install` start) | exercised on a loop image | passes |
+| `systemctl --failed` on the new boot | empty | to do |
+| `niri msg outputs` | `DP-4`, `DP-1`, `HDMI-A-1` | to do |
+| `xkbcli list \| grep mac_colemak` | layout present | to do |
+| `curl -s <tailnet-ip>:8001/v1/models` | embedding model listed | to do |
+| `curl -s 127.0.0.1:8002/v1/models` | Halo Box catalog | to do |
+| reboot, pick CachyOS | old system boots with all data | to do |
+
+The VM run measured: `tailscaled`, `samba-smbd`, `sshd` and the port-80
+forwarder enabled; ports 8001 and 8002 closed without a tailnet or an artifact
+(the fail-closed contract); `halo-box` the only failed unit, because the image
+has no `/opt` build. Home Manager and SDDM are excluded there on purpose - see
+the header of `nixos/framearch/vm-test.nix`.
+
+### What has been exercised, and what has not
+
+On a throwaway btrfs image (loop file, no real disk involved) the install
+commands were run for real:
+
+- `btrfs subvolume create` of `@`, `@home`, `@nix`, then mounted in the order
+  below and checked with `mount` (subvolids 256/257/258 at `/`, `/home`,
+  `/nix`, plus a vfat image at `/boot/efi`). Cleaned up afterwards with no
+  leftover mounts or loop devices.
+- `nixos-install --root … --flake .#framearch` started a genuine install and
+  populated the target store (4090 paths) before it was stopped.
+
+Two things that cost time and are worth knowing before touching the real disk:
+
+1. **A non-NixOS host has no `nixos-install`, and root's `PATH` has no `nix`.**
+   Take the tool from the nixpkgs revision the flake pins and give root the
+   profile's nix plus flake support:
+
+   ```bash
+   rev=$(jq -r '.nodes[.nodes.root.inputs.nixpkgs].locked.rev' flake.lock)
+   tools=$(nix build "github:NixOS/nixpkgs/$rev#nixos-install-tools" --no-link --print-out-paths)
+   sudo env PATH="$(dirname "$(command -v nix)"):/usr/bin:/bin" \
+     NIX_CONFIG="experimental-features = nix-command flakes" \
+     "$tools/bin/nixos-install" --root /mnt/nixos --no-root-password \
+     --flake "$PWD#framearch"
+   ```
+
+2. **nix refuses to copy an input tree it cannot traverse as root.** This
+   host's `TMPDIR` is `~/.cache/tmpdir`, and `~/.cache` is `700`, so any
+   root-side nix work started from there fails with `path … should have
+   permissions 755`. Use a world-traversable scratch directory.
+
+Not verified: a completed install and a first boot on the real hardware. The
+rehearsal was abandoned at the store-copy phase because a loopback image copies
+at ~1-2 MB/s here (6 GiB ≈ 40 minutes), both on btrfs and on the ext4 model
+disk. The copy is the only slow part; the command line above is what was
+running when it was stopped.
+
+## Rollback
+
+- **Boot**: CachyOS's `@` and `/EFI/cachyos` are untouched; pick `cachyos` in
+  the firmware menu.
+- **Home**: the store is shared, so Home Manager symlinks written by NixOS
+  resolve on CachyOS too. If anything differs, `just nix-switch juan@framearch`
+  on CachyOS restores it.
+- **Remove NixOS**: from CachyOS,
+  `sudo btrfs subvolume delete /@nixos`, `sudo rm -rf /boot/efi/EFI/nixos`,
+  and `sudo efibootmgr -b <n> -B` for the `NixOS-boot-efi` entry. No partition
+  was changed, so there is nothing to grow back.
+
+## Route B (not planned, kept for reference)
+
+If the subvolume sharing ever proves unacceptable, the alternative is a real
+separation: `btrfs filesystem resize 660G` from a live USB, re-create p2 at
+680 GiB, add a 1 GiB ESP and a ~250 GiB root. That path needs
+`hardware.nix` switched back to `/dev/disk/by-partlabel/nixos-root` and a
+non-shared `@nix`/`@home`.
+
+## Not ported yet
+
+These still run from hand-written units on CachyOS and will not exist after the
+switch. They are deliberately out of the system configuration until their
+`/usr/bin/...` paths are replaced with store paths:
+
+- user services: `aanbestedingen-api`, `framearch-datastore-http`,
+  `housing-evidence`, `hex-remote`, `gas-meter-{observer,sampler}`,
+  `rexume`, the `aanbestedingen-*` refresh timers, `framearch-restic`
+  (+ prune) and its notification template;
+- GitHub Actions runners: five `actions.runner.huaxel-*` services plus the
+  `ci-jit-dispatcher@` template. Re-registration needs a fresh token per repo,
+  so this stays a manual step;
+- podman containers and the `binary-ab` A/B experiment under `/tmp`;
+- the CachyLLama router (`llama.cpp.service`), inactive on the live host.
+
+`llama.cpp.service`'s Arch environment file (`etc/conf.d/llama.cpp`) and its
+pacman restore hook exist only to survive `pacman -Syu`; NixOS has neither
+pacman nor that problem, so they are intentionally absent.
