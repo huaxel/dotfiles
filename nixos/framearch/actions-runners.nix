@@ -1,0 +1,113 @@
+# GitHub Actions self-hosted runners.
+#
+# These need no registration token, because the runner state survived the
+# migration: each directory still holds `.runner` and `.credentials`, so the
+# listener reconnects with the identity it already had. Measured 2026-12-08:
+# all three reach "√ Connected to GitHub" and "Listening for Jobs" with the
+# environment below.
+#
+# Three runner directories are deliberately absent:
+#
+#   * `/opt/actions-runner-four-prices` and `~/actions-runner-jit` have no
+#     `.runner` at all;
+#   * `~/actions-runner-aanbestedingen` has state, but GitHub reports
+#     "The runner registration has been deleted from the server". That is
+#     correct behaviour, not damage: the repository's workflow asks for the
+#     `aanbestedingen-ephemeral` label and runs one job per registration, so
+#     `ci-jit-dispatcher@.service` minted a fresh JIT runner each time. A
+#     persistent service there would either sit idle or fight the dispatcher;
+#     porting the dispatcher is its own piece of work (it needs a token-minting
+#     path and the `jit` label machinery).
+#
+# The runner is a self-contained .NET application plus a bundled node for
+# `RunnerService.js`, so two Arch assumptions have to be replaced:
+#
+#   * it dlopens ICU. On Arch that came from `/usr/lib`; here `pkgs.icu` goes on
+#     `LD_LIBRARY_PATH` (measured: without it the listener aborts with
+#     "Couldn't find a valid ICU package"; with icu4c-78.3 it prints 2.338.2).
+#     Invariant globalization would also work and is deliberately not used, since
+#     it changes culture-aware formatting inside jobs;
+#   * `runsvc.sh` resolves everything relative to the working directory
+#     (`./externals/node24/bin/node ./bin/RunnerService.js`), so it must run with
+#     `WorkingDirectory` set to the runner's own directory, and it is invoked
+#     through store `bash` rather than relying on its `#!/bin/bash` shebang.
+{ config, lib, pkgs, ... }:
+
+let
+  user = "juan";
+
+  # Path for the runner process and for the jobs it launches: the user's own
+  # tool dirs first (mise, cargo, uv), then the store tools a workflow expects.
+  runnerPath = lib.concatStringsSep ":" [
+    "/home/${user}/.local/bin"
+    "/home/${user}/.cargo/bin"
+    (lib.makeBinPath [
+      pkgs.bash
+      pkgs.coreutils
+      pkgs.curl
+      pkgs.gawk
+      pkgs.git
+      pkgs.gnutar
+      pkgs.gzip
+      pkgs.jq
+      pkgs.which
+    ])
+    "/run/current-system/sw/bin"
+  ];
+
+  mkRunner = { repo, agent, dir }: {
+    description = "GitHub Actions Runner (${repo}) ${agent}";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "network-online.target" ];
+    wants = [ "network-online.target" ];
+    unitConfig = {
+      # A stale credential is a restart loop otherwise; a handful of attempts is
+      # enough to ride out a network blip at boot.
+      StartLimitIntervalSec = 300;
+      StartLimitBurst = 5;
+    };
+    serviceConfig = {
+      User = user;
+      Group = "users";
+      WorkingDirectory = dir;
+      ExecStart = "${pkgs.bash}/bin/bash ${dir}/runsvc.sh";
+      # GitHub's own svc.sh unit: the service forwards SIGTERM to the listener so
+      # a job is not killed mid-run on stop or restart.
+      KillMode = "process";
+      KillSignal = "SIGTERM";
+      TimeoutStopSec = "5min";
+      Restart = "on-failure";
+      RestartSec = 10;
+      Environment = [
+        "HOME=/home/${user}"
+        "LANG=en_US.UTF-8"
+        "PATH=${runnerPath}"
+        "LD_LIBRARY_PATH=${pkgs.icu}/lib"
+      ];
+    };
+  };
+in
+{
+  systemd.services = {
+    # Service names follow the runner's own convention
+    # (`actions.runner.<owner>-<repo>.<agent>`), so a machine that still has the
+    # Arch units keeps the same identity in `systemctl` output.
+    "actions.runner.huaxel-ai-job-search-private.framearch-juan-ai-job-search" = mkRunner {
+      repo = "huaxel/ai-job-search-private";
+      agent = "framearch-juan-ai-job-search";
+      dir = "/opt/actions-runner-ai-job-search";
+    };
+
+    "actions.runner.huaxel-belpolsim.framearch-juan-belpolsim" = mkRunner {
+      repo = "huaxel/belpolsim";
+      agent = "framearch-juan-belpolsim";
+      dir = "/home/${user}/actions-runner";
+    };
+
+    "actions.runner.huaxel-nursultan-web.framearch-juan-nursultan" = mkRunner {
+      repo = "huaxel/nursultan-web";
+      agent = "framearch-juan-nursultan";
+      dir = "/home/${user}/actions-runner-nursultan";
+    };
+  };
+}

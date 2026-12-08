@@ -549,9 +549,9 @@ switch. They are deliberately out of the system configuration until their
   refresh timers" below; the other five are declared now. The two
   `gas-meter-*` units are transient (`systemd-run`), so they end at any reboot,
   not just this one;
-- GitHub Actions runners: five `actions.runner.huaxel-*` services plus the
-  `ci-jit-dispatcher@` template. Re-registration needs a fresh token per repo,
-  so this stays a manual step;
+- the ephemeral runner machinery: `ci-jit-dispatcher@` and the
+  `aanbestedingen-ephemeral` registrations it mints. The three persistent
+  runners are declared; see "Ported: three self-hosted runners" below;
 - podman containers and the `binary-ab` A/B experiment under `/tmp`;
 - the CachyLLama router (`llama.cpp.service`), inactive on the live host.
 
@@ -778,3 +778,36 @@ A loose end worth flagging rather than theorising about: the applied
 recorded copy. Something in that deployment either renamed a record or applied a
 rejected candidate.
 
+
+
+## Ported: three self-hosted runners
+
+`nixos/framearch/actions-runners.nix` declares the runners for
+`huaxel/ai-job-search-private`, `huaxel/belpolsim` and `huaxel/nursultan-web`,
+under the same unit names GitHub's own `svc.sh` would use.
+
+They need no registration token, because their state crossed the migration:
+each directory still holds `.runner` and `.credentials`, so the listener
+reconnects with the identity it already had. Measured by starting each one:
+`√ Connected to GitHub` then `Listening for Jobs`.
+
+Two things a .NET runner needs that Arch supplied from `/usr`:
+
+- **ICU.** Without it the host aborts in `GlobalizationMode` with "Couldn't find
+  a valid ICU package installed on the system". `pkgs.icu` on
+  `LD_LIBRARY_PATH` is enough (icu4c-78.3 prints `2.338.2`). Invariant
+  globalization also works and is deliberately not used: it changes
+  culture-aware formatting inside the jobs;
+- **a working directory.** `runsvc.sh` resolves `./externals/node24/bin/node`
+  and `./bin/RunnerService.js` relative to the cwd, so `WorkingDirectory` must be
+  the runner's own directory, and the script is invoked through store `bash`
+  rather than its `#!/bin/bash` shebang.
+
+Three directories are absent on purpose. `/opt/actions-runner-four-prices` and
+`~/actions-runner-jit` have no `.runner` at all. `~/actions-runner-aanbestedingen`
+looks configured but GitHub answers "The runner registration has been deleted
+from the server" — which is correct, not damage: that repository's workflow asks
+for the `aanbestedingen-ephemeral` label and one job per registration, so
+`ci-jit-dispatcher@.service` minted a fresh JIT runner per run. A persistent
+service there would idle or race the dispatcher; porting the dispatcher needs
+its own token-minting path and is left as separate work.

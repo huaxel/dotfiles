@@ -16,6 +16,8 @@ in
     ./desktop.nix
     ./ai-stack.nix
     ./remote-trial.nix
+    # The four self-hosted runners whose credentials survived the migration.
+    ./actions-runners.nix
   ];
 
   # The live host serves the model catalog from the external Halo Box build;
