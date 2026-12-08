@@ -84,3 +84,17 @@ else
   -- in this pane's folder. See tui-launcher/init.lua.
   rex.bind("ctrl+b>a", "tui_launcher")
 end
+
+-- Pi resume. PI_CODING_AGENT_DIR points at the dotfiles agent dir, so Pi reports
+-- `pi --agent-dir … --session-dir … --session <uuid>`, which the built-in
+-- `pi --session <uuid>` rule rejects (no_rule): every Pi pane came back as a
+-- shell after a server restart. Trust exactly that command, with only the
+-- session ID left open. The `_local` name keeps the built-in rule beside it.
+-- Check with: rex do resume_doctor quiet=true --json (rex-extensions).
+do
+  local agent_dir = os.getenv("HOME") .. "/dotfiles/pi/agent"
+  rex.set("resume.trust.pi_local", {
+    command = { "pi", "--agent-dir", agent_dir, "--session-dir", agent_dir .. "/sessions",
+                "--session", rex.match.uuid },
+  })
+end
