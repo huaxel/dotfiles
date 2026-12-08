@@ -71,35 +71,55 @@ in
     Install.WantedBy = [ "default.target" ];
   };
 
-  # Home Manager moves a legacy *regular* file aside (`*.hm-backup`) but refuses
-  # to clobber a legacy `*.wants/*` symlink, and the reason is ordering: it
-  # links `default.target.wants/…` before the unit file that link points at, so
-  # when the check runs the link still resolves to the Arch file. Measured on
-  # 2026-12-08: `nixos-rebuild switch` aborted with "Existing file
-  # '…/default.target.wants/framearch-datastore-http.service' would be
-  # clobbered". The restic port escaped it only because
-  # `timers.target.wants/…` sorts after `framearch-restic.timer`.
+  # Home Manager's collision check runs BEFORE the link phase, so ordering this
+  # hook against `linkGeneration` is too late. From the pinned home-manager
+  # (f06f91a, modules/files.nix): `checkLinkTargets` is
+  # `entryBefore [ "writeBoundary" ]` and `linkGeneration` is
+  # `entryAfter [ "writeBoundary" ]`. Measured 2026-12-08: ordering the cleanup
+  # before `linkGeneration` let `nixos-rebuild switch` abort twice with
+  # "Existing file '.../default.target.wants/framearch-datastore-http.service'
+  # would be clobbered", because the check had already run.
   #
-  # Declaring `home.file.<that path>.force = true` does NOT work: it replaces
-  # the systemd module's entry (which holds the `source`) instead of merging
-  # with it, and evaluation fails on a missing `source`. Removing the stale
-  # link before the link phase is the fix that holds, and every later port of a
-  # unit CachyOS enabled imperatively needs its path added to this list.
-  home.activation.cleanLegacyWants = lib.hm.dag.entryBefore [ "linkGeneration" ] ''
-    for link in \
-      "$HOME/.config/systemd/user/default.target.wants/framearch-datastore-http.service"
-    do
-      if [ -L "$link" ]; then
+  # The check is also unforgiving about symlinks: `check-link-targets.sh`
+  # accepts an existing link only if it resolves into
+  # `*-home-manager-files/*`. A link pointing at the legacy unit in `$HOME` is
+  # a collision, and `home-manager.backupFileExtension` does not help — it moves
+  # regular files aside and never touches a symlink.
+  #
+  # So this removes exactly the links *this generation* is about to create,
+  # taken from the new generation's own `home-files` tree, and only where the
+  # existing link resolves outside the store. Nothing else is touched: links
+  # for units Home Manager does not own stay put, because four unported units
+  # (`aanbestedingen-api`, `hex-remote`, `housing-evidence`, `rexume`) are still
+  # enabled that way and deleting their links would silently disable them. That
+  # also means a later port needs no edit here.
+  home.activation.cleanLegacyWants = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
+    if newGenFiles="$(${pkgs.coreutils}/bin/readlink -e "$newGenPath/home-files")"; then
+      while IFS= read -r -d "" source; do
+        rel="''${source#"$newGenFiles"/}"
+        case "$rel" in
+          # Only enablement links; the unit file itself is handled by
+          # home-manager.backupFileExtension.
+          *.wants/*) ;;
+          *) continue ;;
+        esac
+        link="$HOME/$rel"
+        # Both targets absent and real files are the check's business, not ours.
+        [ -L "$link" ] || continue
         target="$(${pkgs.coreutils}/bin/readlink -f "$link" || true)"
         case "$target" in
-          # Already ours (a store path): leave it, activation only re-points it.
+          # Already ours; linkGeneration only re-points it.
           /nix/store/*) ;;
           *)
             $VERBOSE_ECHO "Removing stale wants link $link (was: $target)"
-            $DRY_RUN_CMD rm -f "$link"
+            $DRY_RUN_CMD ${pkgs.coreutils}/bin/rm -f "$link"
             ;;
         esac
-      fi
-    done
+      # findutils, not coreutils: coreutils ships no `find`, and a wrong path
+      # here fails the process substitution silently, leaving every stale link
+      # in place (measured: the hook then reports success and the check still
+      # aborts the switch).
+      done < <(${pkgs.findutils}/bin/find "$newGenFiles" -path '*.wants/*' -print0)
+    fi
   '';
 }

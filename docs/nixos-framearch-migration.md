@@ -590,33 +590,54 @@ and the running process keeps its old command until
 
 ### Adopting a unit that was enabled imperatively
 
-`nixos-rebuild switch` aborted the first time with:
+`nixos-rebuild switch` aborted, and kept aborting after a first attempt at a
+fix, with:
 
 ```text
 Existing file '.../default.target.wants/framearch-datastore-http.service' would be clobbered
 ```
 
 `home-manager.backupFileExtension` moves legacy *regular* files aside — that is
-why `*.hm-backup` files appeared for the restic port — but it will not touch a
-legacy `*.wants/*` symlink, because Home Manager links `default.target.wants/…`
-**before** the unit file the link points at: at check time the link still
-resolves to the Arch file, so it looks like a foreign file. The restic port only
-escaped this because `timers.target.wants/…` sorts *after*
-`framearch-restic.timer`.
+why `*.hm-backup` files appeared for the restic port — but it never touches a
+symlink. `modules/files/check-link-targets.sh` accepts an existing link only if
+it resolves into `*-home-manager-files/*`; a link pointing at the legacy unit in
+`$HOME` is therefore a collision, regardless of the backup setting.
 
 Two things that do not work, both measured:
 
 - `home.file."<that path>".force = true` — it replaces the systemd module's
   entry, which is what carries `source`, and evaluation fails with "`source`
   was accessed but has no value defined";
-- relying on the backup extension, for the ordering reason above.
+- ordering the cleanup against `linkGeneration`. The collision check runs
+  **before** the link phase: in the pinned home-manager (`f06f91a`,
+  `modules/files.nix`) `checkLinkTargets` is `entryBefore [ "writeBoundary" ]`
+  while `linkGeneration` is `entryAfter [ "writeBoundary" ]`. A hook ordered
+  before `linkGeneration` has already missed its window, which is exactly how
+  the switch aborted twice on 2026-12-08 with the same message.
 
-What works is removing the stale link before the link phase, which
-`home-services.nix` does with `home.activation.cleanLegacyWants`
-(`lib.hm.dag.entryBefore [ "linkGeneration" ]`), keeping any link that already
-resolves into the store. Verified on throwaway links: the legacy link is
-removed, a store-pointing one survives. Every later port of a unit CachyOS
-enabled with `systemctl --user enable` needs its path added to that list.
+What works is `home.activation.cleanLegacyWants`
+(`lib.hm.dag.entryBefore [ "checkLinkTargets" ]`), which walks the
+`*.wants/*` entries of the **new generation's own `home-files` tree** — the
+exact set the check is about to judge — and removes one only when it is a
+symlink resolving outside the store. Two consequences worth keeping:
+
+- a link already pointing into the store is left alone, because
+  `linkGeneration` only re-points it;
+- links for units Home Manager does **not** own are never touched. Four units
+  are still enabled that way (`aanbestedingen-api`, `hex-remote`,
+  `housing-evidence`, `rexume`), and deleting their links would silently
+  disable them. It also means a later port needs no edit here.
+
+Verified with the real scripts rather than by inspection: taking
+`check-link-targets.sh` and the hook verbatim from the built generation, a
+throwaway `$HOME` with the legacy link exits 1 with "would be clobbered" before
+the hook and 0 after it, the `hex-remote` link survives, and a store-pointing
+`rex` link survives.
+
+One trap that cost a cycle: the hook first used `${pkgs.coreutils}/bin/find`.
+coreutils ships no `find`, so the process substitution fails silently, every
+stale link stays, the hook reports success — and the switch aborts as if the
+hook did nothing. It is `pkgs.findutils`.
 
 `llama.cpp.service`'s Arch environment file (`etc/conf.d/llama.cpp`) and its
 pacman restore hook exist only to survive `pacman -Syu`; NixOS has neither
