@@ -11,6 +11,16 @@ import tempfile
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+
+# The launcher shells out to readlink. A hard-coded "/usr/bin:/bin" leaves it
+# out on NixOS, where only /bin/sh exists outside the profile directories, so
+# the fixture failed for a reason that has nothing to do with the launcher.
+POSIX_PATH_DIRS = ["/usr/bin", "/bin"]
+if readlink := shutil.which("readlink"):
+    readlink_dir = os.path.dirname(readlink)
+    if readlink_dir not in POSIX_PATH_DIRS:
+        POSIX_PATH_DIRS.insert(0, readlink_dir)
+POSIX_PATH = os.pathsep.join(POSIX_PATH_DIRS)
 spec = importlib.util.spec_from_file_location("agent_setup", ROOT / "scripts/agent_setup.py")
 a = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(a)
@@ -149,7 +159,7 @@ print(json.dumps({{"agent_dir":os.getenv("PI_CODING_AGENT_DIR"),"session_dir":os
         self.tools.mkdir()
         self.tool("uname", '#!/bin/sh\nprintf "%s\\n" "$TEST_OS"\n')
         self.tool("flock", "#!/bin/sh\nexit 0\n")
-        self.env = {"HOME":str(self.home), "PATH":f"{self.tools}:/usr/bin:/bin", "TEST_OS":"Darwin"}
+        self.env = {"HOME":str(self.home), "PATH":f"{self.tools}:{POSIX_PATH}", "TEST_OS":"Darwin"}
 
     def tool(self, name, text):
         path = self.tools / name
@@ -236,7 +246,7 @@ print(json.dumps({{"fallback": True, "agent_dir": os.getenv("PI_CODING_AGENT_DIR
 print("fallback")
 ''')
         fallback.chmod(0o755)
-        result = subprocess.run([str(link)], env={**self.env, "PATH": f"{link_dir}:{self.tools}:/usr/bin:/bin"},
+        result = subprocess.run([str(link)], env={**self.env, "PATH": f"{link_dir}:{self.tools}:{POSIX_PATH}"},
                                 text=True, capture_output=True, timeout=5)
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(result.stdout.strip(), "fallback")
