@@ -7,10 +7,10 @@
 # single curl. `hex-remote` qualifies too: it is a foreign binary in a sandbox
 # whose readiness handshake is observable and whose port is checkable.
 #
-# Not listed here, because each needs a decision rather than a path swap:
-# `aanbestedingen-api` (cargo + just + an API token), `housing-evidence`
-# (mise-managed node dev server), `rexume` (hardcodes `--rex /usr/bin/rex`),
-# and the five GitHub Actions runners (each needs a fresh registration token).
+# Not listed here: the five GitHub Actions runners, because each needs a fresh
+# registration token and so cannot be recreated by a switch. The
+# `aanbestedingen-*` refresh timers are still Arch units and are the next port;
+# they are the same shape as `aanbestedingen-api` below.
 #
 # One thing this file does NOT do: the legacy unit in the shared `$HOME` keeps
 # running until the activation replaces it and the service is restarted. On
@@ -106,6 +106,65 @@ let
       --setenv HEX_REMOTE_PORT 47839 --setenv RUST_LOG info \
       /work/bin/hex "$@"
   '';
+
+  # The dashboard's own toolchain is mise's node 24; the project pins it and
+  # reinstalling node another way would change what the dev server builds with.
+  miseNodeBin = "${home}/.local/share/mise/installs/node/24/bin";
+  evidenceProject = "${home}/projects/housing-data-analysis";
+
+  # Kept in a script, not inline: systemd does not accept a newline inside an
+  # Exec line ("Unbalanced quoting ... unit will not be started"), which
+  # `systemd-analyze --user verify` caught before this reached the machine.
+  #
+  # The clean-tree check excludes `.pi`. That directory is agent bookkeeping
+  # tracked in the repository, and the todos tool moves closed notes into
+  # `.pi/todos/.trash` whenever it is used, so a whole-tree check keeps the API
+  # down for something that is not code: measured 2026-12-08, the checkout held
+  # six deleted `.pi/todos/*.md` files, zero code changes, and the unit refused
+  # to start — the same symptom that made it look like a migration failure.
+  # Any change under any other path still stops the service.
+  aanbestedingenPreflight = pkgs.writeShellScript "aanbestedingen-preflight" ''
+    set -eu
+    cd ${home}/aanbestedingen
+    test "$(${pkgs.git}/bin/git rev-parse --abbrev-ref HEAD)" = main
+    ${pkgs.git}/bin/git diff --quiet -- . ':(exclude).pi'
+    ${pkgs.git}/bin/git diff --quiet --cached -- . ':(exclude).pi'
+    test -s ${home}/datastore/aanbestedingen/stores/tenders.duckdb
+    test -s ${home}/datastore/aanbestedingen/kbo/kbo_enrich.duckdb
+  '';
+
+  # `just serve-prod <bind-ip> <port> <tenders> <kbo>`. The Arch unit passed a
+  # literal `100.116.127.30`; resolve it instead, for the same reason the
+  # datastore unit does — a literally-bound tailnet address turns a slow tailnet
+  # into a crash loop, and an address change into a silent move.
+  # `just serve-prod` shells out to cargo (rustup's proxy in ~/.cargo/bin) and
+  # git; both are named so a unit PATH cannot silently lose one.
+  preflightPath = lib.concatStringsSep ":" [
+    "${home}/.cargo/bin"
+    "${pkgs.git}/bin"
+    "${pkgs.coreutils}/bin"
+    "/run/current-system/sw/bin"
+  ];
+
+  aanbestedingenServe = pkgs.writeShellScript "aanbestedingen-serve" ''
+    set -eu
+    attempts=0
+    while [ "$attempts" -lt 30 ]; do
+      ip="$(${pkgs.tailscale}/bin/tailscale ip -4 2>/dev/null | ${pkgs.coreutils}/bin/head -1 || true)"
+      if [ -n "$ip" ]; then
+        # The repo's rust-toolchain.toml pins rustc; an inherited
+        # RUSTUP_TOOLCHAIN would override it and build with the wrong compiler.
+        unset RUSTUP_TOOLCHAIN
+        exec ${pkgs.just}/bin/just serve-prod "$ip" 18000 \
+          ${lib.escapeShellArg "${home}/datastore/aanbestedingen/stores/tenders.duckdb"} \
+          ${lib.escapeShellArg "${home}/datastore/aanbestedingen/kbo/kbo_enrich.duckdb"}
+      fi
+      attempts=$((attempts + 1))
+      sleep 2
+    done
+    echo "Tailscale IPv4 address did not become available; not binding anywhere else" >&2
+    exit 1
+  '';
 in
 {
   systemd.user.services.framearch-datastore-http = {
@@ -170,6 +229,107 @@ in
       MemoryHigh = "6G";
       MemoryMax = "8G";
       TasksMax = 256;
+    };
+    Install.WantedBy = [ "default.target" ];
+  };
+
+  # Rexume follows the Rex server and reopens the conversations of the panes it
+  # restores. The Arch unit passed `--rex /usr/bin/rex`; here the rex client is
+  # the one the Rex flake's module installs, so it is named by its store path
+  # instead of relying on envfs to answer for /usr/bin.
+  #
+  # `%t` is the user manager's runtime directory, which is also what Rexume
+  # defaults to on Linux; naming it keeps the unit honest if it is ever started
+  # outside a normal login session.
+  systemd.user.services.rexume = {
+    Unit = {
+      Description = "Rexume agent conversation recovery";
+      After = [ "rex.service" ];
+    };
+    Service = {
+      Type = "simple";
+      ExecStart = lib.concatStringsSep " " [
+        "${home}/.local/bin/rexume"
+        "daemon"
+        "--rex ${config.programs.rex.package}/bin/rex"
+        "--server unix://%t/rex/server.sock"
+      ];
+      Environment = [ "PI_CODING_AGENT_DIR=${home}/dotfiles/pi/agent" ];
+      Restart = "always";
+      RestartSec = 2;
+    };
+    Install.WantedBy = [ "default.target" ];
+  };
+
+  # The housing Evidence dashboard. Its Arch unit had been dead for days before
+  # the migration, for a reason unrelated to NixOS: the project directory was
+  # renamed from `spanish-housing-data-analysis` to `housing-data-analysis`, and
+  # systemd could not chdir into the old path. The restart storm on the first
+  # NixOS boot was that same stale path, so this port fixes the path rather than
+  # preserving a unit that could not run.
+  #
+  # `make` and `flock` come from the store; node stays on mise's install, which
+  # is the toolchain the project pins, and it runs here because nix-ld supplies
+  # the interpreter for foreign binaries.
+  systemd.user.services.housing-evidence = {
+    Unit = {
+      Description = "Spanish housing Evidence dashboard (dev server, localhost:3000)";
+      After = [ "network-online.target" ];
+      Wants = [ "network-online.target" ];
+      StartLimitIntervalSec = 300;
+      StartLimitBurst = 5;
+    };
+    Service = {
+      Type = "simple";
+      WorkingDirectory = "${evidenceProject}/evidence-dev";
+      Environment = [
+        "PATH=${miseNodeBin}:/run/current-system/sw/bin"
+        # npm runs package scripts through sh; Vite/Evidence want a UTF-8 locale.
+        "LANG=en_US.UTF-8"
+      ];
+      # The lock directory must exist before flock names a file inside it, and
+      # the scaffold step is cheap and idempotent: it symlinks the shared
+      # pages/sources/static trees and copies package.json into the dev tree.
+      ExecStartPre = [
+        "${pkgs.coreutils}/bin/mkdir -p ${evidenceProject}/evidence-dev/.evidence"
+        "${pkgs.gnumake}/bin/make -C ${evidenceProject} evidence-dev-scaffold"
+      ];
+      ExecStart = lib.concatStringsSep " " [
+        "${pkgs.util-linux}/bin/flock" "-n"
+        "${evidenceProject}/evidence-dev/.evidence/template.lock"
+        "${miseNodeBin}/npm" "run" "dev" "--" "--host" "127.0.0.1"
+      ];
+      Restart = "on-failure";
+      RestartSec = 10;
+    };
+    Install.WantedBy = [ "default.target" ];
+  };
+
+  # The Tenderpad API. Its preflight is deliberate and stays: it refuses to
+  # serve a checkout that is not `main` with nothing uncommitted, because the
+  # code that serves must be the code that was reviewed. What changes is only
+  # the platform: store `bash`/`git`/`just` instead of `/bin/bash -lc` and a
+  # PATH that assumed Arch.
+  systemd.user.services.aanbestedingen-api = {
+    Unit = {
+      Description = "Aanbestedingen (Tenderpad) API and dashboard on the tailnet";
+      Documentation = "https://github.com/huaxel/tenderpad";
+      After = [ "network-online.target" ];
+      Wants = [ "network-online.target" ];
+      StartLimitIntervalSec = 0;
+    };
+    Service = {
+      Type = "simple";
+      WorkingDirectory = "${home}/aanbestedingen";
+      EnvironmentFile = "${home}/.config/aanbestedingen/api-token.env";
+      Environment = [ "PATH=${preflightPath}" ];
+      ExecStartPre = "${aanbestedingenPreflight}";
+      ExecStart = "${aanbestedingenServe}";
+      Restart = "always";
+      RestartSec = 15;
+      TimeoutStartSec = "20min";
+      NoNewPrivileges = true;
+      PrivateTmp = true;
     };
     Install.WantedBy = [ "default.target" ];
   };

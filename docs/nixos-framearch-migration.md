@@ -543,10 +543,10 @@ These still run from hand-written units on CachyOS and will not exist after the
 switch. They are deliberately out of the system configuration until their
 `/usr/bin/...` paths are replaced with store paths:
 
-- user services: `aanbestedingen-api`, `housing-evidence`, `rexume`, and the
-  `aanbestedingen-*` refresh timers. All of them need a runtime that is not in
-  the store (`~/.cargo/bin` + `just`, mise's node), so each needs a real design
-  decision rather than a path swap. The two
+- the `aanbestedingen-*` refresh timers (`ted-refresh`, `bda-refresh`,
+  `kbo-stage`, `datastore-index`, `notice-graph`, `awards-refresh`) still come
+  from the Arch units in `~/.config/systemd/user`. They are the next port and
+  the same shape as `aanbestedingen-api`. The two
   `gas-meter-*` units are transient (`systemd-run`), so they end at any reboot,
   not just this one;
 - GitHub Actions runners: five `actions.runner.huaxel-*` services plus the
@@ -635,10 +635,10 @@ symlink resolving outside the store. Two consequences worth keeping:
 
 - a link already pointing into the store is left alone, because
   `linkGeneration` only re-points it;
-- links for units Home Manager does **not** own are never touched. Three units
-  are still enabled that way (`aanbestedingen-api`, `housing-evidence`,
-  `rexume`), and deleting their links would silently disable them. It also
-  means a later port needs no edit here.
+- links for units Home Manager does **not** own are never touched. The
+  `aanbestedingen-*` refresh timers are still enabled that way, and deleting
+  their links would silently disable them. It also means a later port needs no
+  edit here.
 - links that resolve **nowhere** are removed as well. Adopting a unit is not the
   only way a stale link appears: Arch's systemd shipped `systemd-tmpfiles-*` in
   `/usr/lib/systemd/user`, and the pre-migration Home Manager generation lived in
@@ -707,3 +707,45 @@ tailnet address to that loopback listener. That is the existing pairing path and
 was left untouched — which is also why a leftover listener on
 `100.116.127.30:47839` is not a leak, and why `bind()` on that address from a
 normal process fails while the service still starts.
+
+
+## Ported: Rexume, the Evidence dashboard, and the Tenderpad API
+
+`nixos/framearch/home-services.nix` owns all three. Each port turned up a defect
+that predated the migration, which is why they were crash-looping or refusing to
+start rather than merely misconfigured.
+
+**`housing-evidence` had been dead for days, for a reason NixOS did not cause.**
+The project directory was renamed `spanish-housing-data-analysis` →
+`housing-data-analysis`, and the unit still named the old path, so systemd could
+not chdir into it. On CachyOS the journal shows the same failure
+(`Failed at step CHDIR`), so this is a stale unit, not a migration regression.
+The port fixes the path, takes `make` and `flock` from the store, and keeps
+node on mise's install, which is the toolchain the project pins — it runs
+because nix-ld supplies the interpreter. Measured: the scaffold target succeeds
+and the dev server answered `HTTP 200` on `127.0.0.1:3000` within 12 s.
+
+**`aanbestedingen-api` refused to serve six deleted todo notes.** Its preflight
+demands a clean checkout, and the checkout's only changes were
+`.pi/todos/*.md` files the todos tool had moved into `.trash` — zero code
+changes. The check now excludes `.pi`, and that is a deliberate narrowing, not
+a removal: measured two-sided, the script exits 0 with the todo churn present
+and 1 after appending one line to `README.md`.
+
+**Two systemd details the port had to get right.** An `ExecStartPre` containing a
+newline is rejected outright (`Unbalanced quoting, ignoring` / `Unit
+configuration has fatal error`), which `systemd-analyze --user verify` catches
+before a switch; the preflight moved into a store script. And the Arch unit's
+literal `100.116.127.30` became resolution at start, matching the datastore
+unit, so a slow tailnet is a retry rather than a crash loop.
+
+`rexume` was the cheap one: the only Arch-ism was `--rex /usr/bin/rex`, now the
+store path of the rex client the Rex flake installs, with `%t/rex/server.sock`
+for the socket. Verified by running the daemon with a throwaway `--state-dir`:
+it started, observed the Rex instance, and stopped on a signal.
+
+Unverified, and stated as such: `just serve-prod` runs `cargo run --release`
+with no existing `target/`, so the Tenderpad service needs a multi-minute
+release build on first start. `just --dry-run` renders the exact command with
+the resolved arguments, and rustup reports the pinned `cargo 1.88.0` from the
+repository's `rust-toolchain.toml`, but that build has not been run here.
