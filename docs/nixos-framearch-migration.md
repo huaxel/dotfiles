@@ -639,6 +639,13 @@ symlink resolving outside the store. Two consequences worth keeping:
   are still enabled that way (`aanbestedingen-api`, `hex-remote`,
   `housing-evidence`, `rexume`), and deleting their links would silently
   disable them. It also means a later port needs no edit here.
+- links that resolve **nowhere** are removed as well. Adopting a unit is not the
+  only way a stale link appears: Arch's systemd shipped `systemd-tmpfiles-*` in
+  `/usr/lib/systemd/user`, and the pre-migration Home Manager generation lived in
+  a store path that garbage collection has since removed. Both leave links
+  systemd tries to load at every login and cannot. A link that resolves nowhere
+  cannot enable anything, which is what makes removing it safe — measured
+  2026-12-08: three survived the switch and the second pass takes exactly those.
 
 Verified with the real scripts rather than by inspection: taking
 `check-link-targets.sh` and the hook verbatim from the built generation, a

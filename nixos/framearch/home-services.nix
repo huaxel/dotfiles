@@ -121,5 +121,24 @@ in
       # aborts the switch).
       done < <(${pkgs.findutils}/bin/find "$newGenFiles" -path '*.wants/*' -print0)
     fi
+
+    # Second pass: enablement links that resolve nowhere. Arch's systemd shipped
+    # `systemd-tmpfiles-*` in /usr/lib/systemd/user, and the pre-migration Home
+    # Manager generation lived in a store path that is now garbage collected, so
+    # both leave links pointing at paths this root will never have: systemd
+    # tries to load them at every login and fails. A link that resolves nowhere
+    # cannot enable anything, so removing it cannot disable a unit — unlike a
+    # live link to an unported unit, which the pass above leaves alone on
+    # purpose. Measured 2026-12-08: three such links survived the switch
+    # (`basic.target.wants/systemd-tmpfiles-setup.service`,
+    # `timers.target.wants/systemd-tmpfiles-clean.timer`, and
+    # `default.target.wants/memoryfield-embed.service` from the Arch profile).
+    for link in "$HOME"/.config/systemd/user/*.wants/*; do
+      [ -L "$link" ] || continue
+      if [ ! -e "$link" ]; then
+        $VERBOSE_ECHO "Removing dangling wants link $link (was: $(${pkgs.coreutils}/bin/readlink "$link"))"
+        $DRY_RUN_CMD ${pkgs.coreutils}/bin/rm -f "$link"
+      fi
+    done
   '';
 }
