@@ -663,51 +663,27 @@ pacman restore hook exist only to survive `pacman -Syu`; NixOS has neither
 pacman nor that problem, so they are intentionally absent.
 
 
-## Ported: Hex remote dictation (external artifact)
+## Removed: Hex remote dictation
 
-`nixos/framearch/home-services.nix` owns `hex-remote`. The artifact under
-`~/.local/share/hex-remote` is deliberately **not** reproducible here: a 73 MB
-Arch-built Rust binary, a vendored `libopenblas`, a 707 MB Parakeet model, and
-the pairing state from the iPhone (`remote.json`). Only the sandbox that Arch's
-`/usr` supplied is replaced, because that is the only part NixOS cannot provide.
+It was ported first, and the port worked: the unit ran from the store, upstream
+`start.py` reached readiness, `hex` bound `127.0.0.1:47839`, and the tailnet
+side (`tailscale serve --tcp 47839`) was left as it was. The user then decided
+the dictation service is not wanted, so `nixos/framearch/home-services.nix` no
+longer declares it and the unit was stopped and disabled.
 
-Upstream `start.py` stays: it is the supervisor that spawns the sandbox, waits
-for one readiness line, notifies systemd, then drains the pipe so the handoff's
-authentication token never reaches the journal. It runs under the store's
-`python3` (3.14), which also retires the Arch `/usr/bin/python3` that only
-worked when envfs happened to resolve it. The file NixOS takes over is
-`run.sh`, installed into the artifact directory by Home Manager; the Arch copy
-becomes `run.sh.hm-backup`.
+What the port established stays useful for any other foreign binary: nix-ld plus
+a bound `/run/current-system` (because `--clearenv` strips `NIX_LD`), and a
+`LD_LIBRARY_PATH` for what nix-ld does not carry — that build needed
+`libvulkan.so.1` and OpenSSL **3**, plus `libgfortran.so.5` for its vendored
+OpenBLAS.
 
-What the foreign binary needed, established by running it rather than reading
-its script:
+Left on disk, deliberately, because removing them is a separate decision:
 
-- **nix-ld**, exactly as for the Halo Box router: the ELF interpreter
-  `/lib64/ld-linux-x86-64.so.2` is nix-ld's shim, it execs the loader named by
-  `NIX_LD`, so `/run/current-system` must be bound into the sandbox and both
-  variables set explicitly — `--clearenv` strips them.
-- **`libgfortran.so.5`**, needed by the vendored OpenBLAS and not in nix-ld's
-  own set: the binary failed with "error while loading shared libraries" until
-  `pkgs.gfortran.cc.lib` was added.
-- `libvulkan.so.1`, `libssl.so.3`/`libcrypto.so.3`, `libxkbcommon`, ALSA and the
-  C++ runtime from `/usr/lib`. This build links OpenSSL **3**, unlike the Halo
-  Box release which needs 4.
-- `/etc`, bound read-only, which covers `/etc/ssl` and the `resolv.conf`/`hosts`
-  symlinks; the resolver additionally needs `/run/systemd/resolve`.
-
-Verified before activation: the generated unit passes
-`systemd-analyze verify --user`, and upstream `start.py` — resolved from the
-store, spawning the installed `run.sh` symlink — reached readiness, printed
-**zero bytes** on stdout (the token stays out of the journal), and bound
-`127.0.0.1:47839`.
-
-The tailnet side is not this unit's: `tailscale serve --tcp 47839` (held by
-root, therefore invisible in `ss -ltnp` for an unprivileged user) forwards the
-tailnet address to that loopback listener. That is the existing pairing path and
-was left untouched — which is also why a leftover listener on
-`100.116.127.30:47839` is not a leak, and why `bind()` on that address from a
-normal process fails while the service still starts.
-
+- `~/.local/share/hex-remote` (812 MB: the binary, the model, the iPhone pairing
+  state). Its `run.sh` was restored from `run.sh.hm-backup`, so the artifact is
+  coherent again rather than pointing into a store path that GC will remove;
+- the `tailscale serve --tcp 47839` forward, which now targets a dead port.
+  Turning it off is `tailscale serve --tcp=47839 off` on the host.
 
 ## Ported: Rexume, the Evidence dashboard, and the Tenderpad API
 
