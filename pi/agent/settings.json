@@ -39,7 +39,7 @@
     "git:git@github.com:huaxel/pi-context-bundle.git",
     "npm:@juanbenjumea/pi-go-on",
     "git:github.com/huaxel/pi-todos",
-    "git:github.com/huaxel/pi-claude-code@88e0e9317d89abfa40085f575e4c0524714a8305",
+    "git:github.com/huaxel/pi-claude-code@a9413eb1f5232d59cc2ee6d86a09f4c2d776eac1",
     "npm:@juanbenjumea/pi-vibe-acp",
     "npm:@mobrienv/pi-tidy-tools"
   ],
