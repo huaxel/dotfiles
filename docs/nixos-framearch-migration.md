@@ -301,8 +301,38 @@ sudo cp -a "$backup/opt/." /opt/
 sudo mkdir -p /etc/halo-box && sudo cp -a "$backup/etc/halo-box/." /etc/halo-box/
 sudo systemctl start memoryfield-embed halo-box
 systemctl status memoryfield-embed halo-box --no-pager
-ss -ltnp | grep -E ':(8001|8002)\b'
+ss -ltnp | grep -E ':(8000|8001)\b'
 ```
+
+### 4. First boot result (2026-12-08)
+
+Booted 2026-12-08 00:47 into NixOS 27.05, Home Manager activated at 01:03
+before any login, and the machine stayed up nine hours before inspection.
+
+| Check | Result |
+|---|---|
+| `systemctl --failed` | `halo-box` only, the expected missing `/opt` artifact |
+| `home-manager-juan.service` | `active (exited)`, `status=0/SUCCESS` |
+| `~/.config/nvim` | links into the `@nixos` store, `nvim` on `PATH` |
+| graphical session | `niri-session` + `niri --session` on seat0/tty1, Noctalia attached to PipeWire |
+| audio | `pipewire` and `wireplumber` active (`pipewire-pulse` starts on demand) |
+| `mac_colemak` | present in the store xkeyboard-config with `XKB_CONFIG_ROOT` set; not confirmed as the *active* layout, since `niri msg` needs the session socket |
+| tailnet | `framearch-juan` at `100.116.127.30` with no `tailscale up` |
+| embedding | `GET :8001/v1/models` returns `200`, `memoryfield-embed` up nine hours |
+| sshd / samba / docker / libvirt | all active, smbd on 139/445 |
+| restic timer | fired 02:35 and **failed**; see the drop-in note below |
+| `tailscale serve` backends | proxies `127.0.0.1:{8000,3000,8787,8088,4173,47839}`, which are the not-yet-ported services, so they answer nothing |
+
+Two facts worth keeping:
+
+- The disks changed enumeration order between install and first boot: root is
+  now `nvme1n1p2` and the model disk `nvme0n1p1`, the reverse of step 2. The
+  fstab survived because every entry is by UUID; `by-partlabel` or a device
+  name would have failed here.
+- `/opt` stayed root-owned and `/etc/halo-box` was not restored, so
+  `halo-box` start-limited itself out at boot (three tries, then
+  `start-limit-hit`). Restoring the artifact and `systemctl start halo-box`
+  is all it needs; nothing in the boot depended on it.
 
 ## The user environment is a system service
 
@@ -331,6 +361,17 @@ not declare that drop-in, so on NixOS the symlink dangles and systemd logs a
 warning while ignoring it. Harmless, and worth leaving in place while the
 rollback is still live: CachyOS's Rex needs it.
 
+A second leftover was not harmless. `~/.config/systemd/user/framearch-restic.service.d/override.conf`
+(from the CachyOS install) sets `ExecStart=/usr/bin/restic`, and a drop-in in
+the shared `$HOME` outranks the `ExecStart` that Home Manager's own unit
+declares, so the first nightly run died with `status=203/EXEC` and sent an
+ntfy failure alert. `systemctl --user show -p ExecStart` named the bad path,
+the file is now `override.conf.disabled-20261208`, and one manual run
+completed (snapshot `b171903f`, 782,977 files, 217 GiB processed, 4.23 GiB
+added, 3m27s with the mirror to acerpepe). Any unit that kept a drop-in under
+`~/.config/systemd/user` needs the same check after the first boot: systemd
+merges those into store-owned units, and the leftover wins.
+
 ## Verification
 
 | Check | Expected | Status |
@@ -349,14 +390,14 @@ rollback is still live: CachyOS's Rex needs it.
 | default menu entry | generation 3's `init`, Strix Halo kernel params, `root=fstab` | verified |
 | ESP | mounted once; `fsck.fat -n` clean after a double-mounted reinstall | verified (2026-12-07) |
 | `systemctl --failed` on the new boot | empty | to do |
-| `niri msg outputs` | `DP-4`, `DP-1`, `HDMI-A-1` | to do |
-| `xkbcli list \| grep mac_colemak` | layout present | to do |
-| `curl -s <tailnet-ip>:8001/v1/models` | embedding model listed | to do |
-| `curl -s 127.0.0.1:8002/v1/models` | Halo Box catalog | to do |
-| reboot, pick CachyOS | old system boots with all data | to do |
+| `niri msg outputs` | `DP-4`, `DP-1`, `HDMI-A-1` | session running; connector list not reached from outside the session |
+| `xkbcli list \| grep mac_colemak` | layout present | installed; active layout unconfirmed |
+| `curl -s <tailnet-ip>:8001/v1/models` | embedding model listed | passes (200) |
+| `curl -s 127.0.0.1:8000/v1/models` | Halo Box catalog | blocked, artifact not restored |
+| reboot, pick CachyOS | old system boots with all data | not exercised (remote-only access) |
 
 The VM run measured: `tailscaled`, `samba-smbd`, `sshd` and the port-80
-forwarder enabled; ports 8001 and 8002 closed without a tailnet or an artifact
+forwarder enabled; ports 8001 and 8000 closed without a tailnet or an artifact
 (the fail-closed contract); `halo-box` the only failed unit, because the image
 has no `/opt` build. Home Manager and SDDM are excluded there on purpose - see
 the header of `nixos/framearch/vm-test.nix`.

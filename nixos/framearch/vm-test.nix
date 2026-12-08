@@ -76,7 +76,7 @@
         check systemctl is-enabled --quiet llama-http-forward
         echo "--- fail-closed checks ---"
         not_listening 8001   # no tailnet -> embedding endpoint must stay dark
-        not_listening 8002   # no /opt artifact -> no router
+        not_listening 8000   # no /opt artifact -> no router
         echo "--- failed units (only halo-box is expected) ---"
         systemctl --failed --no-pager --no-legend || true
         echo "--- remote-trial watchdog (no SSH here, so it must choose the fallback) ---"

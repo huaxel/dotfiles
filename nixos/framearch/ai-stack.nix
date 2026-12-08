@@ -2,15 +2,17 @@
 #
 # Three roles, as on CachyOS:
 #   * halo-box    - the vendored Halo Box fork that serves the model catalog on
-#                   127.0.0.1:8002 (its preset can override the port). It is an
-#                   EXTERNAL artifact under /opt, built outside this repository.
+#                   127.0.0.1:8000, the address `LLAMA_BASE_URL` points at. It
+#                   is an EXTERNAL artifact under /opt, built outside this
+#                   repository.
 #   * memoryfield - nomic-embed-text on nixpkgs' CPU llama.cpp, bound to the
 #                   tailnet address, so memory search never depends on the fork.
 #   * forward     - TCP 80 -> the Pi's nginx ingress, so llama.home resolves.
 #
-# The old CachyLLama router (llama.cpp.service on :8000) is inactive on the
-# live host and is therefore not declared here. Re-add it as another external
-# artifact if that changes; do not silently resurrect a disabled route.
+# The old CachyLLama router (`llama.cpp.service`, which claimed the same
+# :8000) is inactive on the live host and is therefore not declared here.
+# Re-add it as another external artifact if that changes; do not silently
+# resurrect a disabled route.
 { config, lib, pkgs, ... }:
 
 let
@@ -69,7 +71,12 @@ in
       };
       port = lib.mkOption {
         type = lib.types.port;
-        default = 8002;
+        default = 8000;
+        description = ''
+          Port handed to llama-server. The preset in /etc/halo-box can override
+          it: CachyOS passed --port 8002 and the server still bound 8000, so
+          8000 (what LLAMA_BASE_URL targets) is the value that matters.
+        '';
       };
     };
 
