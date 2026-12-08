@@ -543,10 +543,10 @@ These still run from hand-written units on CachyOS and will not exist after the
 switch. They are deliberately out of the system configuration until their
 `/usr/bin/...` paths are replaced with store paths:
 
-- the `aanbestedingen-*` refresh timers (`ted-refresh`, `bda-refresh`,
-  `kbo-stage`, `datastore-index`, `notice-graph`, `awards-refresh`) still come
-  from the Arch units in `~/.config/systemd/user`. They are the next port and
-  the same shape as `aanbestedingen-api`. The two
+- `aanbestedingen-ted-refresh` and `aanbestedingen-bda-refresh` stay Arch
+  units, because their effective command is chosen by a stack of experiment
+  drop-ins rather than by their base unit file. See "Ported: the Tenderpad
+  refresh timers" below; the other five are declared now. The two
   `gas-meter-*` units are transient (`systemd-run`), so they end at any reboot,
   not just this one;
 - GitHub Actions runners: five `actions.runner.huaxel-*` services plus the
@@ -635,8 +635,8 @@ symlink resolving outside the store. Two consequences worth keeping:
 
 - a link already pointing into the store is left alone, because
   `linkGeneration` only re-points it;
-- links for units Home Manager does **not** own are never touched. The
-  `aanbestedingen-*` refresh timers are still enabled that way, and deleting
+- links for units Home Manager does **not** own are never touched. The two
+  experiment-backed refresh timers are still enabled that way, and deleting
   their links would silently disable them. It also means a later port needs no
   edit here.
 - links that resolve **nowhere** are removed as well. Adopting a unit is not the
@@ -725,3 +725,47 @@ with no existing `target/`, so the Tenderpad service needs a multi-minute
 release build on first start. `just --dry-run` renders the exact command with
 the resolved arguments, and rustup reports the pinned `cargo 1.88.0` from the
 repository's `rust-toolchain.toml`, but that build has not been run here.
+
+
+## Ported: the Tenderpad refresh timers (five of seven)
+
+`nixos/framearch/home-refresh-timers.nix` owns `awards-refresh`, `kbo-stage`,
+`datastore-index`, `notice-graph`, `datastore-check`, and the
+`aanbestedingen-notify@` failure template. Two deliberate departures:
+
+- `derived-graph.py` imports `duckdb`, so every script runs under one
+  `python3.withPackages [ duckdb ]` rather than three different interpreters;
+- `just` recipes build with rustup's cargo, and an inherited `RUSTUP_TOOLCHAIN`
+  would override the repository's pinned `rust-toolchain.toml`, so the wrapper
+  unsets it (the Arch units did the same inline).
+
+Verified: `systemd-analyze --user verify` passes on all five services, five
+timers and the template; the calendar specs match the Arch ones (`Sun 07:00`,
+`10:00`, `09:15`, `09:05`, `09:30`, all `Persistent=true`); `duckdb 1.5.5`
+imports in that interpreter; all three scripts answer `--help`; the awards
+recipe renders `cargo run --bin award-ingest -- --window 90 --database …`; and
+the kbo preflight exits 0 against the pinned source checkout.
+
+### Why `ted-refresh` and `bda-refresh` are not here
+
+Their base unit files are not what runs. Numbered drop-ins reset and re-set
+`ExecStart` to a per-experiment build under
+`~/.local/share/tenderpad/<feature-hash>/`, and the highest number wins:
+
+```text
+ted-refresh: 55-batch-field-coverage    -> batch-field-coverage/ted-ingest
+             57-ted-explicit-estimate   -> ted-explicit-estimate-b1bbdbb6d95f/ted-ingest
+             ExecStartPost             -> daily-coverage/refresh-drift --daily-scope ACTIVE
+
+bda-refresh: 55-batch-field-coverage    -> batch-field-coverage/bosa-ingest
+             56-bda-entity              -> bda-entity-5520aeab32a6/bosa-ingest
+             ExecStartPost             -> daily-coverage/refresh-drift --daily-scope bosa-prod-all
+```
+
+Those directories are 157 to 465 MB of scratch builds (1.2 GB total), named
+after a commit or a feature. Writing `bda-entity-5520aeab32a6` into the
+configuration would pin a scratch artifact forever and break the day it is
+pruned; writing the base `just` recipe instead would silently change which
+ingest code runs. Both are experiments whose owner has to say which command is
+authoritative before they are frozen. They keep working as Arch units until
+then, which is why this file ports five rather than seven.

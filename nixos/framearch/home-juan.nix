@@ -16,6 +16,9 @@
     # ~/.config/systemd/user on CachyOS; NixOS declares them instead.
     ./home-backup.nix
     ./home-services.nix
+    # The Tenderpad refresh timers; ted and bda stay Arch units until the
+    # experiment question in that file is answered.
+    ./home-refresh-timers.nix
   ];
 
   # The host-profile marker makes `just nix-switch` refuse another machine's
