@@ -744,6 +744,22 @@ the resolved arguments, and rustup reports the pinned `cargo 1.88.0` from the
 repository's `rust-toolchain.toml`, but that build has not been run here.
 
 
+### The two that stayed on Arch failed their preflight
+
+`ted-refresh` and `bda-refresh` still run the Arch units, so they kept the
+Arch preflight: a whole-tree `git diff --quiet`. Measured 2026-12-08:
+`~/aanbestedingen` carries six moved `.pi/todos/*.md` and six untracked ones, so
+that preflight returns 1 and both timers would have failed at `ExecStartPre` at
+06:31 and 08:17 — the same failure the five ported timers were cured of. Their
+`ExecStartPre` now carries the same `-- . ":(exclude).pi"` pathspec as
+`repoPreflight`; originals are beside them as
+`*.bak-20261208-pi-exclude`. Re-measured: the preflight passes with the note
+churn present and still refuses a real code change.
+
+Their three binaries do run here, which is why this is a preflight fix and not
+a port: `ted-ingest --help`, `bosa-ingest --help` and `refresh-drift --help` all
+execute through nix-ld, so the Arch builds are usable as-is.
+
 ## Ported: the Tenderpad refresh timers (five of seven)
 
 `nixos/framearch/home-refresh-timers.nix` owns `awards-refresh`, `kbo-stage`,
