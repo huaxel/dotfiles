@@ -748,24 +748,33 @@ the kbo preflight exits 0 against the pinned source checkout.
 
 ### Why `ted-refresh` and `bda-refresh` are not here
 
-Their base unit files are not what runs. Numbered drop-ins reset and re-set
-`ExecStart` to a per-experiment build under
-`~/.local/share/tenderpad/<feature-hash>/`, and the highest number wins:
+Both run **patched importer binaries**, and the patch changes what lands in the
+datastore. Measured 2026-12-08:
 
-```text
-ted-refresh: 55-batch-field-coverage    -> batch-field-coverage/ted-ingest
-             57-ted-explicit-estimate   -> ted-explicit-estimate-b1bbdbb6d95f/ted-ingest
-             ExecStartPost             -> daily-coverage/refresh-drift --daily-scope ACTIVE
+- the repository's HEAD *is* the revision those builds record as their base
+  (`b99aa04d…`, `git log -1`), so main is the starting point, not something
+  newer;
+- the drop-ins do not change the command line at all. `ted-explicit-estimate-…/
+  ted-ingest --days 30 --incremental --database …` is exactly what
+  `just refresh-ted-incremental 30 <db>` builds and runs, and
+  `bda-entity-…/bosa-ingest --env prod … --page-size 100` is exactly
+  `just refresh-bosa-incremental <db>`. Only the binary differs;
+- each artifact directory carries the patch it was built with:
+  `ted-explicit-estimate…/estimate.patch` replaces the stored
+  `procedure_identifier` with `notice_has_explicit_estimate` in
+  `rust/src/ted.rs`, and `bda-entity…/entity.patch` changes the BDA aggregated-text
+  accounting in `rust/src/bda.rs`;
+- neither is in main: `rust/src/ted.rs:551` still inserts `procedure_identifier`
+  and `rust/src/bda.rs:260` still adds its separator byte.
 
-bda-refresh: 55-batch-field-coverage    -> batch-field-coverage/bosa-ingest
-             56-bda-entity              -> bda-entity-5520aeab32a6/bosa-ingest
-             ExecStartPost             -> daily-coverage/refresh-drift --daily-scope bosa-prod-all
-```
+So porting the drop-in as written would freeze a patch that exists only as a
+diff file beside a scratch binary, and porting the base recipe would silently
+revert a data-shape change. The resolution is a repository decision — land the
+patch, or drop the drop-in — after which these two are one-line ports.
 
-Those directories are 157 to 465 MB of scratch builds (1.2 GB total), named
-after a commit or a feature. Writing `bda-entity-5520aeab32a6` into the
-configuration would pin a scratch artifact forever and break the day it is
-pruned; writing the base `just` recipe instead would silently change which
-ingest code runs. Both are experiments whose owner has to say which command is
-authoritative before they are frozen. They keep working as Arch units until
-then, which is why this file ports five rather than seven.
+A loose end worth flagging rather than theorising about: the applied
+`56-bda-entity.conf` is byte-identical to the file recorded beside it as
+`rejected-drop-in.txt`, while `57-ted-explicit-estimate.conf` matches its own
+recorded copy. Something in that deployment either renamed a record or applied a
+rejected candidate.
+
