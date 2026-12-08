@@ -811,3 +811,44 @@ for the `aanbestedingen-ephemeral` label and one job per registration, so
 `ci-jit-dispatcher@.service` minted a fresh JIT runner per run. A persistent
 service there would idle or race the dispatcher; porting the dispatcher needs
 its own token-minting path and is left as separate work.
+
+
+## Before deleting CachyOS: what it still provides
+
+`@` is still on the disk and still bootable. This is the measured gap list as of
+2026-12-08, after the user-level ports, the three runners and the tmp-janitor.
+
+**Replaced by a NixOS mechanism, nothing to port:**
+
+| Arch | Here |
+|---|---|
+| `ufw.service` | `firewall.service`, same ports declared |
+| `systemd-resolved` | `resolvconf` + tailscaled; MagicDNS works (`getent hosts liedelpi` → `100.127.61.2 liedelpi.bonobo-fort.ts.net`) |
+| `port-forward-llama` | `llama-http-forward` |
+| `smb.service` | `samba-smbd` |
+| `cups.path` | `cups.socket` |
+| `snapper`, `grub-btrfs-snapper.path`, `cachyos-rate-mirrors.timer` | deliberately gone; NixOS generations replace them |
+
+**Genuine gaps, each one option away:**
+
+- **CPU governor.** This host runs `powersave`; Arch had `cpupower.service`
+  enabled. `powerManagement.cpuFreqGovernor` is the option.
+- **OOM handling.** `systemd-oomd` is active; Arch ran `earlyoom` with its
+  pre-emptive free-memory thresholds, which matters on a 62 GiB box that loads
+  27 B models. `services.earlyoom.enable` is the option.
+- **Scheduler policy.** `ananicy-cpp` was enabled on Arch; `services.ananicy`
+  exists here and is not declared.
+- **The ephemeral runner dispatcher.** `ci-jit-dispatcher@` plus the
+  `aanbestedingen-runner-gc`/`-starter` timers minted one JIT runner per job for
+  the `aanbestedingen-ephemeral` label. GitHub has already pruned those
+  registrations, so nothing is silently broken, but the automation is gone.
+- **podman.** One container scope was running on Arch (`podman-pause-…`).
+  `podman` is not installed here and only docker is declared; if that container
+  is still wanted it needs naming.
+
+Retiring CachyOS is therefore one change once those are decided: drop
+`homeConfigurations."juan@framearch"`, delete subvolume `@` and `/EFI/cachyos`
+plus the chainload entry, then simplify the leftovers — the NixOS refusal branch
+in `nix-switch`, the `/usr/lib/systemd/user` default for `rexSystemUnit`, the
+`enableMemoryfieldEmbed = true` default, and the heal instructions in
+`docs/hosts.md`, `docs/nix-migration.md` and this file.

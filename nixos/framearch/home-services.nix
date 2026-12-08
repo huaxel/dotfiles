@@ -230,6 +230,38 @@ in
     Install.WantedBy = [ "default.target" ];
   };
 
+  # The daily /tmp janitor. It was the last user unit still running from Arch:
+  # the script is in this repository, but the unit was never declared, so it
+  # survived the migration only because `~/.config/systemd/user` is shared.
+  # Report-only by design — it never deletes; the tool that owns a scratch
+  # directory decides that.
+  systemd.user.services.tmp-janitor = {
+    Unit = {
+      Description = "Report old scratch candidates (no deletion)";
+      Documentation = [ "file://${home}/dotfiles/scripts/tmp-janitor.sh" ];
+    };
+    Service = {
+      Type = "oneshot";
+      ExecStart = "${home}/dotfiles/scripts/tmp-janitor.sh";
+      # Scanning /tmp must never compete with a model load.
+      Nice = 10;
+      IOSchedulingClass = "idle";
+    };
+  };
+
+  systemd.user.timers.tmp-janitor = {
+    Unit = {
+      Description = "Daily /tmp janitor";
+      Documentation = [ "file://${home}/dotfiles/scripts/tmp-janitor.sh" ];
+    };
+    Timer = {
+      OnCalendar = "*-*-* 03:15:00";
+      RandomizedDelaySec = "15m";
+      Persistent = true;
+    };
+    Install.WantedBy = [ "timers.target" ];
+  };
+
   # Home Manager's collision check runs BEFORE the link phase, so ordering this
   # hook against `linkGeneration` is too late. From the pinned home-manager
   # (f06f91a, modules/files.nix): `checkLinkTargets` is
