@@ -74,10 +74,16 @@
         check systemctl is-enabled --quiet samba-smbd
         check systemctl is-enabled --quiet sshd
         check systemctl is-enabled --quiet llama-http-forward
+        echo "--- power, memory and scheduling (CachyOS parity) ---"
+        check systemctl is-active --quiet earlyoom
+        check systemctl is-active --quiet ananicy-cpp
+        check systemctl is-enabled --quiet cpufreq
         echo "--- fail-closed checks ---"
         not_listening 8001   # no tailnet -> embedding endpoint must stay dark
         not_listening 8000   # no /opt artifact -> no router
-        echo "--- failed units (only halo-box is expected) ---"
+        # halo-box has no /opt artifact in the image, and the Actions runners
+        # need ~/actions-runner-* state that a fresh VM home does not have.
+        echo "--- failed units (halo-box and the runners are expected) ---"
         systemctl --failed --no-pager --no-legend || true
         echo "--- remote-trial watchdog (no SSH here, so it must choose the fallback) ---"
         trial_out=$(/run/current-system/sw/bin/nixos-remote-trial --dry-run 2>&1)

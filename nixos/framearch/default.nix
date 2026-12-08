@@ -161,6 +161,32 @@ in
     SystemMaxUse = "2G";
   };
 
+  # --------------------------------------- power, memory, and scheduling
+  # Three things CachyOS tuned through system services that have no Home
+  # Manager equivalent. They are one decision, so they stay together: this is a
+  # workstation that loads 27 B models, not a laptop on battery.
+  #
+  # Governor: Arch ran cpupower.service, whose CachyOS default is `performance`.
+  # The kernel default here is the ACPI platform choice, which on this box
+  # reports `powersave` and keeps boost off.
+  powerManagement.cpuFreqGovernor = "performance";
+
+  # earlyoom kills before the kernel OOM killer lets the machine thrash.
+  # systemd-oomd does the same job against different thresholds, and two
+  # managers kill different processes for the same pressure, so only one stays
+  # enabled. Arch ran earlyoom.
+  services.earlyoom.enable = true;
+  systemd.oomd.enable = false;
+
+  # ananicy-cpp with the CachyOS rule set, which is the pair Arch ran: the
+  # package alone ships generic rules, and the rules package is what knows
+  # about the model loaders and compilers on this host.
+  services.ananicy = {
+    enable = true;
+    package = pkgs.ananicy-cpp;
+    rulesProvider = pkgs.ananicy-rules-cachyos;
+  };
+
   # --------------------------------------------------------- virtualisation
   virtualisation.docker.enable = true;
   virtualisation.libvirtd.enable = true;

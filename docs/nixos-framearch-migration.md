@@ -829,15 +829,26 @@ its own token-minting path and is left as separate work.
 | `cups.path` | `cups.socket` |
 | `snapper`, `grub-btrfs-snapper.path`, `cachyos-rate-mirrors.timer` | deliberately gone; NixOS generations replace them |
 
-**Genuine gaps, each one option away:**
+**Power, memory and scheduling, now declared** (`nixos/framearch/default.nix`,
+section "power, memory, and scheduling"):
 
-- **CPU governor.** This host runs `powersave`; Arch had `cpupower.service`
-  enabled. `powerManagement.cpuFreqGovernor` is the option.
-- **OOM handling.** `systemd-oomd` is active; Arch ran `earlyoom` with its
-  pre-emptive free-memory thresholds, which matters on a 62 GiB box that loads
-  27 B models. `services.earlyoom.enable` is the option.
-- **Scheduler policy.** `ananicy-cpp` was enabled on Arch; `services.ananicy`
-  exists here and is not declared.
+| Arch | Here | Note |
+|---|---|---|
+| `cpupower.service` | `powerManagement.cpuFreqGovernor = "performance"` → `cpufreq.service` | Verified in the built unit: `cpupower frequency-set --governor performance`. The governor value is CachyOS's default; the live Arch `/etc/default/cpupower` needs root, so it was not read back. |
+| `earlyoom.service` | `services.earlyoom.enable` | Generates `EARLYOOM_ARGS=-m10 -r3600 -s10`, nixpkgs' upstream defaults. Arch's own thresholds live in `/etc/default/earlyoom` on `@` and were likewise not read. |
+| `ananicy-cpp.service` | `services.ananicy` + `pkgs.ananicy-cpp` + `pkgs.ananicy-rules-cachyos` | The rules package is the CachyOS set, not the generic one: `niri` is in the parsed output. |
+
+`systemd.oomd.enable = false` goes with earlyoom. Two OOM managers apply the
+same pressure to different thresholds and kill different processes, so only one
+can be enabled; the build no longer carries `systemd-oomd.service`,
+`systemd-oomd.socket` or `/etc/systemd/oomd.conf`.
+
+Verified by running `ananicy-cpp dump rules` against the CachyOS rules plus the
+generated `ananicy.conf`: exit 0, 110 139 lines, config applied. The three
+packages are built and the system closure evaluates.
+
+**Still genuinely absent:**
+
 - **The ephemeral runner dispatcher.** `ci-jit-dispatcher@` plus the
   `aanbestedingen-runner-gc`/`-starter` timers minted one JIT runner per job for
   the `aanbestedingen-ephemeral` label. GitHub has already pruned those
@@ -846,7 +857,8 @@ its own token-minting path and is left as separate work.
   `podman` is not installed here and only docker is declared; if that container
   is still wanted it needs naming.
 
-Retiring CachyOS is therefore one change once those are decided: drop
+Retiring CachyOS is therefore one change once those two and the `ted`/`bda`
+patch decision are settled: drop
 `homeConfigurations."juan@framearch"`, delete subvolume `@` and `/EFI/cachyos`
 plus the chainload entry, then simplify the leftovers — the NixOS refusal branch
 in `nix-switch`, the `/usr/lib/systemd/user` default for `rexSystemUnit`, the
