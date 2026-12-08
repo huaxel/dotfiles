@@ -8,6 +8,15 @@ only disappears after the new one has been used for real.
 Status 2026-12-07: the system closure builds, boots headless in a VM, and
 passes the project gate. Nothing is installed, no partition was edited.
 
+Command blocks in this file are **bash**, because a script or an agent replays
+them. The interactive shell on these hosts is nushell, where they do not parse:
+wrap a block in `bash -c '...'`, or translate it. The differences that actually
+bite: `sleep` takes a unit in nu (`sleep 5sec`; bare `5` and `5s` are parse
+errors, while bash rejects `5sec` and accepts `5s`), `$(...)` is `(...)`,
+there is no `export` and no `set -euo pipefail`, and `$var` is a nu variable.
+Prefer a wait that needs no shell at all — `curl --retry-connrefused`,
+`systemctl status` — over a `sleep` that has to be spelled per shell.
+
 ## What is declared where
 
 | Concern | File |
