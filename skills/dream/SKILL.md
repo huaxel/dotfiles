@@ -1,6 +1,6 @@
 ---
 name: dream
-description: Dream pass for pi memory. Corrects MEMORY.md against daily logs and disk reality, distills recent dailies into durable entries, prunes the scratchpad, renders the project wiki from each project's memory INDEX (~/.pi/agent/memory/wiki/), and refreshes the MEMORY.md INDEX. Use when the user says "dream", "run the dream pass", asks to organize, clean up, or consolidate memory, or when an event trigger fires (project milestone landed, daily log >40KB, in-session memory correction revealed drift).
+description: Dream pass for pi memory. Corrects MEMORY.md against daily logs and disk reality, distills recent dailies into durable entries, prunes the scratchpad, renders the project wiki from each project's memory INDEX (~/.pi/agent/memory/wiki/), and refreshes the MEMORY.md INDEX. Run only when the user asks for a dream pass or memory consolidation. Suggest a pass after a project milestone lands, when a daily log exceeds 40 KB of undistilled work, or when an in-session memory correction reveals drift.
 ---
 
 # Dream pass
@@ -109,6 +109,6 @@ Run `qmd update && qmd embed` so changes are searchable.
 
 ## Cadence
 
-Event-driven, not clock-scheduled (owner decision 2026-11-08): run on project milestones, oversized daily logs, or detected drift. The LaunchAgent plist here (Sundays 09:00) is an unloaded optional artifact.
+Suggestions are event-driven, not clock-scheduled. Wait for the user to request the pass before running it. The LaunchAgent plist here (Sundays 09:00) is an unloaded optional artifact.
 
 Cross-machine: see `~/.pi/agent/memory/wiki/cross-machine.md`. Analyzers run per machine; the organizer is the single writer.
