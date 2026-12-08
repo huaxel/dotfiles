@@ -870,17 +870,37 @@ inputs below fails every 30 s rather than doing anything.
 | `gh` pinned to a store path | `gh_binary = ${pkgs.gh}/bin/gh`, the same shape the Arch config used. |
 | `physical_interface = enp191s0` | Still the LAN NIC name here (`ip -br addr`), so the pinned value holds. A rename would fail closed (no egress), not open. |
 
-### Three inputs only root can supply
+### The two artifacts are reconstructible, not lost
 
-1. `base.img` and `actions-runner.tar.gz` in `/var/lib/libvirt/images/aanbestedingen-runner/`,
-   with the pinned hashes (options `baseImageSha256` / `runnerTarSha256`). They
-   were host state on `@` and are **not** in the backup, which covered `/etc`,
-   `/opt` and the ESP only. Either copy them out of `@` or rebuild them and
-   update the two options.
-2. `/var/lib/aanbestedingen-runner/github-token`, root-owned, mode 0600, holding
-   the same fine-grained token (`Administration: read and write`, `Actions:
-   read`). Never declared in Nix.
-3. `services.framearchRunnerController.enable = true` plus `binary =` a
+They were host state on `@` and are not in the backup, which covered `/etc`,
+`/opt` and the ESP only. Both pinned hashes turned out to name public upstream
+files exactly, verified by hashing the downloads:
+
+| Pinned | Actually |
+|---|---|
+| `6a81c375…5bb4d2` | Ubuntu noble cloud image build **20260926**, untouched (597 MiB). Matches the publisher's `SHA256SUMS` and the `curl` download byte for byte. |
+| `af4b794c…a41d32` | `actions-runner-linux-x64-2.338.0.tar.gz`. Hashing the release asset reproduces it. |
+
+So no copy from `@` is needed:
+
+```bash
+sudo install -d -m 0750 -o root -g 949 /var/lib/libvirt/images/aanbestedingen-runner
+cd /var/lib/libvirt/images/aanbestedingen-runner
+sudo curl -fLO https://cloud-images.ubuntu.com/noble/20260926/noble-server-cloudimg-amd64.img
+sudo curl -fLo actions-runner.tar.gz \
+  https://github.com/actions/runner/releases/download/v2.338.0/actions-runner-linux-x64-2.338.0.tar.gz
+sudo mv noble-server-cloudimg-amd64.img base.img
+sudo sha256sum base.img actions-runner.tar.gz    # must equal the two pins above
+sudo chown root:949 base.img actions-runner.tar.gz && sudo chmod 0640 base.img actions-runner.tar.gz
+```
+
+### What still needs root
+
+1. `/var/lib/aanbestedingen-runner/github-token`, root-owned, mode 0600, holding
+   the fine-grained token (`Administration: read and write`, `Actions: read`).
+   Never declared in Nix. The owner created it once through
+   `infra/runner-controller/setup-credential.sh`, which is also how it rotates.
+2. `services.framearchRunnerController.enable = true` plus `binary =` a
    `cargo build --release` of `infra/runner-controller` (`nix shell nixpkgs#gcc
    -c cargo build --release`; it links against nothing unusual and builds in
    ~4 s).

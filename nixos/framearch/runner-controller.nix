@@ -148,13 +148,24 @@ in
     baseImageSha256 = lib.mkOption {
       type = lib.types.str;
       default = "6a81c37564db9b1ee84e141922625e1d7c5b389b99bb3c572e0243607d5bb4d2";
-      description = "Pinned hash from infra/runner-controller/config.sample.json.";
+      description = ''
+        Pinned hash from infra/runner-controller/config.sample.json. Provenance:
+        it is the unmodified Ubuntu noble cloud image build 20260926
+        (<https://cloud-images.ubuntu.com/noble/20260926/noble-server-cloudimg-amd64.img>),
+        verified by downloading the 597 MiB file and hashing it, and by matching
+        the publisher's own SHA256SUMS. The image is therefore reconstructible
+        rather than a lost artifact.
+      '';
     };
 
     runnerTarSha256 = lib.mkOption {
       type = lib.types.str;
       default = "af4b794c1bc41d73d40535e3fe092a39f9679cd8d965954c2aca25a05ca41d32";
-      description = "Pinned hash from infra/runner-controller/config.sample.json.";
+      description = ''
+        Pinned hash from infra/runner-controller/config.sample.json. Provenance:
+        it is actions-runner-linux-x64-2.338.0.tar.gz, verified by hashing the
+        downloaded release asset.
+      '';
     };
 
     physicalInterface = lib.mkOption {
