@@ -28,7 +28,8 @@
   "retry": {
     "provider": {
       "maxRetries": 0
-    }
+    },
+    "enabled": false
   },
   "packages": [
     "npm:pi-web-access",
