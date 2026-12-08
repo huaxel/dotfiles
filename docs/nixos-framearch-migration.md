@@ -246,7 +246,13 @@ boot repeats it. `nixos/framearch/remote-trial.nix` bounds that:
   after the target and keep `is-system-running` at "starting");
 * waits up to 10 minutes for any established inbound SSH connection, or any
   session systemd marks `Remote=yes`;
-* if none appears, resolves the firmware entry labelled `cachyos` **from
+* **also stands down when the host is simply reachable** — a tailnet IPv4
+  address *and* something listening on 22. This gate was added after the trial
+  succeeded: armed on "nobody connected" alone, an unattended reboot or a night
+  away would have handed the machine to the other system, whose `$HOME` now
+  belongs to NixOS. Being unreachable is the failure worth recovering from;
+  being idle is not;
+* if neither holds, resolves the firmware entry labelled `cachyos` **from
   `efibootmgr` output at run time** (never a hardcoded number), sets it as
   `BootNext`, and reboots. `BootOrder` is untouched, so the following boot
   returns to NixOS: a fallback, not a reversal.
@@ -258,11 +264,13 @@ nixos-remote-trial --dry-run                             # what would happen now
 FRAMEARCH_TRIAL_IGNORE_SESSIONS=1 nixos-remote-trial --dry-run   # while connected
 ```
 
-Measured: with a real session present it prints `decision=none
-reason=remote-session` and stands down; forced, it prints `decision=fallback
-label=cachyos bootnum=0005`, i.e. the lookup resolves this host's real firmware
-entry. In the VM (no sessions) it prints `decision=fallback ... bootnum=absent`,
-because the test VM boots legacy and has no EFI entries.
+Measured on the live host: `decision=none reason=remote-session` with a session
+present, `decision=none reason=reachable` with sessions forced off (so the new
+gate is what answered, not the session), and `decision=fallback
+label=cachyos bootnum=0005` when both are disabled — the lookup resolves this
+host's real firmware entry. In the VM, which has no tailnet address and no
+sessions, it prints `decision=fallback ... bootnum=absent`, because the test VM
+boots legacy and has no EFI entries.
 
 **Its limit, stated plainly:** it runs in userspace. If GRUB fails, the kernel
 panics, or the machine never reaches `multi-user.target`, nothing runs and the
@@ -626,6 +634,15 @@ Two things that do not work, both measured:
   while `linkGeneration` is `entryAfter [ "writeBoundary" ]`. A hook ordered
   before `linkGeneration` has already missed its window, which is exactly how
   the switch aborted twice on 2026-12-08 with the same message.
+
+The hook has three passes, all before `checkLinkTargets`. The second removes
+`*.wants/*` links that resolve nowhere (Arch's `systemd-tmpfiles-*` pointed into
+`/usr/lib/systemd/user`; the old profile's `memoryfield-embed` pointed into a
+garbage-collected store path). The third removes the **unit files** of the same
+class — store-pointing symlinks that resolve nowhere — which is what the
+`memoryfield-embed` unit itself needed once NixOS took the embedding port and
+the Home Manager profile stopped managing it. Measured on the real `$HOME`: the
+pass names that one link and leaves all 39 live unit links untouched.
 
 What works is `home.activation.cleanLegacyWants`
 (`lib.hm.dag.entryBefore [ "checkLinkTargets" ]`), which walks the

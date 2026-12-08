@@ -331,5 +331,26 @@ in
         $DRY_RUN_CMD ${pkgs.coreutils}/bin/rm -f "$link"
       fi
     done
+
+    # Third pass: the unit files those links pointed at. When a unit moves from
+    # the Home Manager profile to the system (memoryfield-embed did, once NixOS
+    # owned the port), the old profile stops managing its file, so
+    # linkGeneration never re-points it and the link outlives the store path it
+    # names. Scoped to store-pointing symlinks that resolve nowhere: a live link
+    # and a link into somewhere outside the store are both left alone.
+    for link in "$HOME"/.config/systemd/user/*.service \
+      "$HOME"/.config/systemd/user/*.timer \
+      "$HOME"/.config/systemd/user/*.socket \
+      "$HOME"/.config/systemd/user/*.path; do
+      [ -L "$link" ] || continue
+      [ -e "$link" ] && continue
+      target="$(${pkgs.coreutils}/bin/readlink "$link")"
+      case "$target" in
+        /nix/store/*)
+          $VERBOSE_ECHO "Removing dangling unit link $link (was: $target)"
+          $DRY_RUN_CMD ${pkgs.coreutils}/bin/rm -f "$link"
+          ;;
+      esac
+    done
   '';
 }

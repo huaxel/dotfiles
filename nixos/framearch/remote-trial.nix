@@ -12,9 +12,16 @@
 # once (`efibootmgr --bootnext`) and reboots. The boot order is untouched, so
 # the following boot returns to NixOS: a fallback, not a migration reversal.
 #
-# It arms on every boot on purpose. Deleting the module (or setting
-# enable = false) is the end state, once the trial is over; until then a power
-# cut while the operator is away should not strand the machine either.
+# Two conditions gate the fallback, and the second one matters now that the
+# trial has succeeded. Falling back needs BOTH no session AND an unreachable
+# host: no tailnet IPv4 address, or nothing listening on 22. Armed on "nobody
+# connected" alone, an unattended reboot — or simply being away from the
+# keyboard — would hand the machine to the other system, whose `$HOME` now
+# belongs to NixOS. A host that has its tailnet address and sshd listening is
+# reachable, so there is nothing to recover from and it stays put.
+#
+# It arms on every boot on purpose. Setting `enable = false` is the end state
+# once the other system is gone.
 { config, lib, pkgs, ... }:
 
 let
@@ -42,6 +49,16 @@ let
     # connection, or a session systemd itself knows came from the network.
     # The second test is what catches an SSH session that exists but whose
     # socket ss cannot attribute.
+    # The host side of reachability: a tailnet address plus sshd listening. This
+    # is what separates "nobody is connected right now" from "nobody can connect
+    # at all", and only the second is worth rebooting for.
+    reachable() {
+      local ip
+      ip="$(${pkgs.tailscale}/bin/tailscale ip -4 2>/dev/null | ${pkgs.coreutils}/bin/head -n1)"
+      [ -n "$ip" ] || return 1
+      ${pkgs.iproute2}/bin/ss -Hltn 'sport = :22' 2>/dev/null | "$GREP" -q .
+    }
+
     remote_session() {
       # Testing hook: lets the operator (and the VM test) ask what would happen
       # while they are, by definition, connected.
@@ -72,6 +89,8 @@ let
     decide() {
       if remote_session; then
         echo "decision=none reason=remote-session"
+      elif reachable; then
+        echo "decision=none reason=reachable"
       else
         local num
         num="$(fallback_bootnum)"
@@ -91,12 +110,16 @@ let
         ;;
     esac
 
-    echo "waiting up to ''${GRACE_MIN}min for a remote session before falling back to $FALLBACK_LABEL"
+    echo "waiting up to ''${GRACE_MIN}min for a reachable host or a remote session"
     waited=0
     limit=$(( GRACE_MIN * 60 ))
     while [ "$waited" -lt "$limit" ]; do
       if remote_session; then
         echo "remote session detected after ''${waited}s: keeping NixOS booted"
+        exit 0
+      fi
+      if reachable; then
+        echo "host reachable after ''${waited}s (tailnet address and sshd): keeping NixOS booted"
         exit 0
       fi
       sleep 5
@@ -136,9 +159,10 @@ in
       type = lib.types.ints.positive;
       default = 10;
       description = ''
-        How long to wait for an inbound SSH connection before rebooting into
-        `fallbackLabel`. Long enough for a normal reconnect, short enough that
-        a failed boot costs minutes rather than requiring physical access.
+        How long to wait for a remote session, or for the host to become
+        reachable (tailnet address plus sshd), before rebooting into
+        `fallbackLabel`. Long enough for a slow boot, short enough that a failed
+        boot costs minutes rather than requiring physical access.
       '';
     };
 
