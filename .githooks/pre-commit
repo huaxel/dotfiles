@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Pre-commit hook for local CI checks + auto-encrypting secrets
 # Runs before every commit:
 #   1. `just check-precommit` — fast syntax/config checks (<1s)
