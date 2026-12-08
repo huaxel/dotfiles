@@ -108,12 +108,23 @@ sudo rsync -aHAX --info=progress2 /home/juan/ "$backup/home/"
 sudo rsync -a /etc/ "$backup/etc/"
 sudo rsync -a /opt/ "$backup/opt/"
 test -r "$backup/home/.config/sops/age/keys.txt" || echo "AGE KEY MISSING"
-sudo chmod -R go-rwx "$backup"
+# Protect the backup WITHOUT rewriting the modes inside it: rsync -a and cp -a
+# preserve modes, so a recursive `chmod go-rwx` here becomes a broken restore.
+sudo chmod 700 "$backup"
 ```
 
 `/opt/halo-box` and `/opt/cachy-llama` have no source in this repository; the
 backup is their only copy. The age key is what makes the sops-managed files
 readable at all.
+
+**Do not `chmod -R go-rwx` a backup you intend to restore with `-a`.** Modes are
+metadata that `rsync -a` and `cp -a` faithfully reproduce, so stripping group and
+other access on the way in produces a tree that is unreadable to the service
+users who need it on the way out. This was measured on 2026-12-08: the restore
+left `/opt` at mode 700 root, so `halo-box`'s `test -x` on
+`/opt/halo-box/releases/.../bin/llama-server` failed as `juan` even though the
+binary was present and executable. Mode 700 on the backup's own root directory is
+sufficient protection: it blocks traversal by everyone but root.
 
 ### 2. Create the subvolume and install
 
@@ -299,10 +310,39 @@ paths, or prefix a command with
 ```bash
 sudo cp -a "$backup/opt/." /opt/
 sudo mkdir -p /etc/halo-box && sudo cp -a "$backup/etc/halo-box/." /etc/halo-box/
+# The units run as the login user, never root, so the restored tree has to be
+# traversable by it. `a+rX` adds read everywhere and execute only where it was
+# already set (directories, binaries): no model file becomes executable.
+sudo chmod 755 /opt
+sudo chmod -R a+rX /opt/halo-box /opt/cachy-llama /etc/halo-box
+sudo systemctl reset-failed halo-box
 sudo systemctl start memoryfield-embed halo-box
 systemctl status memoryfield-embed halo-box --no-pager
 ss -ltnp | grep -E ':(8000|8001)\b'
 ```
+
+`nixos/framearch/ai-stack.nix` also declares `d /opt 0755 root root -` through
+`systemd.tmpfiles`, and `halo-box`'s `ExecStartPre` names any path the service
+user cannot traverse instead of failing with a bare `status=1/FAILURE`.
+
+### Artifact contract (measured 2026-12-08)
+
+The Halo Box router is an external artifact, so what the unit must hand it was
+established by running the real binary, not by reading the old unit:
+
+| Part | Value | Why |
+|---|---|---|
+| release | `/opt/halo-box/releases/b024f48bf283-pcache-20261206-185045` | the older `ee30b949e8bf9827` (2026-11-02) rejects the current catalog: `option 'mmap' not recognized in preset 'Qwen3.8-27B'` |
+| preset | `/etc/halo-box/models.ini` | the catalog. `qwen35-4b.ini` is a legacy single-model preset for that older build and fails on this one |
+| models bind | `/mnt/ai_models/models` -> `/models` | the catalog names every model `/models/<dir>/...`; binding one model directory leaves the rest unresolvable |
+| port | `--port 8000` | honoured as given. An earlier note here claimed the preset overrides it, because CachyOS served 8000 while its unit said 8002; that was the Arch drop-in, not the preset |
+| interpreter | nix-ld | the binary asks for `/lib64/ld-linux-x86-64.so.2`, so `/run/current-system` must be bound in and `NIX_LD`/`NIX_LD_LIBRARY_PATH` set explicitly: `env -i` otherwise produces `[nix-ld] FATAL: original loader not found` |
+| libraries | `vulkan-loader`, `openssl_4_1` | `libvulkan.so.1`, and `libssl.so.4`: this build links OpenSSL 4 while the nix-ld set carries 3.x |
+| GPU | `/run/opengl-driver` bound, `/dev/dri` passed | the loader finds RADV without `VK_ICD_FILENAMES` |
+
+Verified end to end by running the unit's generated `ExecStart` unchanged:
+catalog on `127.0.0.1:8000`, then a chat completion with `Qwen3.5-4B` loaded on
+`Vulkan0` (RADV STRIX_HALO, Mesa 26.3.1) and streamed tokens back.
 
 ### 4. First boot result (2026-12-08)
 

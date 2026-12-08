@@ -23,6 +23,58 @@ let
   # one derivation keeps the two from drifting.
   memoryfieldEmbed = pkgs.callPackage ../../pkgs/llama-embed.nix { };
 
+  # A bare `test -x` reports nothing: systemd logs status=1/FAILURE and the
+  # operator has to guess. This names the path and the ancestor that blocks it,
+  # because the usual cause of "cannot execute" is a parent directory the
+  # service user cannot traverse, not the binary itself (restoring a backup that
+  # had been chmod'ed 700 produces exactly that).
+  haloBoxPreflight = pkgs.writeShellScript "halo-box-preflight" ''
+    set -eu
+    core=${pkgs.coreutils}/bin
+
+    mode() {
+      if [ -e "$1" ]; then
+        echo "$($core/stat -c '%a %U:%G' "$1")"
+      else
+        echo "missing"
+      fi
+    }
+
+    # Deepest ancestor the service user cannot traverse, or nothing.
+    blocker() {
+      d=$($core/dirname "$1")
+      while [ "$d" != "/" ]; do
+        if [ ! -x "$d" ]; then
+          echo "$d"
+          return 0
+        fi
+        d=$($core/dirname "$d")
+      done
+    }
+
+    fail=0
+
+    check() {
+      # $1 = test flag (x or r), $2 = path, $3 = what the unit needs it for
+      if test "-$1" "$2"; then return 0; fi
+      b=$(blocker "$2")
+      if [ -n "$b" ]; then
+        echo "halo-box: $3: '$2' is unreachable, because $b is $(mode "$b") and the service user ('${cfg.user}') needs x on every parent directory" >&2
+      else
+        echo "halo-box: $3: '$2' is $(mode "$2"); the service user ('${cfg.user}') needs it to be $1-able" >&2
+      fi
+      fail=1
+    }
+
+    check x ${lib.escapeShellArg "${cfg.haloBox.build}/bin/llama-server"} "cannot run the router"
+    check r ${lib.escapeShellArg cfg.haloBox.preset} "cannot read the model preset"
+
+    if [ "$fail" -ne 0 ]; then
+      echo "halo-box: fix the path above (see docs/nixos-framearch-migration.md, restore step) and restart." >&2
+      exit 1
+    fi
+  '';
+
   waitForPath = name: path: pkgs.writeShellScript "wait-for-${name}" ''
     set -eu
     attempts=0
@@ -57,25 +109,32 @@ in
       enable = lib.mkEnableOption "the external Halo Box router artifact";
       build = lib.mkOption {
         type = lib.types.str;
-        default = "/opt/halo-box/releases/ee30b949e8bf9827";
+        # The 2026-12-06 build. The older ee30b949e8bf9827 (2026-11-02) rejects
+        # the current catalog: `load-mode = mmap` is newer than that binary.
+        default = "/opt/halo-box/releases/b024f48bf283-pcache-20261206-185045";
         description = "Release directory of the Halo Box build (external artifact).";
       };
       preset = lib.mkOption {
         type = lib.types.str;
-        default = "/etc/halo-box/qwen35-4b.ini";
+        # The model *catalog*, not the legacy single-model preset: qwen35-4b.ini
+        # fails on this build with "option 'mmap' not recognized".
+        default = "/etc/halo-box/models.ini";
         description = "Model preset handed to the sandbox as /preset.ini.";
       };
       modelDir = lib.mkOption {
         type = lib.types.str;
-        default = "${aiMount}/models/models--unsloth--Qwen3.5-4B-GGUF";
+        # The whole model directory: the catalog addresses every model as
+        # /models/<dir>/..., i.e. relative to this bind.
+        default = "${aiMount}/models";
       };
       port = lib.mkOption {
         type = lib.types.port;
         default = 8000;
         description = ''
-          Port handed to llama-server. The preset in /etc/halo-box can override
-          it: CachyOS passed --port 8002 and the server still bound 8000, so
-          8000 (what LLAMA_BASE_URL targets) is the value that matters.
+          Port llama-server binds. It is honoured as given (measured
+          2026-12-08: `--port 8002` listened on 8002 with the current release
+          and catalog), so 8000 (what LLAMA_BASE_URL and the tailnet ingress
+          target) has to be passed explicitly rather than assumed.
         '';
       };
     };
@@ -89,6 +148,13 @@ in
 
   config = lib.mkMerge [
     {
+      # /opt holds the restored artifact tree and must be traversable by the
+      # service user. Restoring a backup that had been chmod'ed 700 leaves
+      # `/opt` at mode 700 root, which breaks every unit that runs a binary
+      # from under it with an unhelpful status=1/FAILURE. Declared so the next
+      # activation repairs it instead of the next incident.
+      systemd.tmpfiles.rules = [ "d /opt 0755 root root -" ];
+
       # CachyOS ran these as the login user with the GPU groups, never root:
       # Gemma-class models segfaulted in RADV as root on Strix Halo.
       systemd.services.memoryfield-embed = {
@@ -153,20 +219,35 @@ in
           Group = "users";
           SupplementaryGroups = [ "render" "video" "audio" ];
           ExecStartPre = [
-            "${pkgs.coreutils}/bin/test -x ${cfg.haloBox.build}/bin/llama-server"
-            "${pkgs.coreutils}/bin/test -r ${cfg.haloBox.preset}"
+            haloBoxPreflight
             (waitForPath "halo-box-models" cfg.haloBox.modelDir)
           ];
           # The Arch unit sandboxes the artifact with bubblewrap and a frozen
-          # environment. The binds are translated for NixOS: /nix replaces
-          # /usr+/lib, /lib64 and the Vulkan ICD directory only exist when
-          # nix-ld and hardware.graphics are on, hence *-try.
+          # environment, and on Arch /usr|/lib supplied the C++ runtime,
+          # OpenSSL and Vulkan. The artifact is a foreign, dynamically linked
+          # binary, so on NixOS those come from two places:
+          #
+          #   * nix-ld supplies the ELF interpreter: the binary asks for
+          #     /lib64/ld-linux-x86-64.so.2, nix-ld's shim is there, and it
+          #     execs the loader named by NIX_LD. Both live under
+          #     /run/current-system, so that path has to be bound in, and the
+          #     variables have to be set explicitly because `env -i` clears
+          #     them (measured: without it, "[nix-ld] FATAL: original loader
+          #     not found").
+          #   * LD_LIBRARY_PATH supplies what nix-ld's own set does not carry:
+          #     libvulkan.so.1, and libssl.so.4 (the 2026-12-06 build links
+          #     OpenSSL 4, which is `openssl_4_1` here, not the default 3.x).
+          #
+          # The AMD driver comes from /run/opengl-driver, which the Vulkan
+          # loader searches by itself (measured: RADV STRIX_HALO enumerated
+          # inside this sandbox without VK_ICD_FILENAMES).
           ExecStart = lib.concatStringsSep " " [
             "${pkgs.bubblewrap}/bin/bwrap"
             "--unshare-all --share-net --die-with-parent --new-session"
             "--ro-bind /nix /nix"
             "--ro-bind-try /etc /etc"
             "--ro-bind-try /lib64 /lib64"
+            "--ro-bind-try /run/current-system /run/current-system"
             "--ro-bind-try /run/opengl-driver /run/opengl-driver"
             "--ro-bind /sys /sys"
             "--proc /proc"
@@ -177,6 +258,9 @@ in
             "--ro-bind ${cfg.haloBox.preset} /preset.ini"
             "--tmpfs /tmp"
             "${pkgs.coreutils}/bin/env -i PATH=${pkgs.coreutils}/bin HOME=/tmp TMPDIR=/tmp XDG_CACHE_HOME=/tmp/.cache"
+            "NIX_LD=/run/current-system/sw/share/nix-ld/lib/ld.so"
+            "NIX_LD_LIBRARY_PATH=/run/current-system/sw/share/nix-ld/lib"
+            "LD_LIBRARY_PATH=${lib.makeLibraryPath [ pkgs.vulkan-loader pkgs.openssl_4_1 ]}"
             "/build/bin/llama-server --models-preset /preset.ini --host 127.0.0.1 --port ${toString cfg.haloBox.port}"
           ];
           Restart = "on-failure";

@@ -213,6 +213,21 @@ in
   };
   environment.localBinInPath = true;
 
+  # ------------------------------------------------- /bin compatibility
+  # Scripts that hard-code `#!/bin/bash` cannot run here: NixOS provisions only
+  # /bin/sh, and no package can create /bin/bash — packages land in the profile,
+  # never in /bin. envfs mounts /bin and /usr/bin as a FUSE view that resolves a
+  # name through the calling process's PATH; the fallback entry pins bash so a
+  # caller with a bare PATH still resolves it. This is for foreign scripts we do
+  # not own (installers, vendor hooks); this repo's own scripts use
+  # `#!/usr/bin/env bash` and do not depend on it.
+  services.envfs = {
+    enable = true;
+    extraFallbackPathCommands = ''
+      ln -s ${pkgs.bashInteractive}/bin/bash $out/bash
+    '';
+  };
+
   environment.systemPackages = with pkgs; [
     btrfs-progs
     curl
