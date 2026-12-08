@@ -531,12 +531,12 @@ These still run from hand-written units on CachyOS and will not exist after the
 switch. They are deliberately out of the system configuration until their
 `/usr/bin/...` paths are replaced with store paths:
 
-- user services: `aanbestedingen-api`, `framearch-datastore-http`,
-  `housing-evidence`, `hex-remote`, `rexume`, and the `aanbestedingen-*`
-  refresh timers. All of them need a runtime that is not in the store
-  (`/usr/bin/python3`, `~/.cargo/bin` + `just`, mise's node), so each needs a
-  real design decision rather than a path swap. The two `gas-meter-*` units are
-  transient (`systemd-run`), so they end at any reboot, not just this one;
+- user services: `aanbestedingen-api`, `housing-evidence`, `hex-remote`,
+  `rexume`, and the `aanbestedingen-*` refresh timers. All of them need a
+  runtime that is not in the store (`~/.cargo/bin` + `just`, mise's node), so
+  each needs a real design decision rather than a path swap. The two
+  `gas-meter-*` units are transient (`systemd-run`), so they end at any reboot,
+  not just this one;
 - GitHub Actions runners: five `actions.runner.huaxel-*` services plus the
   `ci-jit-dispatcher@` template. Re-registration needs a fresh token per repo,
   so this stays a manual step;
@@ -560,6 +560,33 @@ current path set including `datastore`).
 
 Careful reading `restic snapshots --latest`: it returns one snapshot **per path
 group**, not one overall, so a truncated list can look months out of date.
+
+## Ported: the datastore HTTP server
+
+`nixos/framearch/home-services.nix` owns `framearch-datastore-http`, the
+read-only view of `/home/juan/datastore` on the tailnet. Two changes from the
+hand-written unit, both for reasons measured here:
+
+- the tailnet address is resolved at start (`tailscale ip -4`) and retried for
+  60 s instead of hardcoding `--bind 100.116.127.30`, so a slow tailnet at boot
+  does not look like a service failure and an address change cannot silently
+  move the bind;
+- `python3` is the store's, not `/usr/bin/python3`.
+
+Verified before activation: `systemd-analyze verify --user` passes on the
+generated unit, and running the wrapper itself on a spare port
+(`PORT=8124`) bound the tailnet address and served the directory listing with
+HTTP 200.
+
+A finding worth keeping: that legacy unit was still **running** on the first
+NixOS boot. envfs resolved `/usr/bin/python3` through the unit's own `PATH` to
+the profile's python3.13, so a hand-written Arch unit worked on NixOS by
+accident. Nothing in a declarative diff shows that, which is the argument for
+porting the rest of them rather than relying on it.
+
+On activation the legacy file becomes `framearch-datastore-http.service.hm-backup`
+and the running process keeps its old command until
+`systemctl --user restart framearch-datastore-http`.
 
 `llama.cpp.service`'s Arch environment file (`etc/conf.d/llama.cpp`) and its
 pacman restore hook exist only to survive `pacman -Syu`; NixOS has neither
