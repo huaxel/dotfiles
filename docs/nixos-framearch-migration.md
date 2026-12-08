@@ -588,6 +588,36 @@ On activation the legacy file becomes `framearch-datastore-http.service.hm-backu
 and the running process keeps its old command until
 `systemctl --user restart framearch-datastore-http`.
 
+### Adopting a unit that was enabled imperatively
+
+`nixos-rebuild switch` aborted the first time with:
+
+```text
+Existing file '.../default.target.wants/framearch-datastore-http.service' would be clobbered
+```
+
+`home-manager.backupFileExtension` moves legacy *regular* files aside — that is
+why `*.hm-backup` files appeared for the restic port — but it will not touch a
+legacy `*.wants/*` symlink, because Home Manager links `default.target.wants/…`
+**before** the unit file the link points at: at check time the link still
+resolves to the Arch file, so it looks like a foreign file. The restic port only
+escaped this because `timers.target.wants/…` sorts *after*
+`framearch-restic.timer`.
+
+Two things that do not work, both measured:
+
+- `home.file."<that path>".force = true` — it replaces the systemd module's
+  entry, which is what carries `source`, and evaluation fails with "`source`
+  was accessed but has no value defined";
+- relying on the backup extension, for the ordering reason above.
+
+What works is removing the stale link before the link phase, which
+`home-services.nix` does with `home.activation.cleanLegacyWants`
+(`lib.hm.dag.entryBefore [ "linkGeneration" ]`), keeping any link that already
+resolves into the store. Verified on throwaway links: the legacy link is
+removed, a store-pointing one survives. Every later port of a unit CachyOS
+enabled with `systemctl --user enable` needs its path added to that list.
+
 `llama.cpp.service`'s Arch environment file (`etc/conf.d/llama.cpp`) and its
 pacman restore hook exist only to survive `pacman -Syu`; NixOS has neither
 pacman nor that problem, so they are intentionally absent.

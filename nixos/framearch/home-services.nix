@@ -70,4 +70,36 @@ in
     };
     Install.WantedBy = [ "default.target" ];
   };
+
+  # Home Manager moves a legacy *regular* file aside (`*.hm-backup`) but refuses
+  # to clobber a legacy `*.wants/*` symlink, and the reason is ordering: it
+  # links `default.target.wants/…` before the unit file that link points at, so
+  # when the check runs the link still resolves to the Arch file. Measured on
+  # 2026-12-08: `nixos-rebuild switch` aborted with "Existing file
+  # '…/default.target.wants/framearch-datastore-http.service' would be
+  # clobbered". The restic port escaped it only because
+  # `timers.target.wants/…` sorts after `framearch-restic.timer`.
+  #
+  # Declaring `home.file.<that path>.force = true` does NOT work: it replaces
+  # the systemd module's entry (which holds the `source`) instead of merging
+  # with it, and evaluation fails on a missing `source`. Removing the stale
+  # link before the link phase is the fix that holds, and every later port of a
+  # unit CachyOS enabled imperatively needs its path added to this list.
+  home.activation.cleanLegacyWants = lib.hm.dag.entryBefore [ "linkGeneration" ] ''
+    for link in \
+      "$HOME/.config/systemd/user/default.target.wants/framearch-datastore-http.service"
+    do
+      if [ -L "$link" ]; then
+        target="$(${pkgs.coreutils}/bin/readlink -f "$link" || true)"
+        case "$target" in
+          # Already ours (a store path): leave it, activation only re-points it.
+          /nix/store/*) ;;
+          *)
+            $VERBOSE_ECHO "Removing stale wants link $link (was: $target)"
+            $DRY_RUN_CMD rm -f "$link"
+            ;;
+        esac
+      fi
+    done
+  '';
 }
