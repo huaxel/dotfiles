@@ -4,13 +4,13 @@
 # The bar for a port: the service must be provable here without watching it
 # for a week. `framearch-datastore-http` qualifies — it is one python3 stdlib
 # process, it reads nothing but a directory, and it can be exercised with a
-# single curl.
+# single curl. `hex-remote` qualifies too: it is a foreign binary in a sandbox
+# whose readiness handshake is observable and whose port is checkable.
 #
 # Not listed here, because each needs a decision rather than a path swap:
-# `aanbestedingen-api` (cargo + just + an API token), `hex-remote` (python plus
-# a model download), `housing-evidence` (mise-managed node dev server),
-# `rexume` (hardcodes `--rex /usr/bin/rex`), and the five GitHub Actions
-# runners (each needs a fresh registration token).
+# `aanbestedingen-api` (cargo + just + an API token), `housing-evidence`
+# (mise-managed node dev server), `rexume` (hardcodes `--rex /usr/bin/rex`),
+# and the five GitHub Actions runners (each needs a fresh registration token).
 #
 # One thing this file does NOT do: the legacy unit in the shared `$HOME` keeps
 # running until the activation replaces it and the service is restarted. On
@@ -43,6 +43,69 @@ let
     echo "Tailscale IPv4 address did not become available; not binding anywhere else" >&2
     exit 1
   '';
+
+  # Hex remote dictation. The artifact under ~/.local/share/hex-remote is
+  # external and not reproducible here: a 73 MB Arch-built Rust binary, a
+  # vendored libopenblas, and a 707 MB Parakeet model plus the state from the
+  # paired iPhone. Only the sandbox that Arch's /usr supplied is replaced.
+  #
+  # What Arch's run.sh got from the distro and NixOS does not have, measured by
+  # running the binary rather than reading its script:
+  #   * the ELF interpreter /lib64/ld-linux-x86-64.so.2 — nix-ld's shim lives
+  #     there, and it execs the loader named by NIX_LD, so /run/current-system
+  #     must be bound in and both variables must be set explicitly: the script
+  #     runs under `--clearenv`, which strips them. Without this the process
+  #     dies in exec (the same failure the Halo Box unit had).
+  #   * libvulkan.so.1, libssl.so.3, libcrypto.so.3, libxkbcommon.so.0,
+  #     libasound.so.2 and libstdc++ from /usr/lib, and libgfortran.so.5 for the
+  #     vendored OpenBLAS (found by running it: "error while loading shared
+  #     libraries: libgfortran.so.5"). This build links OpenSSL *3*, unlike the
+  #     Halo Box router which needs 4.
+  #   * /etc/ssl, /etc/resolv.conf and /etc/hosts, which on NixOS are symlinks
+  #     into /run; binding all of /etc read-only covers them, and the resolver
+  #     also needs /run/systemd/resolve.
+  hexRemoteDir = "${home}/.local/share/hex-remote";
+
+  hexRemoteLibs = lib.makeLibraryPath [
+    pkgs.vulkan-loader
+    pkgs.openssl
+    pkgs.libxkbcommon
+    pkgs.alsa-lib
+    pkgs.stdenv.cc.cc.lib
+    pkgs.gfortran.cc.lib
+  ];
+
+  # Installed as $dir/run.sh, which is the file upstream's start.py spawns as
+  # its own sibling; start.py, bin/, lib/, data/ and home/ stay untouched.
+  # The artifact path is baked in rather than derived from $0: the installed
+  # file is a symlink into the store, so $0 names the store directory.
+  hexRemoteSandbox = pkgs.writeShellScript "hex-remote-run" ''
+    set -eu
+    D=${lib.escapeShellArg hexRemoteDir}
+    if [ "$#" -eq 0 ]; then
+      set -- service --embedded
+    fi
+    exec ${pkgs.bubblewrap}/bin/bwrap \
+      --unshare-all --share-net --die-with-parent --new-session \
+      --ro-bind /nix /nix \
+      --ro-bind /etc /etc \
+      --ro-bind-try /lib64 /lib64 \
+      --ro-bind /run/current-system /run/current-system \
+      --ro-bind /run/opengl-driver /run/opengl-driver \
+      --ro-bind-try /run/systemd/resolve /run/systemd/resolve \
+      --proc /proc --dev /dev --dev-bind-try /dev/dri /dev/dri --ro-bind /sys /sys \
+      --tmpfs /tmp \
+      --ro-bind "$D/bin" /work/bin --ro-bind "$D/lib" /work/lib \
+      --bind "$D/data" /work/data --bind "$D/home" /work/home \
+      --chdir /work --clearenv \
+      --setenv PATH ${pkgs.coreutils}/bin --setenv HOME /work/home \
+      --setenv LD_LIBRARY_PATH "/work/lib:${hexRemoteLibs}" \
+      --setenv NIX_LD /run/current-system/sw/share/nix-ld/lib/ld.so \
+      --setenv NIX_LD_LIBRARY_PATH "/run/current-system/sw/share/nix-ld/lib:${hexRemoteLibs}" \
+      --setenv HEX_APPLICATION_SUPPORT_DIR /work/data \
+      --setenv HEX_REMOTE_PORT 47839 --setenv RUST_LOG info \
+      /work/bin/hex "$@"
+  '';
 in
 {
   systemd.user.services.framearch-datastore-http = {
@@ -71,6 +134,46 @@ in
     Install.WantedBy = [ "default.target" ];
   };
 
+  # The only file inside the artifact directory that NixOS owns. Mode 0755 so
+  # the supervisor's `subprocess.Popen` can exec it; the existing Arch script is
+  # moved aside by home-manager.backupFileExtension (a regular file, unlike the
+  # wants symlinks that aborted activation twice).
+  home.file.".local/share/hex-remote/run.sh" = {
+    source = hexRemoteSandbox;
+    executable = true;
+  };
+
+  systemd.user.services.hex-remote = {
+    Unit = {
+      Description = "Hex remote dictation (Parakeet v3)";
+      StartLimitIntervalSec = 120;
+      StartLimitBurst = 5;
+    };
+    Service = {
+      # start.py is upstream's supervisor: it spawns run.sh, waits for the
+      # single readiness line on stdout, notifies systemd, then drains that pipe
+      # so the handoff's authentication token never reaches the journal. Running
+      # it under the store's python3 also replaces the Arch `/usr/bin/python3`,
+      # which on NixOS only existed when envfs happened to resolve it.
+      Type = "notify";
+      NotifyAccess = "main";
+      ExecStartPre = "${pkgs.coreutils}/bin/test -x ${hexRemoteDir}/bin/hex";
+      ExecStart = "${pkgs.python3}/bin/python3 ${hexRemoteDir}/start.py";
+      Restart = "on-failure";
+      RestartSec = 3;
+      TimeoutStartSec = 60;
+      TimeoutStopSec = 25;
+      KillMode = "mixed";
+      UMask = "0077";
+      NoNewPrivileges = true;
+      PrivateTmp = true;
+      MemoryHigh = "6G";
+      MemoryMax = "8G";
+      TasksMax = 256;
+    };
+    Install.WantedBy = [ "default.target" ];
+  };
+
   # Home Manager's collision check runs BEFORE the link phase, so ordering this
   # hook against `linkGeneration` is too late. From the pinned home-manager
   # (f06f91a, modules/files.nix): `checkLinkTargets` is
@@ -89,9 +192,9 @@ in
   # So this removes exactly the links *this generation* is about to create,
   # taken from the new generation's own `home-files` tree, and only where the
   # existing link resolves outside the store. Nothing else is touched: links
-  # for units Home Manager does not own stay put, because four unported units
-  # (`aanbestedingen-api`, `hex-remote`, `housing-evidence`, `rexume`) are still
-  # enabled that way and deleting their links would silently disable them. That
+  # for units Home Manager does not own stay put, because three unported units
+  # (`aanbestedingen-api`, `housing-evidence`, `rexume`) are still enabled that
+  # way and deleting their links would silently disable them. That
   # also means a later port needs no edit here.
   home.activation.cleanLegacyWants = lib.hm.dag.entryBefore [ "checkLinkTargets" ] ''
     if newGenFiles="$(${pkgs.coreutils}/bin/readlink -e "$newGenPath/home-files")"; then

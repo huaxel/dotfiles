@@ -543,10 +543,10 @@ These still run from hand-written units on CachyOS and will not exist after the
 switch. They are deliberately out of the system configuration until their
 `/usr/bin/...` paths are replaced with store paths:
 
-- user services: `aanbestedingen-api`, `housing-evidence`, `hex-remote`,
-  `rexume`, and the `aanbestedingen-*` refresh timers. All of them need a
-  runtime that is not in the store (`~/.cargo/bin` + `just`, mise's node), so
-  each needs a real design decision rather than a path swap. The two
+- user services: `aanbestedingen-api`, `housing-evidence`, `rexume`, and the
+  `aanbestedingen-*` refresh timers. All of them need a runtime that is not in
+  the store (`~/.cargo/bin` + `just`, mise's node), so each needs a real design
+  decision rather than a path swap. The two
   `gas-meter-*` units are transient (`systemd-run`), so they end at any reboot,
   not just this one;
 - GitHub Actions runners: five `actions.runner.huaxel-*` services plus the
@@ -635,10 +635,10 @@ symlink resolving outside the store. Two consequences worth keeping:
 
 - a link already pointing into the store is left alone, because
   `linkGeneration` only re-points it;
-- links for units Home Manager does **not** own are never touched. Four units
-  are still enabled that way (`aanbestedingen-api`, `hex-remote`,
-  `housing-evidence`, `rexume`), and deleting their links would silently
-  disable them. It also means a later port needs no edit here.
+- links for units Home Manager does **not** own are never touched. Three units
+  are still enabled that way (`aanbestedingen-api`, `housing-evidence`,
+  `rexume`), and deleting their links would silently disable them. It also
+  means a later port needs no edit here.
 - links that resolve **nowhere** are removed as well. Adopting a unit is not the
   only way a stale link appears: Arch's systemd shipped `systemd-tmpfiles-*` in
   `/usr/lib/systemd/user`, and the pre-migration Home Manager generation lived in
@@ -650,8 +650,8 @@ symlink resolving outside the store. Two consequences worth keeping:
 Verified with the real scripts rather than by inspection: taking
 `check-link-targets.sh` and the hook verbatim from the built generation, a
 throwaway `$HOME` with the legacy link exits 1 with "would be clobbered" before
-the hook and 0 after it, the `hex-remote` link survives, and a store-pointing
-`rex` link survives.
+the hook and 0 after it, the link of a unit Home Manager does not own (the
+then-unported `hex-remote`) survives, and a store-pointing `rex` link survives.
 
 One trap that cost a cycle: the hook first used `${pkgs.coreutils}/bin/find`.
 coreutils ships no `find`, so the process substitution fails silently, every
@@ -661,3 +661,49 @@ hook did nothing. It is `pkgs.findutils`.
 `llama.cpp.service`'s Arch environment file (`etc/conf.d/llama.cpp`) and its
 pacman restore hook exist only to survive `pacman -Syu`; NixOS has neither
 pacman nor that problem, so they are intentionally absent.
+
+
+## Ported: Hex remote dictation (external artifact)
+
+`nixos/framearch/home-services.nix` owns `hex-remote`. The artifact under
+`~/.local/share/hex-remote` is deliberately **not** reproducible here: a 73 MB
+Arch-built Rust binary, a vendored `libopenblas`, a 707 MB Parakeet model, and
+the pairing state from the iPhone (`remote.json`). Only the sandbox that Arch's
+`/usr` supplied is replaced, because that is the only part NixOS cannot provide.
+
+Upstream `start.py` stays: it is the supervisor that spawns the sandbox, waits
+for one readiness line, notifies systemd, then drains the pipe so the handoff's
+authentication token never reaches the journal. It runs under the store's
+`python3` (3.14), which also retires the Arch `/usr/bin/python3` that only
+worked when envfs happened to resolve it. The file NixOS takes over is
+`run.sh`, installed into the artifact directory by Home Manager; the Arch copy
+becomes `run.sh.hm-backup`.
+
+What the foreign binary needed, established by running it rather than reading
+its script:
+
+- **nix-ld**, exactly as for the Halo Box router: the ELF interpreter
+  `/lib64/ld-linux-x86-64.so.2` is nix-ld's shim, it execs the loader named by
+  `NIX_LD`, so `/run/current-system` must be bound into the sandbox and both
+  variables set explicitly — `--clearenv` strips them.
+- **`libgfortran.so.5`**, needed by the vendored OpenBLAS and not in nix-ld's
+  own set: the binary failed with "error while loading shared libraries" until
+  `pkgs.gfortran.cc.lib` was added.
+- `libvulkan.so.1`, `libssl.so.3`/`libcrypto.so.3`, `libxkbcommon`, ALSA and the
+  C++ runtime from `/usr/lib`. This build links OpenSSL **3**, unlike the Halo
+  Box release which needs 4.
+- `/etc`, bound read-only, which covers `/etc/ssl` and the `resolv.conf`/`hosts`
+  symlinks; the resolver additionally needs `/run/systemd/resolve`.
+
+Verified before activation: the generated unit passes
+`systemd-analyze verify --user`, and upstream `start.py` — resolved from the
+store, spawning the installed `run.sh` symlink — reached readiness, printed
+**zero bytes** on stdout (the token stays out of the journal), and bound
+`127.0.0.1:47839`.
+
+The tailnet side is not this unit's: `tailscale serve --tcp 47839` (held by
+root, therefore invisible in `ss -ltnp` for an unprivileged user) forwards the
+tailnet address to that loopback listener. That is the existing pairing path and
+was left untouched — which is also why a leftover listener on
+`100.116.127.30:47839` is not a leak, and why `bind()` on that address from a
+normal process fails while the service still starts.
