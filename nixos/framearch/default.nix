@@ -18,6 +18,9 @@ in
     ./remote-trial.nix
     # The four self-hosted runners whose credentials survived the migration.
     ./actions-runners.nix
+    # The ephemeral CI runner controller that serves the `aanbestedingen-ephemeral`
+    # label. Declared disabled: it needs three root-owned inputs first.
+    ./runner-controller.nix
   ];
 
   # The live host serves the model catalog from the external Halo Box build;

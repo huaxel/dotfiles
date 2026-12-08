@@ -813,6 +813,52 @@ service there would idle or race the dispatcher; porting the dispatcher needs
 its own token-minting path and is left as separate work.
 
 
+## Declared: the ephemeral CI runner controller
+
+`aanbestedingen` asks for `[self-hosted, linux, x64, aanbestedingen-ephemeral]`
+in `ci.yml`, and the controller that minted one JIT runner per job lived in
+Arch's systemd. GitHub reports **`total_count: 0`** runners for that repository,
+so its CI has no capacity until this runs.
+
+`nixos/framearch/runner-controller.nix` declares the whole thing: the three
+`aanbestedingen-runner*` services, the `-starter` (30 s) and `-gc` (1 min)
+timers, `/etc/aanbestedingen-runner/config.json` rendered from options, the
+`/var/lib` directories, and the `aci-qemu` account (uid/gid 949) the domain XML
+labels statically. It is **disabled by default** because enabling it without the
+inputs below fails every 30 s rather than doing anything.
+
+### What it needed, measured
+
+| Arch assumption | Here |
+|---|---|
+| `/usr/bin/{virsh,nft,iptables,qemu-img,xorriso,ssh-keygen,mkfifo,systemctl,…}` | The crate calls those absolute paths. `services.envfs` resolves them from the **caller's** PATH, so the unit's PATH is the fix and no patching is needed. Verified in a real unit: with `PATH` = coreutils only, `/usr/bin/mkfifo` runs and `/usr/bin/virsh` does not; with the declared PATH, all of `virsh` 12.8.0, `nft` 1.1.7, `iptables` 1.8.13, `qemu-img` 11.1.2 and `xorriso` 1.5.8 resolve. |
+| `iptables` writing to the host firewall | `pkgs.iptables`' `bin/iptables` resolves to `xtables-nft-multi`; the unit reports `iptables v1.8.13 (nf_tables)`. The legacy backend would have left the guest isolation silently unapplied against this host's nftables firewall. |
+| `qemu` on PATH for `qemu-img` | `qemu-utils`, not `qemu`: only `qemu-img` is called, and the full package drags every target's firmware into the closure. |
+| `gh` pinned to a store path | `gh_binary = ${pkgs.gh}/bin/gh`, the same shape the Arch config used. |
+| `physical_interface = enp191s0` | Still the LAN NIC name here (`ip -br addr`), so the pinned value holds. A rename would fail closed (no egress), not open. |
+
+### Three inputs only root can supply
+
+1. `base.img` and `actions-runner.tar.gz` in `/var/lib/libvirt/images/aanbestedingen-runner/`,
+   with the pinned hashes (options `baseImageSha256` / `runnerTarSha256`). They
+   were host state on `@` and are **not** in the backup, which covered `/etc`,
+   `/opt` and the ESP only. Either copy them out of `@` or rebuild them and
+   update the two options.
+2. `/var/lib/aanbestedingen-runner/github-token`, root-owned, mode 0600, holding
+   the same fine-grained token (`Administration: read and write`, `Actions:
+   read`). Never declared in Nix.
+3. `services.framearchRunnerController.enable = true` plus `binary =` a
+   `cargo build --release` of `infra/runner-controller` (`nix shell nixpkgs#gcc
+   -c cargo build --release`; it links against nothing unusual and builds in
+   ~4 s).
+
+Before flipping `enable`, the crate's own gate is `check-config`; it refuses to
+run under any uid but root, so run it as root once the three exist:
+
+```bash
+sudo /path/to/aanbestedingen-runner-controller check-config --config /etc/aanbestedingen-runner/config.json
+```
+
 ## Before deleting CachyOS: what it still provides
 
 `@` is still on the disk and still bootable. This is the measured gap list as of
@@ -849,16 +895,15 @@ packages are built and the system closure evaluates.
 
 **Still genuinely absent:**
 
-- **The ephemeral runner dispatcher.** `ci-jit-dispatcher@` plus the
-  `aanbestedingen-runner-gc`/`-starter` timers minted one JIT runner per job for
-  the `aanbestedingen-ephemeral` label. GitHub has already pruned those
-  registrations, so nothing is silently broken, but the automation is gone.
 - **podman.** One container scope was running on Arch (`podman-pause-…`).
-  `podman` is not installed here and only docker is declared; if that container
-  is still wanted it needs naming.
+  `podman` is not installed here and only docker is declared, and nothing in
+  this repository references it, so the scope had no declared consumer. If that
+  container is still wanted it needs naming.
+- **The ephemeral runner controller** is now *declared but not enabled*; it
+  needs three root-owned inputs first. See the next section.
 
-Retiring CachyOS is therefore one change once those two and the `ted`/`bda`
-patch decision are settled: drop
+Retiring CachyOS is therefore one change once that container question and the
+`ted`/`bda` patch decision are settled: drop
 `homeConfigurations."juan@framearch"`, delete subvolume `@` and `/EFI/cachyos`
 plus the chainload entry, then simplify the leftovers — the NixOS refusal branch
 in `nix-switch`, the `/usr/lib/systemd/user` default for `rexSystemUnit`, the
