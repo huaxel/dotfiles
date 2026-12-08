@@ -362,6 +362,10 @@ in
   # plus hand-made links, so a fresh host had no `eventlog` at all.
   home.file.".local/bin/eventlog".source = config.lib.file.mkOutOfStoreSymlink
     "${config.home.homeDirectory}/dotfiles/pi/agent/scripts/eventlog";
+  # Retires branches already landed on the base after agent work (dry run by
+  # default); the worktrees and branch-and-release skills call it by bare name.
+  home.file.".local/bin/git-sweep".source = config.lib.file.mkOutOfStoreSymlink
+    "${config.home.homeDirectory}/dotfiles/bin/git-sweep";
   # Codex's shared daemon prevents Rexume from identifying the pane's agent.
   # The launcher changes only Rex terminals, and macOS uses Homebrew's binary.
   home.file.".local/bin/codex" = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {

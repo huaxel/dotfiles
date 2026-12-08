@@ -13,6 +13,8 @@ Git work is where an otherwise correct change quietly loses data. Establish stat
 
 Before deciding anything, gather: current branch and its upstream tracking, `git status --porcelain` including untracked files, `git worktree list`, `git branch -vv`, branches with no upstream, branches already merged into the default branch, and any stash entries. Confirm the repository's default branch instead of assuming `main`.
 
+Run `git-sweep` (dry run) first: its `retire` rows are mechanically landed and need no per-branch analysis; judge only the `keep` rows. For uncommitted work or a branch whose owner is unclear, find the session that made it with `eventlog search <path-or-branch>` (run `eventlog index` first if it reports no index) and read its final message; it usually says whether the work was finished.
+
 Treat state you did not create as someone else's: other worktrees, other agents' branches, and uncommitted changes you cannot explain. Report them. Do not delete, reset, or clean them without explicit authorization for that specific action.
 
 ## Judge each branch

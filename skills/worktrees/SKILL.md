@@ -47,6 +47,8 @@ Record `.block_ids[0]` and, for a new tab, `.window_id`. Check `rex block call -
 
 ## Preserve work and clean up
 
+After landing anything on the default branch, run `git-sweep -C "$repo"` (dry run) and report its `retire` rows; it lists branches whose tip is already on the base or whose merge would not change it, and skips branches checked out in a worktree. Delete with `git-sweep --apply` only when branch deletion is authorized. Rows it keeps need judgment, not deletion.
+
 Report the branch, checkout path, pane ID if applicable, and remaining work. Leave dirty or unreviewed checkouts alone, including any ignored files worth preserving. Don't close an agent with work or a question pending. Closing a Rex pane does not remove a worktree, and direct `wt remove` is not a request to close a Rex session.
 
 Only after the user authorizes removal, confirm no active process needs the checkout and recheck the selected non-main path, branch, and `HEAD` against the approved target. Remove by absolute path from a surviving checkout; retain the branch unless its deletion was separately authorized:
