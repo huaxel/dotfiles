@@ -932,6 +932,45 @@ nixos-switch host="":
     fi
     exec sudo nixos-rebuild switch --flake "{{dotfiles-dir}}#$host"
 
+# Stage the ephemeral runner's two artifacts and install them root-only.
+# Both are public upstream files; their pins are checked before and after the
+# install, and the staged copies are reused so a retry costs nothing. Only the
+# fine-grained token is missing after this, and that is a credential: see
+# docs/nixos-framearch-migration.md.
+nixos-runner-artifacts:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    stage="${XDG_CACHE_HOME:-$HOME/.cache}/runner-artifacts"
+    dest=/var/lib/libvirt/images/aanbestedingen-runner
+    base_url=https://cloud-images.ubuntu.com/noble/20260926/noble-server-cloudimg-amd64.img
+    runner_url=https://github.com/actions/runner/releases/download/v2.338.0/actions-runner-linux-x64-2.338.0.tar.gz
+    base_sha=6a81c37564db9b1ee84e141922625e1d7c5b389b99bb3c572e0243607d5bb4d2
+    runner_sha=af4b794c1bc41d73d40535e3fe092a39f9679cd8d965954c2aca25a05ca41d32
+    mkdir -p "$stage"
+    [ -f "$stage/base.img" ] || {
+        echo "→ base.img (597 MiB, Ubuntu noble 20260926)"
+        curl -fsSL -o "$stage/base.img" "$base_url"
+    }
+    [ -f "$stage/actions-runner.tar.gz" ] || {
+        echo "→ actions-runner-linux-x64-2.338.0.tar.gz"
+        curl -fsSL -o "$stage/actions-runner.tar.gz" "$runner_url"
+    }
+    printf '%s  %s\n%s  %s\n' \
+        "$base_sha" "$stage/base.img" \
+        "$runner_sha" "$stage/actions-runner.tar.gz" | sha256sum -c -
+    sudo install -d -m 0750 -o root -g 949 "$dest"
+    sudo install -m 0640 -o root -g 949 "$stage/base.img" "$dest/base.img"
+    sudo install -m 0640 -o root -g 949 \
+        "$stage/actions-runner.tar.gz" "$dest/actions-runner.tar.gz"
+    # Verify what actually landed, not what was staged.
+    for pair in "base.img $base_sha" "actions-runner.tar.gz $runner_sha"; do
+        set -- $pair
+        got=$(sudo sha256sum "$dest/$1" | cut -d" " -f1)
+        [ "$got" = "$2" ] || { echo "❌ $1 landed with hash $got" >&2; exit 1; }
+        echo "  ✅ $1"
+    done
+    echo "✅ runner artifacts installed in $dest"
+
 # Validate and activate one Home Manager profile.
 # Profile is the flake's host key, not the OS hostname:
 # framearch-juan -> juan@framearch.

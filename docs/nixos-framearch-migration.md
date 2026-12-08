@@ -884,15 +884,15 @@ files exactly, verified by hashing the downloads:
 So no copy from `@` is needed:
 
 ```bash
-sudo install -d -m 0750 -o root -g 949 /var/lib/libvirt/images/aanbestedingen-runner
-cd /var/lib/libvirt/images/aanbestedingen-runner
-sudo curl -fLO https://cloud-images.ubuntu.com/noble/20260926/noble-server-cloudimg-amd64.img
-sudo curl -fLo actions-runner.tar.gz \
-  https://github.com/actions/runner/releases/download/v2.338.0/actions-runner-linux-x64-2.338.0.tar.gz
-sudo mv noble-server-cloudimg-amd64.img base.img
-sudo sha256sum base.img actions-runner.tar.gz    # must equal the two pins above
-sudo chown root:949 base.img actions-runner.tar.gz && sudo chmod 0640 base.img actions-runner.tar.gz
+just nixos-runner-artifacts      # download, verify, install root-only
 ```
+
+The recipe stages both files in `~/.cache/runner-artifacts` (reused on a retry),
+checks the two pins before installing, `sudo install`s them `root:949` mode 0640
+into `/var/lib/libvirt/images/aanbestedingen-runner/`, then hashes what landed
+rather than what was staged. Measured: the staged copies verify, and the recipe
+stops at the first privileged step with sudo's "a terminal is required" when run
+without one, so nothing is installed by accident.
 
 ### What still needs root
 
