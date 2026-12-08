@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # shellcheck disable=SC2015
 #
 # compact-wsl.sh — Compact WSL2 VHDX without admin rights

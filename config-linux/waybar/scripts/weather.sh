@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # weather.sh - Fetches weather from wttr.in and formats for Waybar
 
 # Cache file

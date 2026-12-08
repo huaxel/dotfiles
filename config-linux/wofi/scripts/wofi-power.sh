@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 
 entries="Lock\nLogout\nSuspend\nReboot\nShutdown"
 

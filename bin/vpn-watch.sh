@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # vpn-watch.sh — Monitor Azure VPN (Qlik-Env) and auto-reconnect from WSL
 # Uses the Windows VPN client via PowerShell, since WSL can use the VPN tunnel directly
 # (eth4 in mirrored networking mode)

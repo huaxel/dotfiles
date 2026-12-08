@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Bootstrap script for new machines.
 # Usage: git clone <repo> ~/dotfiles && cd ~/dotfiles && ./bootstrap.sh
 #

@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Sketchybar-style app icon for focused window
 # Maps app_id to Nerd Font icons
 

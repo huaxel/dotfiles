@@ -1,4 +1,4 @@
-#!/bin/bash
+#!/usr/bin/env bash
 # Custom workspace indicator for Waybar - always shows 10 workspaces
 # Mimics macOS Dock spaces. Niri-only (via `niri msg`).
 
