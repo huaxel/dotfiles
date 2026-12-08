@@ -3,6 +3,10 @@
 
   inputs = {
     nixpkgs.url = "github:NixOS/nixpkgs/nixos-unstable";
+    nixos-wsl = {
+      url = "github:nix-community/NixOS-WSL/main";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
 
     home-manager = {
       url = "github:nix-community/home-manager";
@@ -30,7 +34,7 @@
     rex.url = "https://pkgs.superlogical.com/rex/nix/preview.tar.gz";
   };
 
-  outputs = { nixpkgs, home-manager, sops-nix, nixgl, noctalia, rex, ... }:
+  outputs = { nixpkgs, nixos-wsl, home-manager, sops-nix, nixgl, noctalia, rex, ... }:
     let
       mkAnsiblePlaybookApp = system:
         let ansible = nixpkgs.legacyPackages.${system}.ansible;
@@ -234,6 +238,31 @@
       # Manager profile above with the two switches that only apply when NixOS
       # owns the system services (see nixos/framearch/home-juan.nix).
       nixosConfigurations.framearch = mkFramearchSystem [ ];
+
+      # Use the same rolling nixpkgs snapshot for WSL and Home Manager.
+      nixosConfigurations.nixos-wsl = nixpkgs.lib.nixosSystem {
+        system = "x86_64-linux";
+        specialArgs.wslModule = nixos-wsl.nixosModules.default;
+        modules = [
+          ./nixos-wsl/configuration.nix
+          home-manager.nixosModules.home-manager
+          {
+            nixpkgs.config.allowUnfree = true;
+            home-manager.useGlobalPkgs = true;
+            home-manager.useUserPackages = true;
+            home-manager.backupFileExtension = "hm-backup";
+            home-manager.users.juan = {
+              imports = [
+                sops-nix.homeManagerModules.sops
+                rex.homeManagerModules.default
+                ./home/common.nix
+                ./home/nixos-wsl.nix
+              ];
+              home.file.".config/host-profile".text = "juan@nixos-wsl\n";
+            };
+          }
+        ];
+      };
 
       # Boot smoke test of the system layer; see nixos/framearch/vm-test.nix.
       # Runs headless: `just nixos-vm`.

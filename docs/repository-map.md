@@ -12,13 +12,10 @@ Keep deployment paths stable; organize new material under the matching area belo
   settings and the PowerShell profiles are merged/generated rather than
   linked so machine-local state is never overwritten.
 - `scripts/deploy-secrets.*` — platform-specific sops/age secret materialization.
-- `nixos-wsl/` — the NixOS WSL distro's system modules (`/etc/nixos/*.nix`:
-  `configuration.nix` plus `development-tools`, `workstation-baseline`,
-  `arch-tools`, `tailnet`). This distro has no flake and takes
-  `<nixos-wsl/modules>` from itself, so these files are its entire system
-  configuration. `scripts/nixos-wsl-sync.sh` (via `just nixos-wsl-diff`,
-  `nixos-wsl-push`, `nixos-wsl-capture`, and the `check-nixos-wsl` gate)
-  reconciles them with the live distro and backs up whatever it replaces.
+- `nixos-wsl/` — the system modules for `nixosConfigurations.nixos-wsl`.
+  The flake pins the WSL module and integrates `home/nixos-wsl.nix`. The
+  legacy `scripts/nixos-wsl-sync.sh` commands are for recovery of the old
+  channel-based `/etc/nixos` setup; routine switches use the flake directly.
 - `config/` — shared Unix application configuration deployed to `~/.config`
   (includes `config/nushell/` — env.nu/config.nu/login.nu for the Nushell
   shell, managed with `just nushell-setup` / `just nu-health`).

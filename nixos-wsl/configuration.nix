@@ -5,12 +5,12 @@
 # NixOS-WSL specific options are documented on the NixOS-WSL repository:
 # https://github.com/nix-community/NixOS-WSL
 
-{ config, lib, pkgs, ... }:
+args@{ ... }:
 
 {
   imports = [
-    # include NixOS-WSL modules
-    <nixos-wsl/modules>
+    # The flake supplies a pinned module; the recovery copy uses the channel.
+    (args.wslModule or <nixos-wsl/modules>)
     ./development-tools.nix
     ./workstation-baseline.nix
     ./arch-tools.nix

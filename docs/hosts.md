@@ -38,11 +38,11 @@ switch once ran on framearch and took `rex.service` down. If a machine's key
 genuinely changes (renamed or reused hardware), delete `~/.config/host-profile`
 and switch again; the next activation records the new key.
 
-On a NixOS machine the marker cannot help: the same `juan@framearch` key
-describes both of framearch's boots. There the user environment belongs to the
-system generation, so `just nix-switch` refuses outright when
-`/run/current-system` exists and `just nixos-switch` takes its place. See
-`docs/nixos-framearch-migration.md`.
+On Framearch NixOS and NixOS WSL, `just nixos-switch` selects the system from
+its running hostname and kernel. The system generation includes Home Manager.
+Unknown hosts and explicit targets that disagree with the running host are
+rejected before `sudo`. `just nix-switch` is for standalone Home Manager, such
+as Framearch's CachyOS boot or macOS.
 
 ## Per-host notes
 
@@ -56,14 +56,22 @@ system generation, so `just nix-switch` refuses outright when
   `docs/nixos-framearch-migration.md` for the layout, the install record,
   and the list of services still to port. Bar: Noctalia experiment in progress, waybar kept as the
   revert path (`config-linux/niri/config.kdl`).
-- **nixos-wsl** is the replacement WSL sidecar. It is the one host with no
-  flake for its system half: `/etc/nixos/*.nix` (imported from
-  `<nixos-wsl/modules>`) *is* the system, so those files are tracked verbatim in
-  `nixos-wsl/`. `just nixos-wsl-diff` compares, `nixos-wsl-push` writes into
-  the distro (backing up into `/etc/nixos/.repo-backups/<stamp>/`), and
-  `nixos-wsl-capture` pulls in-place edits back; `check-nixos-wsl` fails the
-  gate on drift. User config still comes from the `juan@nixos-wsl` Home
-  Manager profile. `vm.swappiness=10` is declared in `configuration.nix`
+- **nixos-wsl** is the WSL sidecar. `nixosConfigurations.nixos-wsl` combines
+  `nixos-wsl/` with `home/nixos-wsl.nix`. Run `just nixos-build nixos-wsl` for a
+  build without activation; run `just nixos-switch` from inside WSL to apply
+  both layers. The system and Home Manager share `nixos-unstable`, and the
+  WSL module follows NixOS-WSL `main`. Advance both with
+  `nix flake update nixpkgs nixos-wsl`, then build before switching. Updates
+  to shared `nixpkgs` also affect other host builds. `system.stateVersion`
+  remains `26.05` for compatibility, and the switch leaves `/etc/nixos`
+  unchanged. After switching, check
+  `systemctl status home-manager-juan tailscaled socks-proxy` and
+  `systemctl --user status rex`. If needed, use
+  `sudo nixos-rebuild switch --rollback` to restore the prior system. If the
+  prior system was channel-based, reactivate the previous standalone Home
+  Manager generation to restore the old user package profile as well. The
+  `nixos-wsl-diff`/`push`/`capture` recipes are for legacy `/etc/nixos` recovery,
+  not routine updates. `vm.swappiness=10` is declared in `configuration.nix`
   because `.wslconfig` keeps swap as an emergency-only 16 GB. Disk hygiene is
   `scripts/compact-wsl.sh`, run inside the distro: it keeps the last 5
   system/home-manager generations, runs `nix-collect-garbage`, prunes

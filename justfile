@@ -48,7 +48,7 @@ nushell-setup:
 # concurrent checks interleaves; each one still prints its own header, and any
 # failure fails the run.
 [parallel]
-ci: check-agents check-pi-settings check-qmd check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-wsl check-macos check-secrets check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
+ci: check-agents check-pi-settings check-qmd check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-switch check-macos check-secrets check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
     @echo ""
     @echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     @echo "  🟢  All CI checks passed!  🟢"
@@ -88,7 +88,7 @@ check-rex:
 
 # Public/fork-safe variant: full gate, but validate only encrypted metadata.
 [parallel]
-ci-public: check-agents check-pi-settings check-qmd check-qlik check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-wsl check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
+ci-public: check-agents check-pi-settings check-qmd check-qlik check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
     @echo ""
     @echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     @echo "  🟢  All secret-free CI checks passed!  🟢"
@@ -409,10 +409,9 @@ check-windows:
         echo "  ⚠️  pwsh unavailable — static Windows checks passed; AST parse skipped"
     fi
 
-# Fail when the tracked NixOS WSL system modules drift from the live distro.
-# Self-skips on hosts without wsl.exe, so the gate stays portable.
-check-nixos-wsl:
-    bash scripts/nixos-wsl-sync.sh check
+# Test host selection without running any privileged command.
+check-nixos-switch:
+    bash scripts/tests/nixos-switch-target.test.sh
 
 # Check mounted destination, encryption, keys, capacity, and session size.
 backup-preflight volume="/Volumes/KingstonPhotos":
@@ -881,7 +880,7 @@ nixos-build host="framearch":
     #!/usr/bin/env bash
     set -euo pipefail
     # New flake files are invisible to evaluation until Git tracks them.
-    git ls-files --others --exclude-standard -z -- nixos pkgs home | xargs -0 -r git add -N
+    git ls-files --others --exclude-standard -z -- nixos nixos-wsl pkgs home | xargs -0 -r git add -N
     nix build \
       ".#nixosConfigurations.{{host}}.config.system.build.toplevel" \
       --no-link --print-out-paths
@@ -916,20 +915,22 @@ nixos-vm:
     grep -q 'result: PASS' "$log"
     echo "✅ NixOS VM smoke test passed"
 
-# Rebuild and activate this machine's NixOS system, including the Home Manager
-# profile the system module owns. The counterpart of `nix-switch`: on NixOS the
-# user environment is part of the system generation, so changing it means
-# rebuilding the system rather than activating a standalone profile.
-# Usage: just nixos-switch (or just nixos-switch framearch)
-nixos-switch host="framearch":
+# Rebuild this NixOS system and its integrated Home Manager profile.
+# An optional host argument must match the detected host.
+nixos-switch host="":
     #!/usr/bin/env bash
     set -euo pipefail
+    if [[ ! -e /run/current-system ]]; then
+        echo '❌ No running NixOS system detected; refusing to switch.' >&2
+        exit 1
+    fi
+    host=$(bash scripts/nixos-switch-target.sh "$(hostname)" "$(uname -r)" "$1")
     # New flake files are invisible to evaluation until Git tracks them.
-    git ls-files --others --exclude-standard -z -- nixos pkgs home config/environment.d | xargs -0 -r git add -N
-    if ! git diff --quiet; then
+    git ls-files --others --exclude-standard -z -- nixos nixos-wsl pkgs home config/environment.d | xargs -0 -r git add -N
+    if ! git diff --quiet HEAD --; then
         echo "⚠️  Uncommitted changes: nixos-rebuild builds the tree as it is." >&2
     fi
-    sudo nixos-rebuild switch --flake "{{dotfiles-dir}}#{{host}}"
+    exec sudo nixos-rebuild switch --flake "{{dotfiles-dir}}#$host"
 
 # Validate and activate one Home Manager profile.
 # Profile is the flake's host key, not the OS hostname:
@@ -938,20 +939,14 @@ nixos-switch host="framearch":
 nix-switch profile="juan@framearch":
     #!/usr/bin/env bash
     set -euo pipefail
-    # Refuse on NixOS. There the user environment is part of the system
-    # generation (`home-manager.users.juan`), and this recipe would activate
-    # the *Arch* variant of the same host key instead: it re-enables Home
-    # Manager's embedding unit on port 8001, which the system unit already
-    # holds, and recreates the Rex drop-in that points at
-    # /usr/lib/systemd/user/rex.service, a path NixOS does not have. Use
-    # `just nixos-switch` there. The marker is overridable so the refusal can
-    # be exercised on a machine that is not NixOS.
+    # Refuse standalone activation on NixOS by default. Both system flakes
+    # own the Home Manager profile; on Framearch the standalone variant also
+    # configures Arch-specific services. The override is for recovery only.
     nixos_marker="${NIX_SWITCH_NIXOS_MARKER:-/run/current-system}"
     if [[ -e "$nixos_marker" ]]; then
         if [[ "${NIX_SWITCH_ALLOW_NIXOS:-0}" != 1 ]]; then
             echo "❌ This machine is NixOS: its user environment comes from the system module." >&2
-            echo "   Use 'just nixos-switch' (nixos-rebuild switch --flake .#framearch) instead." >&2
-            echo "   A standalone Home Manager switch here activates the Arch variant of the profile." >&2
+            echo "   Use 'just nixos-switch' for the integrated system and Home Manager profile." >&2
             exit 1
         fi
         echo "⚠️  Activating a standalone Home Manager profile on NixOS (NIX_SWITCH_ALLOW_NIXOS=1)." >&2
