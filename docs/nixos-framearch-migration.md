@@ -313,7 +313,19 @@ paths, or prefix a command with
    store before any login can happen. The recipe refuses on NixOS for the
    reason in the next section. Change the user environment with
    `just nixos-switch`, which rebuilds the system generation.
-6. `sudo smbpasswd -a juan` (passwords are per-host state).
+6. `sudo smbpasswd -a juan`. Samba accounts are host state in
+   `/var/lib/samba/private/passdb.tdb`, which this backup does not carry (it
+   copies `/etc`, `/opt` and the ESP), so a fresh root starts with an empty
+   passdb and every login fails with `NT_STATUS_LOGON_FAILURE` while smbd looks
+   perfectly healthy. Measured 2026-12-08: the daemon answered on the tailnet
+   address and rejected credentials, and `passdb.tdb` still carried its
+   first-start mtime. Clients must also address the **tailnet**, not the LAN:
+   `hosts allow = 100.64.0.0/10` plus a firewall that trusts only `tailscale0`
+   (445 is not in `allowedTCPPorts`) refuses a LAN client twice over, so
+   Finder's Bonjour entry (`framearch-juan._smb._tcp.local`, which resolves to
+   192.168.1.158) can never work. Use `smb://100.116.127.30/framearch-home` or
+   the MagicDNS name. Widening that is a deliberate change: add 445 to
+   `allowedTCPPorts` and the LAN to `hosts allow`.
 7. Model stack: restore the artifacts and start the units.
 
 ```bash
