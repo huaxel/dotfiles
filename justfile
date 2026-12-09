@@ -171,10 +171,7 @@ check-desktop:
     python3 scripts/tests/desktop-lock.test.py
     python3 scripts/tests/gather-workspaces.test.py
 
-# Lint all shell scripts with ShellCheck
-# Excludes: node_modules (npm deps), pi/agent/npm/node_modules (Pi npm deps),
-#           pi/agent/install, pi/agent/git, pi_npm/node_modules,
-#           and Windows .bat-styled .sh files
+# Lint tracked shell scripts (use git add -N for new files).
 check-sh:
     #!/usr/bin/env bash
     # ShellCheck is CPU-bound and per-file independent: fan out over the file
@@ -189,10 +186,9 @@ check-sh:
     fi
     tmp=$(mktemp -d)
     trap 'rm -rf "$tmp"' EXIT
-    find . \( -path ./node_modules -o -path ./pi/agent/npm/node_modules -o -path ./pi/agent/install -o -path ./pi/agent/git -o -path ./pi_npm/node_modules -o -path ./.git -o -path './~' \) -prune -o -type f \( -name '*.sh' -o -name '*.bash' -o -path './bin/pi' -o -path './bin/qmd' -o -path './bin/codex-rex' \) -print 2>/dev/null | sort >"$tmp/files" || true
-
     check_one() {
-        local f="$1"
+        local f="./${1:-}"
+        [[ -f "$f" && ! -L "$f" ]] || return 0
         # Skip Windows batch files masquerading as .sh
         if grep -q '%~dp0\|%ERRORLEVEL%\|^@echo\|^rem ' "$f" 2>/dev/null; then return 0; fi
         # Skip Markdown skill templates stored with a .sh suffix
@@ -200,20 +196,17 @@ check-sh:
         if shellcheck -x -s bash "$f" 2>/dev/null; then echo ok; else echo "FAIL $f"; fi
     }
     export -f check_one
-    scanned=$(wc -l <"$tmp/files")
-    # GNU xargs supports -d; BSD/macOS does not, and silently reporting "0
-    # checked" would weaken the gate there, so probe and fall back to serial.
-    if printf 'probe\n' | xargs -d '\n' -n1 true >/dev/null 2>&1; then
-        xargs -d '\n' -P "${CHECK_SH_JOBS:-8}" -n1 bash -c 'check_one "$1"' _ <"$tmp/files" >"$tmp/results" 2>&1 || true
-    else
-        while IFS= read -r f; do check_one "$f"; done <"$tmp/files" >"$tmp/results" 2>&1 || true
+    if ! git ls-files -z -- '*.sh' '*.bash' bin/pi bin/qmd bin/codex-rex |
+        xargs -0 -P "${CHECK_SH_JOBS:-8}" -n1 bash -c 'check_one "${1:-}"' _ >"$tmp/results"; then
+        echo "  ❌ could not run shell checks"
+        exit 1
     fi
 
     count=$(grep -c '^ok$' "$tmp/results" || true)
     errors=$(grep -c '^FAIL ' "$tmp/results" || true)
     grep '^FAIL ' "$tmp/results" | sed 's/^FAIL /  ❌ /' | head -20 || true
-    echo "  Scanned $scanned files, checked $count shell scripts"
-    if [ "$count" -eq 0 ] && [ "$scanned" -gt 0 ]; then echo "  ❌ no file was checked (xargs/shellcheck failure?)"; exit 1; fi
+    echo "  Checked $count shell scripts"
+    if [ "$((count + errors))" -eq 0 ]; then echo "  ❌ no shell scripts were checked"; exit 1; fi
     if [ "$errors" -gt 0 ]; then echo "  ❌ $errors files have issues"; exit 1; fi
     echo "  ✅ All shell scripts pass ShellCheck"
 
