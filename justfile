@@ -520,14 +520,11 @@ check-nu:
     fi
     errors=0
     for f in config/nushell/env.nu config/nushell/config.nu config/nushell/login.nu; do
-        if [ ! -f "$f" ]; then
-            echo "  ⚠️  $f missing — skipping"
-            continue
-        fi
-        diagnostics=$(nu --no-config-file --no-history --ide-check 100 "$f" 2>&1 || true)
-        if echo "$diagnostics" | grep -q '"severity":"Error"'; then
-            echo "  ❌ $f has syntax errors"
-            echo "$diagnostics" | sed 's/^/    /' | head -8
+        # The IDE check emits syntax errors as JSON even when it exits zero.
+        if ! diagnostics=$(nu --no-config-file --no-history --ide-check 100 "$f" 2>&1) ||
+            grep -q '"severity":"Error"' <<< "$diagnostics"; then
+            echo "  ❌ $f failed the Nushell parse check"
+            printf '%s\n' "$diagnostics" | sed -n '1,8s/^/    /p'
             errors=$((errors + 1))
         else
             echo "  ✅ $f parses"
@@ -538,11 +535,7 @@ check-nu:
     # Launch-path cache split: $nu.cache-dir differs between Finder/Rex-spawned
     # and shell-spawned sessions, so one of them can silently lose every
     # integration (see scripts/tests/nushell-cache.test.py).
-    if command -v python3 &>/dev/null; then
-        python3 scripts/tests/nushell-cache.test.py
-    else
-        echo "  ⚠️  python3 not installed — skipping nushell cache launch-path tests"
-    fi
+    python3 scripts/tests/nushell-cache.test.py
 
 # Offline deployment and launcher fixtures; never touches the real home.
 check-agents:
@@ -712,10 +705,10 @@ check-precommit:
     # 4. Syntax-check any staged .nu files (Nushell config)
     if command -v nu >/dev/null 2>&1; then
         while IFS= read -r f; do
-            diagnostics=$(nu --no-config-file --no-history --ide-check 100 "$f" 2>&1 || true)
-            if echo "$diagnostics" | grep -q '"severity":"Error"'; then
-                echo "  ❌ $f has Nushell syntax errors"
-                echo "$diagnostics" | sed 's/^/    /' | head -8
+            if ! diagnostics=$(nu --no-config-file --no-history --ide-check 100 "$f" 2>&1) ||
+                grep -q '"severity":"Error"' <<< "$diagnostics"; then
+                echo "  ❌ $f failed the Nushell parse check"
+                printf '%s\n' "$diagnostics" | sed -n '1,8s/^/    /p'
                 errors=$((errors + 1))
             else
                 echo "  ✅ $f parses"
