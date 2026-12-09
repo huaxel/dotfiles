@@ -21,14 +21,16 @@ Nushell, Starship, `just`, the shared prompt theme, and Nix flake support.
 They do not import workstation secrets, services, or agent tools. The account
 login shell and any existing `env.nu` are left alone. Use a Nerd Font in the
 **connecting terminal** for the prompt icons; no server fonts are required.
-Both profiles are build-checked by `just ci` on `x86_64-linux`.
+Both profiles are build-checked by `just ci` on `x86_64-linux`; their first
+generations were verified on 2026-12-09.
 
-Both first generations were verified on 2026-12-09. Run updates as `juan`
-from `~/dotfiles` on the matching server; the switch checks the short hostname,
-profile marker, and platform.
+With the shared SSH config installed, `ssh acerpepe` and `ssh lenovo-lola`
+both log in as `juan`. On other clients, specify `juan@` explicitly.
+Run updates from `~/dotfiles` on the matching server; the switch checks the
+short hostname, profile marker, and platform.
 
 - **Acerpepe:** `just nix-switch juan@acerpepe`.
-- **Lenovo:** `ssh juan@lenovo-lola` opens Nushell through Bash's login
+- **Lenovo:** `ssh lenovo-lola` opens Nushell through Bash's login
   startup; run `just nix-switch juan@lenovo-lola` for updates. The account shell
   remains `/bin/bash`. SSH commands, file transfers, and local console logins
   don't start Nu. For an interactive Bash session instead, use
