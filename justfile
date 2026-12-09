@@ -192,54 +192,32 @@ check-sh:
 
 # ── TypeScript ──
 
-# Syntax-check and lint Pi extension TypeScript files with deno
+# Parse and lint Pi extensions without running code or resolving imports.
 check-ts:
     #!/usr/bin/env bash
+    set -euo pipefail
     echo "=== TypeScript (pi/agent/extensions) ==="
     if ! command -v deno &>/dev/null; then
         if [ "${CI:-}" = "true" ]; then echo "  ❌ deno required in CI"; exit 1; fi
         echo "  ⚠️  deno not installed — skipping"
         exit 0
     fi
-    errors=0; count=0; lint_errors=0
-    TOPDIR="pi/agent/extensions"
-    # Collect every extension source, including nested package files.
-    all_files=$(find "$TOPDIR" -type f -name '*.ts' -print | sort)
-    for f in $all_files; do
-        count=$((count + 1))
-        # Strong check: full type-checking
-        # Some files import pi-internal packages unavailable standalone,
-        # so fall back gracefully to syntax-only validation.
-        if deno check "$f" 2>/dev/null; then
-            : # full type check passed
-        else
-            # Fall back: ensure at least syntax is valid
-            if deno check --no-remote --no-npm "$f" 2>/dev/null; then
-                : # remote-free type check passed
-            else
-                # Last resort: syntax-only check
-                if deno eval "import 'file://$(realpath "$f")'" 2>&1 | grep -q 'SyntaxError'; then
-                    echo "  ❌ $f has syntax errors"
-                    deno eval "import 'file://$(realpath "$f")'" 2>&1 | sed 's/^/    /'
-                    errors=$((errors + 1))
-                    continue
-                fi
-            fi
-        fi
-        # Lint check (catches unused vars, style issues)
-        lint_out=$(deno lint "$f" 2>&1 || true)
-        if echo "$lint_out" | grep -q "error"; then
-            echo "  ⚠️  $f has lint issues"
-            echo "$lint_out" | grep "error" | sed 's/^/    /'
-            lint_errors=$((lint_errors + 1))
-        fi
-    done
-    echo "  Checked $count TypeScript files"
-    if [ "$errors" -gt 0 ]; then echo "  ❌ $errors files have syntax errors"; exit 1; fi
-    if [ "$lint_errors" -gt 0 ]; then
-        echo "  ⚠️  $lint_errors files have lint warnings (not blocking)"
+    report=$(mktemp)
+    trap 'rm -f "$report"' EXIT
+    status=0
+    deno lint --no-config --json 'pi/agent/extensions/**/*.ts' >"$report" || status=$?
+    if ! jq -e '.version == 1 and (.errors | type == "array") and (.diagnostics | type == "array")' "$report" >/dev/null; then
+        echo "  ❌ Deno did not return a lint report"
+        exit 1
     fi
-    echo "  ✅ All TypeScript files pass"
+    jq -r '.diagnostics[] | "  ⚠️  \(.filename):\(.range.start.line) [\(.code)] \(.message)"' "$report"
+    jq -r '.errors[] | "  ❌ \(.file_path): \(.message)"' "$report"
+    # Deno exits 1 for both lint findings and parse errors; only the former are advisory.
+    if ! jq -e --argjson status "$status" '(.errors | length == 0) and ($status == 0 or ($status == 1 and (.diagnostics | length > 0)))' "$report" >/dev/null; then
+        echo "  ❌ TypeScript parsing or lint execution failed"
+        exit 1
+    fi
+    echo "  ✅ TypeScript sources parse (lint findings are advisory)"
 
 # Re-apply machine-local Pi settings from pi/agent/settings.local.json.
 # The clean filter strips local-path packages and machine ids from commits, so
