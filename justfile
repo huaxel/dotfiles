@@ -81,16 +81,21 @@ ci-core: check-agents check-pi-settings check-qmd check-eventlog check-skills ch
 # Alias: `just check` = `just ci`
 check: ci
 
-# CI for automation/fresh hosts: fail instead of silently skipping unavailable tools.
+# Require the CI toolchain before running the trusted gate. Platform-only
+# fixtures can still skip on other hosts.
 ci-strict:
     #!/usr/bin/env bash
     set -euo pipefail
     missing=()
-    for tool in shellcheck deno sops nu nix npm node bun rsync python3 luajit wt jq; do
+    for tool in bun deno gitleaks jq luajit luau nix node npm nu pwsh python3 rsync shellcheck sops wt; do
         command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
     done
+    if command -v python3 >/dev/null 2>&1 && ! python3 -c 'import yaml' >/dev/null 2>&1; then
+        missing+=("PyYAML")
+    fi
     if [ "${#missing[@]}" -gt 0 ]; then
         echo "❌ Missing required CI tools: ${missing[*]}"
+        echo "   On Unix, use: nix develop .#ci -c just ci-strict"
         exit 1
     fi
     exec just ci
