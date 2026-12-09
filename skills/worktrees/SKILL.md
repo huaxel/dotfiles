@@ -27,6 +27,27 @@ test "$(git -C "$checkout" rev-parse HEAD)" = "$base" || exit 1
 
 Use the returned path as the working directory for each subsequent tool call. Use `--no-hooks` for unattended setup; run any required, reviewed setup explicitly. Never use `--yes` to silence unknown hook prompts. If creation errors or times out, inspect any JSON and `git worktree list --porcelain` before retrying; the checkout may already exist. For an intended existing worktree, verify its path and branch rather than using `--create` again. If `wt` is missing, choose an unused absolute path and use `git -C "$repo" worktree add -b "$branch" "$checkout" "$base"` in a trusted repo; Git may run `post-checkout`, so check hook policy first.
 
+### Checkout locations on this machine
+
+`~/.config/worktrunk/config.toml` sets
+`worktree-path = "~/worktrees/{{ repo }}/{{ branch | sanitize }}"`. `wt` therefore
+creates checkouts under `~/worktrees/<repo>/`, and `~/projects` stays a listing of
+repositories only. Do not create sibling `~/projects/<repo>.<branch>` checkouts,
+and do not assume a checkout sits next to its repository: derive paths from `wt`
+output or `git worktree list`, never by appending a suffix to the repo path.
+`wt step relocate` moves existing mismatched checkouts to the template path, but
+it does not create the parent directory first.
+
+Moving a checkout is a rename, yet it invalidates every absolute path inside it.
+Python virtualenvs are the usual casualty: the editable-install finder,
+console-script shebangs, and `bin/activate*` embed the old path, so imports fail
+and `source .venv/bin/activate` selects the wrong interpreter. Repair with
+`uv sync --reinstall` (or the project's own install recipe), then replace the old
+path in the `bin/activate*` files, which `uv sync` does not rewrite, and delete
+stale `.pyc` caches. Node `node_modules` and pnpm stores survive the move because
+their links are relative. Verify with an import, a console script, the activated
+interpreter path, and a test run, not by inspecting alone.
+
 ## Launch or hand off in Rex
 
 Consult the `rex` skill or the installed `rex skill show` guide. Use `rex whoami --json` and `rex ls --json` if the intended session isn't known. Both CLIs must act on the same host's filesystem; for a remote Rex session, create or locate the checkout on that host. Never pass a local path to a remote server assuming it exists there.
