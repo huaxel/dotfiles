@@ -455,9 +455,9 @@ check-gitignore:
     if ! git rev-parse --git-dir &>/dev/null; then echo "  ⚠️  Not a git repo — skipping"; exit 0; fi
     stale=$(git ls-files -ci --exclude-standard 2>/dev/null)
     if [ -n "$stale" ]; then
-        echo "  ⚠️  Stale tracked files (should be in .gitignore):"
+        echo "  ⚠️  Tracked files matched by ignore rules:"
         echo "$stale" | sed 's/^/    /'
-        echo "  🔧  Run 'just fix-gitignore' to remove from tracking"
+        echo "  Review the ignore rules or untrack individual files with git rm --cached -- <path>."
     else
         echo "  ✅ No stale tracked files"
     fi
@@ -692,26 +692,6 @@ check-precommit:
         exit 1
     fi
     echo "  ✅ Pre-commit checks passed"
-
-# ──────────── Fix recipes ────────────
-
-# Auto-fix common issues
-fix: fix-gitignore
-
-# Remove stale tracked files
-fix-gitignore:
-    #!/usr/bin/env bash
-    echo "=== Fixing gitignore ==="
-    stale=$(git ls-files -ci --exclude-standard 2>/dev/null)
-    if [ -z "$stale" ]; then
-        echo "  ✅ No stale files to fix"
-        exit 0
-    fi
-    echo "$stale" | while IFS= read -r f; do
-        echo "  Removing $f from tracking"
-        git rm --cached "$f"
-    done
-    echo "  ✅ Removed stale files. Commit the change."
 
 # ──────────── Runner setup ────────────
 
