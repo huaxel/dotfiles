@@ -1,13 +1,13 @@
-{ pkgs, ... }:
+{ pkgs, lib, ... }:
 
 {
   home.packages = [ pkgs.worktrunk ];
 
   # Deliberately do not force replacement of a host's unmanaged Rex config.
   home.file = {
-    ".config/rex/init.lua".source =
+    ".config/rex/init.lua".source = lib.mkDefault (
       if pkgs.stdenv.hostPlatform.isDarwin then ../config-macos/rex/init.lua
-      else ../config/rex/init.lua;
+      else ../config/rex/init.lua);
     ".config/rex/dotfiles-worktree-config.lua".text = builtins.replaceStrings
       [ ''wt_executable = "wt"'' ]
       [ ''wt_executable = "${pkgs.worktrunk}/bin/wt"'' ]

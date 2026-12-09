@@ -25,6 +25,11 @@ RULES=(
   "${HOME}/.cache/tmpdir/ci32-production-build-*|360|CI-32 disposable build worktrees"
   "${HOME}/.cache/tmpdir/playwright_*|720|Chromium profiles from killed runs"
   "${HOME}/.cache/tmpdir/node-compile-cache|2880|Node compile cache"
+  # Anonymous mkdtemp trees (tmp.*) and one-off run dirs (<label>.XXXXXX) are what
+  # actually accumulated: 73,470 uncovered entries / 16.4G in the scratch root and
+  # 267 dirs / 20.9G in the cache root, none of them visible to the rules above.
+  "${HOME}/.cache/tmpdir/tmp.*|4320|anonymous mkdtemp scratch from agents and builds"
+  "${HOME}/.cache/*.??????|4320|one-off run scratch (<label>.<random>) in the cache root"
 )
 
 now=$(date '+%Y-%m-%d %H:%M')

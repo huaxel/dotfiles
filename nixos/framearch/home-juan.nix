@@ -4,7 +4,7 @@
 # only the two things a system package manager used to provide change here.
 # Keeping one profile means the migration tests the configuration that will
 # actually run, not a parallel copy of it.
-{ ... }:
+{ pkgs, ... }:
 
 {
   imports = [
@@ -33,6 +33,19 @@
     # module below owns the unit, so the Arch drop-in must not be created.
     rexSystemUnit = null;
   };
+
+  # Only this host has the locally built browser package. A fresh machine
+  # still gets its worktree actions before the optional package is installed.
+  home.file.".config/rex/init.lua".source = pkgs.writeText "framearch-rex-init.lua" (
+    builtins.readFile ../../config/rex/init.lua + ''
+      local browser = os.getenv("HOME") .. "/.local/share/rex-browser-build/result/share/rex/browser.lua"
+      local f = io.open(browser, "r")
+      if f then
+        f:close()
+        dofile(browser)
+      end
+    ''
+  );
 
   programs.rex.enable = true;
   # ~/.ssh/config is a Home Manager file (dotfiles/ssh_config); Rex appending
