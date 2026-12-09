@@ -888,17 +888,9 @@ nixos-wsl-capture distro="NixOS":
 nix-check profile="juan@framearch":
     #!/usr/bin/env bash
     set -euo pipefail
-    # New flake files are invisible to evaluation until Git tracks them.
-    # Use a temporary index so intent-to-add never mutates the user's index.
-    # NOTE: Nix >= 2.35 ignores GIT_INDEX_FILE, so brand-new files still need
-    # one real `git add -N <path>` (as above for config/environment.d); the
-    # temp index only covers files already registered in the real index.
-    index_path="${GIT_INDEX_FILE:-$(git rev-parse --git-path index)}"
-    temp_index=$(mktemp)
-    cp "$index_path" "$temp_index"
-    export GIT_INDEX_FILE="$temp_index"
-    trap 'rm -f "$temp_index"' EXIT
-    git ls-files --others --exclude-standard -z -- home nixos config/environment.d | xargs -0 -r git add -N
+    # Git flakes do not see untracked inputs. Run `git add -N <path>`
+    # for any new flake source files before checking. This recipe leaves
+    # the index alone.
     nix flake check --all-systems --no-build
     nix build '.#homeConfigurations."{{profile}}".activationPackage' --no-link --quiet
     echo "✅ Nix profile {{profile}} builds"
