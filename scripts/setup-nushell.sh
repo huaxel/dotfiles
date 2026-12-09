@@ -45,7 +45,7 @@ if [[ "$(uname -s)" == "Darwin" ]]; then
 fi
 ATUIN_INIT="$CACHE_DIR/atuin.nu"
 
-mkdir -p "$CACHE_DIR" "${ATUIN_INIT%/*}"
+mkdir -p "$CACHE_DIR"
 
 # config.nu pins $env.config.history.file to ~/.local/share/nushell so that every
 # launch path records into one database (Nushell's default follows the inherited
@@ -83,25 +83,13 @@ fi
 
 if command -v atuin >/dev/null 2>&1; then
     generate_integration "$ATUIN_INIT" atuin init nu
-    # Fix upstream atuin bug (v18.13.0+): `e>|` redirects only stderr into the
-    # pipe, so `atuin history start`'s stdout (the history ID) is lost and no
-    # commands are recorded / search output is dropped. Replacing `e>|` with `|`
-    # restores stdout while `complete`/`str trim` still silence errors.
+    # Atuin's generated search bindings still pipe stderr (`e>|`) to
+    # `str trim`. Pipe stdout instead so the selected command is retained.
     # See https://github.com/atuinsh/atuin/issues/3358
     if grep -q 'e>|' "$ATUIN_INIT"; then
         tmp=$(mktemp "${ATUIN_INIT}.tmp.XXXXXX")
         sed 's/e>|/|/g' "$ATUIN_INIT" > "$tmp" && mv "$tmp" "$ATUIN_INIT"
         echo "Applied atuin e>| fix (upstream issue #3358)"
-    fi
-    # Some Atuin releases give both Ctrl-R and Up the same `atuin` name,
-    # which makes Nushell warn about duplicate keybinding names. Keep the
-    # Ctrl-R name used by health checks and give the second binding a unique
-    # name without depending on a particular Atuin version.
-    if [ "$(grep -c '^            name: atuin$' "$ATUIN_INIT" 2>/dev/null || true)" -gt 1 ]; then
-        tmp=$(mktemp "${ATUIN_INIT}.tmp.XXXXXX")
-        awk '/^            name: atuin$/ { count++; if (count > 1) sub(/name: atuin$/, "name: atuin_up_arrow") } { print }' \
-            "$ATUIN_INIT" > "$tmp" && mv "$tmp" "$ATUIN_INIT"
-        echo "Renamed duplicate Atuin keybinding"
     fi
     echo "Generated Atuin integration"
 else
