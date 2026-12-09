@@ -90,13 +90,12 @@ fi
 git config pull.rebase true
 
 # Single quotes are deliberate: $(...) must expand when git runs the filter
-# at clean/smudge time, not now while writing the config value.
+# at clean time, not now while writing the config value.
 # shellcheck disable=SC2016
 git config filter.strip-pi-machine-config.clean \
     'node "$(git rev-parse --show-toplevel)/scripts/strip-pi-machine-config.mjs"' 2>/dev/null || true
-# shellcheck disable=SC2016
-git config filter.strip-pi-machine-config.smudge \
-    'node "$(git rev-parse --show-toplevel)/scripts/strip-pi-machine-config.mjs" 2>/dev/null || cat' 2>/dev/null || true
+# Only clean rewrites settings. Checkout needs no Node runtime.
+git config filter.strip-pi-machine-config.smudge cat
 
 step "3/9 — Age key (for secret decryption)"
 

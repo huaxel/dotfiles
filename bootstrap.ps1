@@ -192,11 +192,11 @@ try {
     # Keep filter commands free of embedded double quotes: Windows PowerShell 5.1
     # mangles them when passing to a native exe, so `node "$(git rev-parse ...)"`
     # arrives as two arguments and git exits 129 ("no action specified").
-    # Git runs clean/smudge filters with cwd at the worktree root, so a relative
-    # path is both correct and quoting-proof.
+    # Git runs clean filters at the worktree root, so use a relative path.
     git config filter.strip-pi-machine-config.clean 'node scripts/strip-pi-machine-config.mjs'
     Assert-NativeSuccess "Configuring Pi clean filter"
-    git config filter.strip-pi-machine-config.smudge 'node scripts/strip-pi-machine-config.mjs 2>/dev/null || cat'
+    # Only clean rewrites settings. Checkout needs no Node runtime.
+    git config filter.strip-pi-machine-config.smudge cat
     Assert-NativeSuccess "Configuring Pi smudge filter"
 
     Write-Host "`nDeploying native Windows configuration..." -ForegroundColor Yellow
