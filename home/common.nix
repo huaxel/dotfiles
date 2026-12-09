@@ -343,14 +343,11 @@ in
   home.file.".config/ghostty/config".source = ../config/ghostty/config;
   home.file.".config/llama.cpp/.python-version".source = ../config/llama.cpp/.python-version;
   home.file.".config/llama.cpp/MODELS.md".source = ../config/llama.cpp/MODELS.md;
-  home.file.".config/llama.cpp/README-windows.md".source = ../config/llama.cpp/README-windows.md;
   home.file.".config/llama.cpp/download-models.py".source = ../config/llama.cpp/download-models.py;
   home.file.".config/llama.cpp/main.py".source = ../config/llama.cpp/main.py;
   home.file.".config/llama.cpp/mcp-servers.json".source = ../config/llama.cpp/mcp-servers.json;
   home.file.".config/llama.cpp/pyproject.toml".source = ../config/llama.cpp/pyproject.toml;
-  home.file.".config/llama.cpp/start-server.ps1".source = ../config/llama.cpp/start-server.ps1;
   home.file.".config/llama.cpp/sync-mcp-configs.py".source = ../config/llama.cpp/sync-mcp-configs.py;
-  home.file.".config/llama.cpp/tests/test_download_models_structure.py".source = ../config/llama.cpp/tests/test_download_models_structure.py;
   home.file.".config/llama.cpp/uv.lock".source = ../config/llama.cpp/uv.lock;
   home.file.".config/zed/keymap.json".source = ../config/zed/keymap.json;
   # btop rewrites its config and stores logs beside it. Keep the tracked
