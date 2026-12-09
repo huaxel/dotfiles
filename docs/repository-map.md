@@ -13,9 +13,8 @@ Keep deployment paths stable; organize new material under the matching area belo
   linked so machine-local state is never overwritten.
 - `scripts/deploy-secrets.*` — platform-specific sops/age secret materialization.
 - `nixos-wsl/` — the system modules for `nixosConfigurations.nixos-wsl`.
-  The flake pins the WSL module and integrates `home/nixos-wsl.nix`. The
-  legacy `scripts/nixos-wsl-sync.sh` commands are for recovery of the old
-  channel-based `/etc/nixos` setup; routine switches use the flake directly.
+  The flake pins the WSL module and integrates `home/nixos-wsl.nix`.
+  See [Hosts](hosts.md) for builds, switches, and rollback.
 - `config/` — shared Unix application configuration deployed to `~/.config`
   (includes `config/nushell/` — env.nu/config.nu/login.nu for the Nushell
   shell, managed with `just nushell-setup` / `just nu-health`).

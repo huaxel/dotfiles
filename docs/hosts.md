@@ -69,8 +69,10 @@ as Framearch's CachyOS boot or macOS.
   `sudo nixos-rebuild switch --rollback` to restore the prior system. If the
   prior system was channel-based, reactivate the previous standalone Home
   Manager generation to restore the old user package profile as well. The
-  `nixos-wsl-diff`/`push`/`capture` recipes are for legacy `/etc/nixos` recovery,
-  not routine updates. `vm.swappiness=10` is declared in `configuration.nix`
+  [retired sync script](https://github.com/huaxel/dotfiles/blob/f0be05007b232236d4970ed82b77a30b8f78c4a2/scripts/nixos-wsl-sync.sh)
+  is retained in Git history for old channel-based installations; do not
+  copy current flake modules over an old `/etc/nixos`. `vm.swappiness=10` is
+  declared in `configuration.nix`
   because `.wslconfig` keeps swap as an emergency-only 16 GB. Disk hygiene is
   `scripts/compact-wsl.sh`, run inside the distro: it keeps the last 5
   system/home-manager generations, runs `nix-collect-garbage`, prunes

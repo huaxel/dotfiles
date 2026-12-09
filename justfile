@@ -786,19 +786,7 @@ doctor:
 windows-deploy:
     powershell.exe -ExecutionPolicy Bypass -File ./scripts/deploy-windows.ps1
 
-# ── NixOS WSL ──
-
-# Compare the tracked system modules with the live distro (read-only).
-nixos-wsl-diff distro="NixOS":
-    bash scripts/nixos-wsl-sync.sh diff {{distro}}
-
-# Write nixos-wsl/*.nix into the distro's /etc/nixos, backing up what it replaces.
-nixos-wsl-push distro="NixOS":
-    bash scripts/nixos-wsl-sync.sh push {{distro}}
-
-# Copy the live /etc/nixos back into the repo after editing inside the distro.
-nixos-wsl-capture distro="NixOS":
-    bash scripts/nixos-wsl-sync.sh capture {{distro}}
+# ── Nix builds and switches ──
 
 # Validate the Nix flake and build one Home Manager profile without activation.
 # Usage: just nix-check juan@framearch
