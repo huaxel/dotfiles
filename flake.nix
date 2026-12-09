@@ -34,7 +34,7 @@
     rex.url = "https://pkgs.superlogical.com/rex/nix/preview.tar.gz";
   };
 
-  outputs = { nixpkgs, nixos-wsl, home-manager, sops-nix, nixgl, noctalia, rex, ... }:
+  outputs = { self, nixpkgs, nixos-wsl, home-manager, sops-nix, nixgl, noctalia, rex, ... }:
     let
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
 
@@ -190,6 +190,14 @@
           ];
         };
       });
+
+      # Publish the activation packages themselves, not extra test derivations.
+      checks = let
+        homes = self.homeConfigurations;
+        bySystem = builtins.groupBy (name: homes.${name}.pkgs.stdenv.hostPlatform.system)
+          (builtins.attrNames homes);
+      in builtins.mapAttrs (_: names:
+        nixpkgs.lib.genAttrs names (name: homes.${name}.activationPackage)) bySystem;
 
       homeConfigurations = {
         "juan@framearch" = mkHome {

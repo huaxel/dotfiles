@@ -560,56 +560,11 @@ check-nix:
         echo "  ⚠️  nix not installed — skipping"
         exit 0
     fi
-    # Every step below gates the success banner: scripts/tests/check-nix.test.sh
-    # drives this recipe against a stub nix and fails if one can be skipped.
-    if ! nix flake check --all-systems --no-build; then
-        echo "  ❌ nix flake check failed"
-        exit 1
-    fi
-    # Evaluation coverage for all four systems, without realising the closures:
-    # that costs minutes of substitution for Linux outputs this machine can
-    # never run, and the native build below is what proves buildability.
-    if ! system=$(nix eval --impure --raw --expr 'builtins.currentSystem'); then
-        echo "  ❌ could not determine the current system"
-        exit 1
-    fi
-    if [ -z "$system" ]; then
-        echo "  ❌ nix reported an empty system; no profile to build"
-        exit 1
-    fi
-    profiles=()
-    case "$system" in
-        x86_64-linux)
-            # nixos-wsl is included: it is the host that runs the Rex server
-            # and its systemd user units, so an eval-only pass would not catch a
-            # broken activation there.
-            profiles=("juan@framearch" "juan@nixos-wsl" "juan@lenovo-lola" "juan@acerpepe")
-            ;;
-        aarch64-darwin)
-            profiles=("juan@macbook")
-            ;;
-        *)
-            echo "  ⚠️  no native Home Manager profile for $system — evaluation only"
-            ;;
-    esac
+    # Nix evaluates all systems but builds only checks for the local system.
+    # As in --no-build mode, foreign evaluation must not trigger builds via IFD.
+    exec nix flake check --all-systems --option allow-import-from-derivation false
 
-    # One invocation for all profiles: nix evaluates the flake once and builds
-    # the derivations concurrently, instead of one eval+build per profile.
-    if [ "${#profiles[@]}" -gt 0 ]; then
-        installables=()
-        for profile in "${profiles[@]}"; do
-            installables+=(".#homeConfigurations.\"$profile\".activationPackage")
-        done
-        echo "  Building ${profiles[*]}..."
-        if ! nix build "${installables[@]}" --no-link --quiet; then
-            echo "  ❌ native Home Manager builds failed"
-            exit 1
-        fi
-    fi
-    echo "  ✅ Nix flake checks and native Home Manager builds pass"
-
-# Contract test for check-nix itself: a stub nix proves that each required
-# step gates the success banner. Never evaluates the flake or contacts a daemon.
+# Check that a missing Nix or a failing native build cannot silently pass CI.
 check-nix-contract:
     bash scripts/tests/check-nix.test.sh
 
@@ -919,9 +874,7 @@ nix-switch profile:
             exit 1
         fi
     fi
-    # Eval-only: without --no-build this realises every system's closure first,
-    # which is minutes of substitution for outputs that never run here. The
-    # switch below is the build.
+    # Evaluate all profiles, then build only the selected switch target.
     nix flake check --all-systems --no-build
     # Back up pre-existing paths during the Home Manager handoff.
     nix run ".#home-manager" -- -b hm-backup switch --flake '.#{{profile}}'
