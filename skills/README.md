@@ -42,7 +42,7 @@ Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
 - **architect:** compare caller-facing interfaces and failure behavior before implementing a consequential boundary change.
 - **reflect:** diagnose repeated agent mistakes from bounded session evidence and recommend a targeted fix; read-only by default.
 - **journey-audit:** walk one real user flow from a cold start and identify the first consequential friction.
-- **branch-and-release:** audit branches and worktrees, merge with intent, stage explicit paths, and confirm a push or publish landed. Never rewrites shared history.
+- **branch-and-release:** triage every branch and converge to the default branch where safe; verify landings and deletions. Release only when requested.
 - **mutation-testing:** bounded campaigns or analysis of surviving mutants; ordinary coverage/test requests do not start campaigns.
 - **blast-radius:** audit indirect consumers and the critical safety assumptions of a change, then test those assumptions.
 - **benchmark-checklist:** validate a performance comparison’s work, correctness, fairness, variability, and relevance.
