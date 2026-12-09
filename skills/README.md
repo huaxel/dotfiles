@@ -52,7 +52,7 @@ Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
 - **unslop:** edit an existing draft for direct, specific prose without changing its meaning or voice.
 - **why:** trace a repository decision to its historical record; distinguish documented rationale from inference.
 - **create-verification-skill:** generate a project-local verification skill that drives the app the way a user does.
-- **grilling, show-me, wizard, web-perf, design-system-audit:** episodic workflows kept one command away.
+- **show-me, wizard, web-perf, design-system-audit:** episodic workflows kept one command away.
 - **reframe:** name what the operator is building in the expert vocabulary, borrow terms from neighboring fields, then rewrite their description with them.
 - **obsidian-\*, json-canvas, defuddle, knap:** personal knowledge and rendering tooling, kept out of the automatic dev surface.
 
