@@ -64,3 +64,46 @@ probe Linux renamed juan@framearch | grep -Fx 'selected=juan@framearch'
 probe Linux unknown '' 1 | grep -Fx 'selected='
 probe Linux unknown '' 0 0 | grep -Fx 'selected='
 printf 'Standalone bootstrap target checks passed\n'
+
+# Build and switch recipes consume Git's file selection; they must never widen
+# it, even on failure. Stop at the first Nix/privileged command, before effects.
+(
+    runner=$(command -v just)
+    mkdir -p "$fixture"/{repo/scripts,repo/nixos,repo/config/environment.d,bin,home}
+    cd "$fixture/repo"
+    export HOME="$fixture/home" GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+    unset GIT_DIR GIT_WORK_TREE GIT_INDEX_FILE
+    cp "$root/justfile" .; cp "$selector" scripts/
+    git init -q; git add justfile scripts
+    git -c core.hooksPath=/dev/null -c user.name=Fixture -c user.email=fixture@example.invalid commit -qm base
+    printf 'staged\n' >partial; git add partial; printf 'working copy\n' >partial
+    printf 'selected\n' >'nixos/new module.nix'; git add -N -- 'nixos/new module.nix'
+    touch 'nixos/local scratch' 'config/environment.d/local-only.conf'
+    git ls-files --stage -z >"$fixture/before"
+    for tool in bash git tr xargs; do ln -s "$(command -v "$tool")" "$fixture/bin/$tool"; done
+    cat >"$fixture/bin/nix" <<'STUB'
+#!/bin/sh
+printf '%s\n' "${0##*/}" >"$STOP"
+exit 61
+STUB
+    ln -s nix "$fixture/bin/sudo"; ln -s nix "$fixture/bin/nix-store"
+    printf '#!/bin/sh\necho framearch-juan\n' >"$fixture/bin/hostname"
+    printf '#!/bin/sh\necho 6.18.1\n' >"$fixture/bin/uname"
+    chmod +x "$fixture/bin/"{nix,hostname,uname}
+    probe_index() {
+        local expected=$1; shift
+        : >"$fixture/stop"
+        if PATH="$fixture/bin" STOP="$fixture/stop" NIX_SWITCH_NIXOS_MARKER="$fixture/no-marker" \
+            "$runner" "$@" >"$fixture/output" 2>&1; then echo "Unexpected success: $*" >&2; exit 1; fi
+        [[ $(cat "$fixture/stop") == "$expected" ]] || { cat "$fixture/output" >&2; exit 1; }
+        git ls-files --stage -z | cmp - "$fixture/before" || { echo "$* changed Git's input selection" >&2; exit 1; }
+    }
+    probe_index nix nixos-build framearch
+    probe_index nix nixos-vm
+    probe_index nix nix-switch juan@framearch
+    if [[ -e /run/current-system ]]; then probe_index sudo nixos-switch framearch; else
+        probe_index '' nixos-switch framearch
+        grep -Fq 'No running NixOS system' "$fixture/output"
+    fi
+)
+printf 'Nix recipes preserved explicit Git inputs and partial staging\n'

@@ -685,9 +685,6 @@ windows-deploy:
 nix-check profile="juan@framearch":
     #!/usr/bin/env bash
     set -euo pipefail
-    # Git flakes do not see untracked inputs. Run `git add -N <path>`
-    # for any new flake source files before checking. This recipe leaves
-    # the index alone.
     nix flake check --all-systems --no-build
     nix build '.#homeConfigurations."{{profile}}".activationPackage' --no-link --quiet
     echo "✅ Nix profile {{profile}} builds"
@@ -699,8 +696,6 @@ nix-check profile="juan@framearch":
 nixos-build host="framearch":
     #!/usr/bin/env bash
     set -euo pipefail
-    # New flake files are invisible to evaluation until Git tracks them.
-    git ls-files --others --exclude-standard -z -- nixos nixos-wsl pkgs home | xargs -0 -r git add -N
     nix build \
       ".#nixosConfigurations.{{host}}.config.system.build.toplevel" \
       --no-link --print-out-paths
@@ -712,7 +707,6 @@ nixos-build host="framearch":
 nixos-vm:
     #!/usr/bin/env bash
     set -euo pipefail
-    git ls-files --others --exclude-standard -z -- nixos | xargs -0 -r git add -N
     vm=$(nix build .#nixosConfigurations.framearch-vm.config.system.build.vm --no-link --print-out-paths)
     log=$(mktemp -t framearch-vm.XXXXXX.log)
     echo "→ booting (serial console → $log)"
@@ -745,10 +739,8 @@ nixos-switch host="":
         exit 1
     fi
     host=$(bash scripts/nixos-switch-target.sh "$(hostname)" "$(uname -r)" "$1")
-    # New flake files are invisible to evaluation until Git tracks them.
-    git ls-files --others --exclude-standard -z -- nixos nixos-wsl pkgs home config/environment.d | xargs -0 -r git add -N
     if ! git diff --quiet HEAD --; then
-        echo "⚠️  Uncommitted changes: nixos-rebuild builds the tree as it is." >&2
+        echo "⚠️  Uncommitted changes: nixos-rebuild uses working-tree contents of Git-selected files." >&2
     fi
     exec sudo nixos-rebuild switch --flake "{{dotfiles-dir}}#$host"
 
@@ -818,10 +810,6 @@ nix-switch profile:
                 exit 1
             fi ;;
     esac
-    # Expose untracked Nix modules to the flake with intent-to-add entries.
-    # (Nix >= 2.35 ignores GIT_INDEX_FILE, so a temporary index no longer
-    # works; `git add -N` is what Nix itself recommends and is idempotent.)
-    git ls-files --others --exclude-standard -z -- home nixos config/environment.d | xargs -0 -r git add -N
     # Fail here, with the valid names, instead of with Nix's opaque
     # "does not provide attribute packages.<system>.homeConfigurations..."
     # error. The eval prints "1" for a known profile and nothing otherwise.

@@ -40,6 +40,11 @@ just pi-healthcheck     # check Pi setup (--json supported)
 just check-windows      # static Windows/WSL checks
 ```
 
+Nix build and switch commands use the working-tree contents of files known to
+Git; they do not add untracked files for you. To test a new module before
+staging its contents, run `git add -N -- path/to/module.nix`. Select only the
+source files you intend to expose: flake inputs can be copied into the Nix store.
+
 Nushell is the default interactive shell. Bash remains available for non-interactive SSH and as a fallback. llama.cpp model paths are maintained in `llama-models.ini` and rendered during activation. See [`config/llama.cpp/MODELS.md`](config/llama.cpp/MODELS.md).
 
 ## New Mac checklist
