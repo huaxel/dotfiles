@@ -5,8 +5,8 @@ repository. Native Windows configuration is handled by platform scripts.
 
 ## Current setup
 
-See [Hosts](hosts.md) for the active profiles, build-only drafts, and when
-to use standalone Home Manager versus system-integrated activation.
+See [Hosts](hosts.md) for the active profiles and when to use standalone
+Home Manager versus system-integrated activation.
 
 On macOS, Home Manager owns the reproducible CLI baseline, including the 75
 portable tools in `home/darwin-packages.nix`. The Brewfile keeps Homebrew for

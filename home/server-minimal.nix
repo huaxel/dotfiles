@@ -1,8 +1,13 @@
-# Minimal Home Manager profile for headless Debian servers.
-# Keep this separate from common.nix: no developer toolchain, user file mappings,
-# secrets, custom activation hooks, or services without host-specific review.
-{ ... }:
-{
+# Share the interactive shell, not the workstation toolchain, services or secrets.
+{ pkgs, ... }:
+let
+  starshipInit = pkgs.runCommand "starship-init.nu" {} ''
+    export HOME="$TMPDIR"
+    ${pkgs.starship}/bin/starship init nu > "$out"
+  '';
+in {
+  imports = [ ./shell-base.nix ];
+
   home.username = "juan";
   home.homeDirectory = "/home/juan";
   home.stateVersion = "24.11";
@@ -12,7 +17,17 @@
   # not a real branch mismatch. See the long rationale in common.nix.
   home.enableNixpkgsReleaseCheck = false;
 
-  # Makes Home Manager available within this user's Nix profile. This module
-  # deliberately manages no other package, file, service, or host setting.
   programs.home-manager.enable = true;
+
+  # Do not take over .bashrc, the account login shell, or an existing env.nu.
+  home.file.".config/nushell/config.nu".text = ''
+    $env.config.show_banner = false
+    $env.config.edit_mode = "vi"
+    $env.config.history.file_format = "sqlite"
+    $env.PATH = ($env.PATH | prepend ([
+      ($nu.home-dir | path join ".nix-profile" "bin")
+      "/nix/var/nix/profiles/default/bin"
+    ] | where {|p| $p | path exists }) | uniq)
+    source ${starshipInit}
+  '';
 }

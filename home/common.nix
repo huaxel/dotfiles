@@ -35,7 +35,7 @@ in
   # 27.05, after which the check compares equal again.
   home.enableNixpkgsReleaseCheck = false;
 
-  imports = [ ./nix-rust.nix ];
+  imports = [ ./nix-rust.nix ./shell-base.nix ];
 
   home.packages = with pkgs; [
     age
@@ -55,13 +55,10 @@ in
     gitleaks
     glow
     jq
-    just
     lazygit
     neovim
-    nushell
     ripgrep
     sops
-    starship
     deno
     nodejs_24
     # duckdb + defusedxml: Tenderpad's `just all-check` runs python3 from PATH
@@ -222,7 +219,6 @@ in
   };
 
   # Shared Unix configuration paths.
-  home.file.".config/nix/nix.conf".source = ../nix.conf;
   home.file.".config/nushell/config.nu".source = ../config/nushell/config.nu;
   home.file.".config/nushell/env.nu".source = ../config/nushell/env.nu;
   home.file.".config/nushell/login.nu".source = ../config/nushell/login.nu;
@@ -242,10 +238,6 @@ in
   home.file."Library/Application Support/nushell/login.nu" = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     source = ../config/nushell/login.nu;
   };
-  home.file.".config/starship.toml".text = builtins.replaceStrings
-    [ "{{hostname_color}}" ]
-    [ "fg:#f7768e" ]
-    (builtins.readFile ../starship.toml);
   home.file.".npmrc".source =
     config.lib.file.mkOutOfStoreSymlink
       "${config.home.homeDirectory}/dotfiles/npmrc";

@@ -207,7 +207,6 @@
           hostModule = { }; # Headless; the shared baseline is sufficient.
         };
 
-        # Lenovo remains a build-only draft; Acerpepe runs its minimal profile.
         "juan@lenovo-lola" = mkMinimalServerHome {
           system = "x86_64-linux";
           profile = "juan@lenovo-lola";

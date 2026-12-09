@@ -859,10 +859,13 @@ nix-switch profile:
         echo "⚠️  Activating a standalone Home Manager profile on NixOS (NIX_SWITCH_ALLOW_NIXOS=1)." >&2
     fi
     # The platform probe alone cannot distinguish the x86_64 Debian servers.
-    if [[ "$1" == juan@acerpepe && "$(hostname -s)" != acerpepe ]]; then
-        echo 'Refusing juan@acerpepe: this profile is for host acerpepe only.' >&2
-        exit 1
-    fi
+    case "$1" in
+        juan@acerpepe|juan@lenovo-lola)
+            if [[ "$(hostname -s)" != "${1#*@}" ]]; then
+                echo "Refusing $1: this profile is for host ${1#*@} only." >&2
+                exit 1
+            fi ;;
+    esac
     # Expose untracked Nix modules to the flake with intent-to-add entries.
     # (Nix >= 2.35 ignores GIT_INDEX_FILE, so a temporary index no longer
     # works; `git add -N` is what Nix itself recommends and is idempotent.)
@@ -887,18 +890,6 @@ nix-switch profile:
     # ~/.config/host-profile, so a machine activated once knows its own key;
     # the OS/arch probe only covers the first run on a fresh machine, where no
     # marker exists yet and two x86_64 Linux boxes are indistinguishable.
-    # Lenovo has not had a first activation; keep its explicit opt-in.
-    case "{{profile}}" in
-        juan@lenovo-lola)
-            if [[ "${NIX_SWITCH_ALLOW_DRAFT:-0}" != 1 ]]; then
-                echo "❌ Refusing draft profile '{{profile}}': it is build-checked, not activated." >&2
-                echo "   See docs/hosts.md. For a deliberate activation:" >&2
-                echo "   NIX_SWITCH_ALLOW_DRAFT=1 just nix-switch {{profile}}" >&2
-                exit 1
-            fi
-            echo "⚠️  Activating draft profile '{{profile}}' (NIX_SWITCH_ALLOW_DRAFT=1)." >&2
-            ;;
-    esac
     marker="$HOME/.config/host-profile"
     if [[ -r "$marker" ]]; then
         host_key=$(tr -d '[:space:]' < "$marker")

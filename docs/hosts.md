@@ -9,22 +9,33 @@ which. See also the [repository map](repository-map.md).
 | framearch | CachyOS in `@` + NixOS 27.05 in `@nixos` (same btrfs), x86_64 | `juan@framearch` (both) | desktop (niri) + llama.cpp inference host; NixOS installed and default in `BootOrder`, CachyOS kept as the rollback |
 | nixos-wsl | NixOS WSL2, x86_64 | `juan@nixos-wsl` | current terminal-only WSL sidecar; system modules live in `nixos-wsl/` |
 | macbook | macOS, aarch64 | `juan@macbook` | portable daily driver (OmniWM) |
-| lenovo-lola | Debian 13, x86_64 | none active | headless home server; minimal host baseline verified by Ansible |
+| lenovo-lola | Debian 13, x86_64 | `juan@lenovo-lola` | headless home server; minimal host baseline verified by Ansible |
 | acerpepe | Debian 13, x86_64 | `juan@acerpepe` | deploy/backup server; application services documented in the infrastructure runbook |
 | liedelpi | Pi 5 headless, aarch64 | `juan@liedelpi` | media, DNS, CI runners, deploy target |
 | Windows laptop | Windows 11 | `bootstrap.ps1` + `just windows-deploy` | LeopardWM, WSL2; two- or three-monitor docks |
 
 ## Minimal Debian server profiles
 
-Both servers use `home/server-minimal.nix`. It installs Home Manager and its
-support files, not the workstation toolchain, secrets, or custom services.
+The Debian profiles import the same `home/shell-base.nix` as the workstations:
+Nushell, Starship, `just`, the shared prompt theme, and Nix flake support.
+They do not import workstation secrets, services, or agent tools. The account
+login shell and any existing `env.nu` are left alone. Use a Nerd Font in the
+**connecting terminal** for the prompt icons; no server fonts are required.
 Both profiles are build-checked by `just ci` on `x86_64-linux`.
 
-- **Acerpepe is active.** Its first generation was verified on 2026-12-09.
-  For updates, run `just nix-switch juan@acerpepe` on Acerpepe. The recipe
-  checks the short hostname as well as the profile marker and platform.
-- **Lenovo remains a build-only draft.** First activation needs separate
-  provisioning and `NIX_SWITCH_ALLOW_DRAFT=1`.
+Both first generations were verified on 2026-12-09. Run updates as `juan`
+from `~/dotfiles` on the matching server; the switch checks the short hostname,
+profile marker, and platform.
+
+- **Acerpepe:** `just nix-switch juan@acerpepe`.
+- **Lenovo:** generation 1 predates the shared shell tools. For the first
+  update, use the repo-pinned runner below. After activation, start
+  `~/.nix-profile/bin/nu` from Bash and run `just nix-switch juan@lenovo-lola`
+  for later updates:
+
+  ```bash
+  NIX_CONFIG='extra-experimental-features = nix-command flakes' nix shell --inputs-from . 'nixpkgs#just' -c just nix-switch juan@lenovo-lola
+  ```
 
 ## Profile guard
 

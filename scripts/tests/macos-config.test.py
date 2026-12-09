@@ -69,7 +69,7 @@ def nix_package_names(relative: str) -> set[str]:
     return names
 
 nix_owned = set()
-for module in ("home/common.nix", "home/darwin-packages.nix"):
+for module in ("home/shell-base.nix", "home/common.nix", "home/darwin-packages.nix"):
     nix_owned |= {NIX_NAME_ALIASES.get(n, n) for n in nix_package_names(module)}
 brew_commands = {BREW_NAME_ALIASES.get(f, f) for f in formulae}
 conflicts = sorted((brew_commands & nix_owned) - BOOTSTRAP_EXCEPTIONS)
