@@ -11,7 +11,8 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 ROOT = Path(__file__).resolve().parents[2]
-spec = importlib.util.spec_from_file_location("skill_eval", ROOT / "scripts/skill_eval.py")
+EVALUATOR = ROOT / "skills/skill-diet/scripts/skill_eval.py"
+spec = importlib.util.spec_from_file_location("skill_eval", EVALUATOR)
 e = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(e)
 
@@ -133,7 +134,7 @@ class EvaluationChecks(unittest.TestCase):
 
     def test_cli_zero_runs_exits_nonzero(self):
         self.freeze()
-        r = e.subprocess.run(["python3", str(ROOT / "scripts/skill_eval.py"), "score", str(self.output)], capture_output=True, text=True)
+        r = e.subprocess.run(["python3", str(EVALUATOR), "score", str(self.output)], capture_output=True, text=True)
         self.assertEqual(r.returncode, 1)
         self.assertIn("incomplete result matrix", r.stderr)
 

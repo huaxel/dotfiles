@@ -1,6 +1,6 @@
 # Local evaluation harness
 
-The skill bundles [skill_eval.py](../scripts/skill_eval.py) and a [Pi model adapter](../scripts/skill_eval_pi.mjs). The dotfiles repository also provides thin entrypoints under its scripts directory; the commands below use those entrypoints from the dotfiles root. For a standalone copy, invoke the bundled script by its absolute path instead.
+The skill bundles [skill_eval.py](../scripts/skill_eval.py) and a [Pi model adapter](../scripts/skill_eval_pi.mjs). Run the commands below from the dotfiles root. For a standalone copy, invoke the bundled script by its absolute path instead.
 
 ## What it evaluates
 
@@ -15,7 +15,7 @@ A spec declares `repeats`, `versions`, and `tasks`, with explicit `provider` and
 Each task has an `id`, `prompt`, and nonempty `expected` JSON fields. The grader checks those fields with exact types, allowing additional explanatory fields. This only validates the specified answers; inspect explanations yourself and add held-out cases for claims the fields do not capture.
 
 ```bash
-python3 scripts/skill_eval.py freeze \
+python3 skills/skill-diet/scripts/skill_eval.py freeze \
   scripts/fixtures/skill-eval/blast-radius.json \
   /tmp/blast-radius-pilot \
   --provider "$PI_PROVIDER" --model "$PI_MODEL"
@@ -26,9 +26,9 @@ Freeze performs no inference. It captures the task spec, model identifier, all s
 ## Explicit execution budget
 
 ```bash
-python3 scripts/skill_eval.py run /tmp/blast-radius-pilot \
+python3 skills/skill-diet/scripts/skill_eval.py run /tmp/blast-radius-pilot \
   --allow-model-calls --max-calls 6 --timeout 90
-python3 scripts/skill_eval.py score /tmp/blast-radius-pilot
+python3 skills/skill-diet/scripts/skill_eval.py score /tmp/blast-radius-pilot
 ```
 
 The sample pilot is three tasks × two versions × one repetition. These calls consume the selected account’s normal inference quota. Execution is serial, alternates versions within cases, and has a per-call timeout and output bound. A failed request stops the run and retains partial evidence. The scorer then fails closed; no automatic retry or resume occurs.

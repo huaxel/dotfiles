@@ -120,7 +120,7 @@ check-skills:
     python3 scripts/tests/check-skills.test.py
     python3 scripts/tests/skill-bundle.test.py
     python3 scripts/tests/skill-eval.test.py
-    node --check scripts/skill_eval_pi.mjs
+    node --check skills/skill-diet/scripts/skill_eval_pi.mjs
     node --test scripts/tests/skill-eval-adapter.test.mjs
     python3 scripts/tests/check-qlix-wiring.test.py
     python3 scripts/check_skills.py --pinned
