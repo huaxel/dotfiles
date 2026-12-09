@@ -48,7 +48,7 @@ nushell-setup:
 # concurrent checks interleaves; each one still prints its own header, and any
 # failure fails the run.
 [parallel]
-ci: check-agents check-pi-settings check-qmd check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-windows check-nixos-switch check-macos check-secrets check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix check-nix-contract
+ci: ci-core check-secrets
     @echo ""
     @echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     @echo "  🟢  All CI checks passed!  🟢"
@@ -88,11 +88,15 @@ check-rex:
 
 # Public/fork-safe variant: full gate, but validate only encrypted metadata.
 [parallel]
-ci-public: check-agents check-pi-settings check-qmd check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix check-nix-contract
+ci-public: ci-core check-secrets-structure
     @echo ""
     @echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     @echo "  🟢  All secret-free CI checks passed!  🟢"
     @echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
+
+[private]
+[parallel]
+ci-core: check-agents check-pi-settings check-qmd check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-windows check-nixos-switch check-macos check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix check-nix-contract
 
 # Alias: `just check` = `just ci`
 check: ci

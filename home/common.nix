@@ -209,6 +209,8 @@ in
   ];
 
   home.sessionVariables = {
+    PI_CODING_AGENT_DIR = "${config.home.homeDirectory}/dotfiles/pi/agent";
+    PI_CODING_AGENT_SESSION_DIR = "${config.home.homeDirectory}/dotfiles/pi/agent/sessions";
     LANG = "en_US.UTF-8";
     EDITOR = "nvim";
     VISUAL = "nvim";

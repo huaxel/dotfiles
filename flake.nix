@@ -36,6 +36,8 @@
 
   outputs = { nixpkgs, nixos-wsl, home-manager, sops-nix, nixgl, noctalia, rex, ... }:
     let
+      systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
+
       mkAnsiblePlaybookApp = system:
         let ansible = nixpkgs.legacyPackages.${system}.ansible;
         in {
@@ -120,11 +122,7 @@
       # same derivation through home/common.nix. codexbar-cli has no darwin
       # prebuilt, so that one stays Linux-only; funes and trufflehog are built
       # and run on macbook as well.
-      packages = nixpkgs.lib.genAttrs [
-        "x86_64-linux"
-        "aarch64-linux"
-        "aarch64-darwin"
-      ] (system:
+      packages = nixpkgs.lib.genAttrs systems (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
         in
@@ -143,31 +141,20 @@
       legacyPackages.x86_64-linux.nixVulkanIntel =
         nixgl.packages.x86_64-linux.nixVulkanIntel;
 
-      apps.x86_64-linux.home-manager = {
-        type = "app";
-        program = "${home-manager.packages.x86_64-linux.default}/bin/home-manager";
-        meta.description = "Locked Home Manager activation tool";
-      };
-      apps.aarch64-darwin.home-manager = {
-        type = "app";
-        program = "${home-manager.packages.aarch64-darwin.default}/bin/home-manager";
-        meta.description = "Locked Home Manager activation tool";
-      };
-      apps.aarch64-linux.home-manager = {
-        type = "app";
-        program = "${home-manager.packages.aarch64-linux.default}/bin/home-manager";
-        meta.description = "Locked Home Manager activation tool";
-      };
-
-      apps.x86_64-linux.ansible-playbook = mkAnsiblePlaybookApp "x86_64-linux";
-      apps.aarch64-linux.ansible-playbook = mkAnsiblePlaybookApp "aarch64-linux";
-      apps.aarch64-darwin.ansible-playbook = mkAnsiblePlaybookApp "aarch64-darwin";
+      apps = nixpkgs.lib.genAttrs systems (system: {
+        home-manager = {
+          type = "app";
+          program = "${home-manager.packages.${system}.default}/bin/home-manager";
+          meta.description = "Locked Home Manager activation tool";
+        };
+        ansible-playbook = mkAnsiblePlaybookApp system;
+      });
 
       # Toolchain for public/fork CI. The gate validates encrypted SOPS
       # metadata but never decrypts files or receives an age key. Defined for
       # every host so "nix develop .#ci -c just ci" also works on macOS, where
       # the ambient python3 may not ship PyYAML.
-      devShells = nixpkgs.lib.genAttrs [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ] (system: let
+      devShells = nixpkgs.lib.genAttrs systems (system: let
         pkgs = nixpkgs.legacyPackages.${system};
         python = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
       in {
@@ -219,7 +206,7 @@
         "juan@liedelpi" = mkHome {
           system = "aarch64-linux";
           profile = "juan@liedelpi";
-          hostModule = ./home/liedelpi.nix;
+          hostModule = { }; # Headless; the shared baseline is sufficient.
         };
 
         # Draft-only outputs; these are build-checked but not activated.

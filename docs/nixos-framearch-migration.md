@@ -5,8 +5,8 @@ rule still holds: the running Arch root is never replaced in place. NixOS gets
 its own subvolume, CachyOS keeps `@` and its own GRUB entry, and the old system
 only disappears after the new one has been used for real.
 
-Status 2026-12-07: the system closure builds, boots headless in a VM, and
-passes the project gate. Nothing is installed, no partition was edited.
+Installed 2026-12-07 without repartitioning; first boot and Home Manager
+activation verified 2026-12-08. See [first boot results](#4-first-boot-result-2026-12-08).
 
 Command blocks in this file are **bash**, because a script or an agent replays
 them. The interactive shell on these hosts is nushell, where they do not parse:

@@ -36,8 +36,7 @@ in
   # rust-toolchain pins apply; see home/nix-rust.nix.
   dotfiles.nixRust.enable = false;
 
-  # Niri: Alt-based binds (see docs/patterns/window-management.md for the
-  # cross-OS contract). Validate on the host after switching:
+  # Niri: Alt-based binds. Validate on the host after switching:
   # `niri validate` and `niri msg outputs` (connector names / positions).
   home.file.".config/niri/config.kdl".source = ../config-linux/niri/config.kdl;
   # Host-specific: the terminal-only WSL profile must not inherit Niri's backend choice.
@@ -98,8 +97,6 @@ in
     HF_HUB_CACHE = "/mnt/ai_models/models";
     # LLAMA_*/MEMORYFIELD_* live in config/environment.d/10-dotfiles.conf
     # (deployed by home/common.nix, loaded via systemd + both shells).
-    PI_CODING_AGENT_DIR = "/home/juan/dotfiles/pi/agent";
-    PI_CODING_AGENT_SESSION_DIR = "/home/juan/dotfiles/pi/agent/sessions";
     PRIME_AGENT_CODING_AGENT_DIR = "${home}/prime-agent/agent";
   };
 

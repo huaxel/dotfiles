@@ -3,24 +3,10 @@
 Home Manager is the authoritative Unix user-environment manager in this
 repository. Native Windows configuration is handled by platform scripts.
 
-## Current pilot
+## Current setup
 
-`flake.nix` exposes four Home Manager profiles:
-
-```text
-juan@framearch   x86_64-linux
-juan@macbook     aarch64-darwin
-juan@liedelpi    aarch64-linux
-```
-
-The pilot manages a shared package baseline, the Brewfile, session variables,
-the two framearch user systemd services, Nushell, Starship, Git, the global Git ignore
-file, Neovim, Ghostty, the static CI tree, the tracked Zed
-keymap, eza, the shared icon helper, the web-search wrapper, the static llama
-project files, the Wayland desktop session configs (sway, waybar, wofi, walker,
-llamaman, xkb), and the three encrypted secret
-destinations through sops-nix. No second configuration manager owns those
-Unix paths; each path has one Home Manager owner.
+See [Hosts](hosts.md) for the active profiles, build-only drafts, and when
+to use standalone Home Manager versus system-integrated activation.
 
 On macOS, Home Manager owns the reproducible CLI baseline, including the 75
 portable tools in `home/darwin-packages.nix`. The Brewfile keeps Homebrew for
@@ -190,8 +176,8 @@ scripts\deploy-windows.ps1`. Existing regular files are preserved with a
 ## Host boundaries
 
 - `home/common.nix`: shared user packages and environment.
-- `home/linux-desktop.nix`: Linux desktop configs (sway, waybar, wofi, walker,
-  llamaman, xkb) imported by both Linux profiles.
+- `home/linux-desktop.nix`: desktop helpers and configs for Framearch,
+  including Waybar as a fallback. Niri is configured by `home/framearch.nix`.
 - `home/framearch.nix`: physical CachyOS desktop, model-storage paths, and
   the laptop model preset.
 - `home/macbook.nix`: macOS user environment. Homebrew remains authoritative
@@ -201,86 +187,8 @@ scripts\deploy-windows.ps1`. Existing regular files are preserved with a
   the shims that disappeared with the brew copies, so a later "cleanup" does
   not delete the bootstrap path or re-add a duplicate.
 
-The physical host's CachyOS kernel, AMD/AI drivers, AUR packages, model
-the generated model preset, and the external Halo Box llama.cpp runtime
-remain outside Home Manager. Host-specific static presets are now owned by their
-matching profiles (`models-laptop.ini` on framearch and `models-macbook.ini`
-on macOS).
-The model router is rendered by a Home Manager activation script, while
-runtime-specific files remain outside Home Manager. Root-owned services
-and `/etc` configuration require a later NixOS decision, not Home Manager alone.
-
-## NixOS readiness audit
-
-The live router runs the host's Halo Box build
-(`halo-box/strix-llama.cpp`, the Strix Halo llama.cpp fork). The flake neither
-pins nor builds it: it is an external, host-owned artifact. The Memoryfield
-embedding service is the exception — it runs nixpkgs' own `pkgs.llama-cpp` on
-the CPU, so memory search never depends on a fork build.
-NixOS still depends on Vulkan/RADV,
-render-group permissions, a separate `/mnt/ai_models` filesystem, and
-model-specific cache paths.
-
-Before an actual NixOS switch, capture the custom build as a pinned Nix
-package (or deliberately retain it as an external artifact), then translate
-these mutable Arch mechanisms into declarations:
-
-- `/etc/conf.d/llama.cpp` and its shared shell environment;
-- the `llama.cpp.service` drop-ins and the port-80 `socat` forwarder;
-  the future module runs the forwarder as the configured user with only
-  `CAP_NET_BIND_SERVICE`;
-- delayed Tailscale readiness for the embedding endpoint; the current Home
-  Manager service retries address discovery instead of relying on a no-op
-  cross-manager systemd ordering. When NixOS owns the system service, set
-  `services.juan.framearchUser.enableMemoryfieldEmbed = false` in the Home
-  Manager profile to avoid a port conflict;
-- user home-directory layout for service paths (the future module derives
-  `/home/<user>` unless overridden);
-- the pacman hook that restores llama configuration after upgrades;
-- AMD firmware, Vulkan userspace, kernel parameters, and render/video groups;
-- model storage mounts and cache-directory ownership.
-
-Progress (2026-12-06): `nixos/framearch/` declares the port-80 forwarder, the
-embedding unit, the render/video/audio groups, the Strix Halo kernel
-parameters, the `nofail` model mount, and the Home Manager
-`enableMemoryfieldEmbed = false` switch. The Halo Box build stays an external
-artifact until it is pinned, and `/etc/conf.d/llama.cpp` is deliberately not
-translated: its pacman restore hook exists only to survive package upgrades.
-
-This must be tested from a separate bootable NixOS installation or rollback
-path. Do not replace the running Arch system in place as part of the Home
-Manager pilot.
-
-### State of the system-side work
-
-`nixosConfigurations.framearch` exists on main again (`nixos/framearch/`), with
-the hardware module, the AMD groups and kernel tuning, the opt-in
-`/mnt/ai_models` mount on
-`/dev/disk/by-uuid/fcef66f9-3a98-42ff-83f6-890cb249a22e`, and the AI service
-layer. It is build-checked but not installed: the install into a new subvolume
-of the existing btrfs filesystem (no repartitioning), the rollback path, and the
-services still to port are in `docs/nixos-framearch-migration.md`. The service
-contract it encodes:
-
-- the router and embedding services run as the login user, not root, with the
-  render/video/audio groups;
-- the environment carries `LLAMA_ARG_MODELS_PRESET`;
-- the port-80 socat forwarder runs as that user with only `CAP_NET_BIND_SERVICE`;
-- the embedding wrapper retries Tailscale address discovery and fails closed;
-- the model mount is `nofail`, so an absent disk cannot block boot;
-- `services.juan.framearchUser.enableMemoryfieldEmbed = false` in the Home
-  Manager profile avoids the port conflict once NixOS owns the system service;
-- the standalone secret fallback is used only when sops-nix is not active, so
-  two writers never target the same managed destination.
-
-A disposable VM once exercised that service layer (all three units installed, the
-services ran as the login user with the render/video/audio groups, the socat
-forwarder bound port 80 via `CAP_NET_BIND_SERVICE`, the embedding wrapper failed
-closed, and the `nofail` mount let boot continue without the disk), but that
-harness went with the branch. Real AMD Vulkan passthrough, the physical
-`/mnt/ai_models` disk, and real inference were never validated. Rebuilding it
-needs a disposable VM or a separate bootable disk, never an in-place replacement
-of the running Arch root.
+Framearch's system configuration, external inference runtime, and CachyOS
+rollback are documented in the [Framearch migration runbook](nixos-framearch-migration.md).
 
 ## Ownership rules
 
@@ -288,5 +196,5 @@ of the running Arch root.
 2. Render machine-specific model routing during Home Manager activation.
 3. Keep mutable application state, OAuth state, and caches local to each machine.
 4. Use `scripts/deploy-windows.ps1` for native Windows application paths.
-5. Evaluate NixOS separately for the physical host after the custom AI stack is
-   reproducible or deliberately kept external.
+5. On NixOS, declare system services in the system profile, not in standalone
+   Home Manager.

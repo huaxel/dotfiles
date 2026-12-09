@@ -107,7 +107,9 @@ class QmdLauncherTests(unittest.TestCase):
         gate = (ROOT / "justfile").read_text()
         for target in ("ci:", "ci-public:"):
             line = next(line for line in gate.splitlines() if line.startswith(target))
-            self.assertIn("check-qmd", line.split())
+            self.assertIn("ci-core", line.split())
+        common = next(line for line in gate.splitlines() if line.startswith("ci-core:"))
+        self.assertIn("check-qmd", common.split())
         self.assertIn("python3 scripts/tests/qmd-launcher.test.py", gate)
 
 

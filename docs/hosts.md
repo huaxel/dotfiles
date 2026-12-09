@@ -2,8 +2,7 @@
 
 One row per machine: what it is, which profile it runs, and where its
 truth lives. When a value can live in exactly one place, this file says
-which. See also: `docs/patterns/window-management.md` (tilers),
-`docs/repository-map.md` (tree layout).
+which. See also the [repository map](repository-map.md).
 
 | Host | OS / arch | Profile | Role |
 |---|---|---|---|
@@ -52,9 +51,9 @@ as Framearch's CachyOS boot or macOS.
   Niri session. Its system half exists as `nixosConfigurations.framearch`
   (`nixos/framearch/`) and was **installed on 2026-12-07** into the `@nixos`
   subvolume of the same btrfs, sharing `@home` but not the Nix store; CachyOS
-  in `@` is untouched and still bootable. First boot is what remains. See
-  `docs/nixos-framearch-migration.md` for the layout, the install record,
-  and the list of services still to port. Bar: Noctalia experiment in progress, waybar kept as the
+  in `@` remains bootable. NixOS first boot and Home Manager activation were
+  verified on 2026-12-08. See the [migration runbook](nixos-framearch-migration.md)
+  for the layout, boot results, and remaining service work. Bar: Noctalia experiment in progress, waybar kept as the
   revert path (`config-linux/niri/config.kdl`).
 - **nixos-wsl** is the WSL sidecar. `nixosConfigurations.nixos-wsl` combines
   `nixos-wsl/` with `home/nixos-wsl.nix`. Run `just nixos-build nixos-wsl` for a

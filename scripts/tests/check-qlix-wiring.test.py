@@ -50,12 +50,11 @@ class QlixWiringTests(unittest.TestCase):
 
     def test_aggregate_gates_omit_the_local_qlik_check(self):
         source = JUSTFILE.read_text()
-        for gate in ("ci", "ci-public"):
+        for gate in ("ci", "ci-public", "ci-core"):
             with self.subTest(gate=gate):
                 dependencies = recipe_line(source, gate).split()
                 self.assertNotIn(LOCAL_CHECK, dependencies)
-                # check-skills carries the wiring test, so both gates reach it.
-                self.assertIn("check-skills", dependencies)
+                self.assertIn("check-skills" if gate == "ci-core" else "ci-core", dependencies)
         self.assertIn(WIRING_TEST, recipe_body(source, "check-skills"))
 
     def test_standalone_qlik_recipe_remains_callable(self):
