@@ -73,6 +73,3 @@ cask "minecraft"
 mas "Amphetamine", id: 937984704
 mas "Connective Plugin", id: 1428740565
 mas "Flow", id: 1423210932
-
-# Non-brew CLI tools are installed by scripts/install-cli-extras.sh using
-# the Home Manager-provided uv.

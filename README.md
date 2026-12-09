@@ -18,6 +18,9 @@ git clone https://github.com/huaxel/dotfiles.git $HOME\dotfiles
 cd $HOME\dotfiles; .\bootstrap.ps1
 ```
 
+Optional workstation tools (SAP CLI, Wrangler, and others) are separate from
+Unix bootstrap. Install them when needed with `bash scripts/install-cli-extras.sh`.
+
 **Existing age key?** Restore it to `~/.config/sops/age/keys.txt` before bootstrap. Otherwise, a new key is generated and must be added to `.sops.yaml` before secrets can be decrypted. See [Secrets](secrets/README.md).
 
 Linux bootstrap leaves host-specific `/etc` configuration untouched. Use `INSTALL_SYSTEM_CONFIG=1 ./bootstrap.sh` only on the designated inference host. On NixOS, use `just nixos-switch` for the system and its integrated Home Manager profile; see [Hosts](docs/hosts.md).

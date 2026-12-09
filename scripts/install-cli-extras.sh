@@ -1,12 +1,13 @@
 #!/usr/bin/env bash
 # Install CLI tools outside Homebrew: npm global, pnpm global, uv tools
-# Run after bootstrap.sh (needs node, pnpm, uv installed)
+# Optional workstation tools; run after bootstrap.sh.
 
 set -euo pipefail
 
 info()  { echo "  $*"; }
 warn()  { echo "  ⚠️  $*"; }
 
+os=$(uname -s)
 echo "━━━ CLI extras (npm/pnpm/uv) ━━━"
 
 # ─────────────────────────────────────────────────────────────
@@ -18,12 +19,16 @@ if command -v npm &>/dev/null; then
         "@sap/cds-ts"
         "@sap/cds-tsx"
         "@jules-commerce/cli"
-        "@anthropic-ai/claude-code"
         "mcp-remote"
         "mcp-remote-client"
         "ccusage"
         "mbt"
     )
+
+    # Homebrew owns Claude Code on macOS; on Linux respect any existing install.
+    if [[ "$os" != Darwin ]] && ! command -v claude &>/dev/null; then
+        NPM_PACKAGES+=("@anthropic-ai/claude-code")
+    fi
 
     for pkg in "${NPM_PACKAGES[@]}"; do
         name=$(basename "$pkg")
@@ -62,21 +67,16 @@ fi
 # ─────────────────────────────────────────────────────────────
 # uv tools
 # ─────────────────────────────────────────────────────────────
-if command -v uv &>/dev/null; then
-    UV_TOOLS=(
-        "osxphotos"
-    )
-
-    for tool in "${UV_TOOLS[@]}"; do
-        if uv tool list 2>/dev/null | grep -q "$tool"; then
-            info "✅ $tool already installed (uv)"
-        else
-            info "Installing $tool via uv..."
-            if uv tool install "$tool" 2>/dev/null; then info "  ✅ $tool"; else warn "Failed to install $tool"; fi
-        fi
-    done
-else
-    warn "uv not available — skipping uv tools"
+if [[ "$os" == Darwin ]]; then
+    if ! command -v uv &>/dev/null; then
+        warn "uv not available — skipping osxphotos"
+    elif uv tool list 2>/dev/null | grep -q '^osxphotos '; then
+        info "✅ osxphotos already installed (uv)"
+    elif uv tool install osxphotos; then
+        info "  ✅ osxphotos"
+    else
+        warn "Failed to install osxphotos"
+    fi
 fi
 
 echo "━━━ CLI extras complete ━━━"
