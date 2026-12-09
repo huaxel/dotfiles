@@ -24,6 +24,7 @@
     unset sopsDomain sopsService
   '';
 
+  home.file.".config/Brewfile".source = ../config/Brewfile;
   home.file.".config/llama.cpp/models-macbook.ini".source = ../config/llama.cpp/models-macbook.ini;
 
   # Manage the app and LaunchAgent, not the writable config.

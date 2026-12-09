@@ -222,7 +222,6 @@ in
   };
 
   # Shared Unix configuration paths.
-  home.file.".config/Brewfile".source = ../config/Brewfile;
   home.file.".config/nix/nix.conf".source = ../nix.conf;
   home.file.".config/nushell/config.nu".source = ../config/nushell/config.nu;
   home.file.".config/nushell/env.nu".source = ../config/nushell/env.nu;

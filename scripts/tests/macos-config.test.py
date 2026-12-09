@@ -21,6 +21,7 @@ def require(condition: bool, message: str) -> None:
 brewfile = read("config/Brewfile")
 formulae = re.findall(r'^brew "([^"]+)"', brewfile, re.MULTILINE)
 casks = re.findall(r'^cask "([^"]+)"', brewfile, re.MULTILINE)
+require(bool(formulae), "Brewfile declares no formulae")
 require(len(formulae) == len(set(formulae)), "Brewfile contains duplicate formulae")
 require(len(casks) == len(set(casks)), "Brewfile contains duplicate casks")
 require('cask "tailscale-app"' in brewfile, "Tailscale app is missing")

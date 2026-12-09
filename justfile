@@ -76,7 +76,7 @@ ci-public: ci-core
 
 [private]
 [parallel]
-ci-core: check-agents check-pi-settings check-qmd check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix check-nix-contract
+ci-core: check-agents check-pi-settings check-qmd check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-nu check-env-parity check-nix check-nix-contract
 
 # Alias: `just check` = `just ci`
 check: ci
@@ -628,23 +628,6 @@ nu-health:
         echo "  ⚠️  scripts/nu-health.sh not found"
         exit 1
     fi
-
-# ── Brewfile ──
-
-# Basic Brewfile structure check
-check-brewfile:
-    #!/usr/bin/env bash
-    echo "=== Brewfile ==="
-    bf="config/Brewfile"
-    if [ ! -f "$bf" ]; then echo "  ⚠️  No Brewfile found"; exit 0; fi
-    lines=$(wc -l < "$bf" | tr -d ' ')
-    if [ "$lines" -lt 5 ]; then echo "  ❌ Brewfile looks empty or truncated"; exit 1; fi
-    echo "  ✅ Brewfile has $lines lines"
-    taps=$(grep -c '^tap' "$bf" || true)
-    brews=$(grep -c '^brew' "$bf" || true)
-    casks=$(grep -c '^cask' "$bf" || true)
-    mas=$(grep -c '^mas' "$bf" || true)
-    echo "     $taps taps, $brews formulae, $casks casks, $mas mas apps"
 
 # ── Git hooks ──
 
