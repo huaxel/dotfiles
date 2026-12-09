@@ -637,18 +637,16 @@ check-precommit:
     set -euo pipefail
     echo "=== Pre-commit Checks ==="
     errors=0
-    # 1. Syntax-check any staged .sh files
-    while IFS= read -r f; do
-        if [ -f "$f" ]; then
-            if bash -n "$f" 2>/dev/null; then
-                echo "  ✅ $f syntax OK"
-            else
-                echo "  ❌ $f has shell syntax errors"
-                bash -n "$f" 2>&1 | sed 's/^/    /'
-                errors=$((errors + 1))
-            fi
+    # 1. Syntax-check staged bytes, not the working copy.
+    while IFS= read -r -d '' f; do
+        if diagnostics=$(git cat-file blob ":$f" | bash -n 2>&1); then
+            echo "  ✅ $f syntax OK"
+        else
+            echo "  ❌ $f failed the staged shell syntax check"
+            printf '%s\n' "$diagnostics" | sed 's/^/    /'
+            errors=$((errors + 1))
         fi
-    done < <(git diff --cached --name-only --diff-filter=ACM 2>/dev/null | grep -E '\\.(sh|bash)$' || true)
+    done < <(git diff --cached --name-only -z --diff-filter=ACMR -- '*.sh' '*.bash' .githooks/pre-commit)
     # 2. Check no staged unencrypted secrets (deletions are fine: removing a
     # sidecar or stray plaintext from the index is the cleanup path)
     staged_secrets=$(git diff --cached --name-only --diff-filter=ACM -- 'secrets/*' 2>/dev/null | grep -v '\.enc$' | grep -v '\.gitkeep' | grep -v 'README.md' || true)
