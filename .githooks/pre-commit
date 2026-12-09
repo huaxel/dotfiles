@@ -7,6 +7,8 @@
 # Enable:  git config core.hooksPath .githooks
 # (bootstrap.sh does this automatically.)
 
+# sed prefixes every line in multi-line key summaries.
+# shellcheck disable=SC2001
 set -euo pipefail
 
 DOTFILES_DIR="$(cd "$(dirname "$0")/.." && pwd)"

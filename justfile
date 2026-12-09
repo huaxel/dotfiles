@@ -181,7 +181,7 @@ check-sh:
         if shellcheck -x -s bash "$f" 2>/dev/null; then echo ok; else echo "FAIL $f"; fi
     }
     export -f check_one
-    if ! git ls-files -z -- '*.sh' '*.bash' bin/pi bin/qmd bin/codex-rex |
+    if ! git ls-files -z -- '*.sh' '*.bash' .githooks/pre-commit bin/pi bin/qmd bin/codex-rex |
         xargs -0 -P "${CHECK_SH_JOBS:-8}" -n1 bash -c 'check_one "${1:-}"' _ >"$tmp/results"; then
         echo "  ❌ could not run shell checks"
         exit 1
@@ -628,27 +628,6 @@ nu-health:
         echo "  ⚠️  scripts/nu-health.sh not found"
         exit 1
     fi
-
-# ── Git hooks ──
-
-# Validate all git hook scripts have valid shell syntax
-check-hooks:
-    #!/usr/bin/env bash
-    echo "=== Git Hooks ==="
-    errors=0
-    for f in .githooks/*; do
-        [ -f "$f" ] || continue
-        if head -1 "$f" | grep -qE '^#!.*(bash|sh)'; then
-            if bash -n "$f" 2>/dev/null; then
-                echo "  ✅ $(basename $f) syntax OK"
-            else
-                echo "  ❌ $(basename $f) has syntax errors"
-                errors=$((errors + 1))
-            fi
-        fi
-    done
-    if [ "$errors" -gt 0 ]; then exit 1; fi
-    echo "  ✅ All hooks valid"
 
 # ──────────── Pre-commit ────────────
 
