@@ -10,21 +10,21 @@ which. See also the [repository map](repository-map.md).
 | nixos-wsl | NixOS WSL2, x86_64 | `juan@nixos-wsl` | current terminal-only WSL sidecar; system modules live in `nixos-wsl/` |
 | macbook | macOS, aarch64 | `juan@macbook` | portable daily driver (OmniWM) |
 | lenovo-lola | Debian 13, x86_64 | none active | headless home server; minimal host baseline verified by Ansible |
-| acerpepe | Debian 13, x86_64 | none active | deploy/backup server; application services documented in the infrastructure runbook |
+| acerpepe | Debian 13, x86_64 | `juan@acerpepe` | deploy/backup server; application services documented in the infrastructure runbook |
 | liedelpi | Pi 5 headless, aarch64 | `juan@liedelpi` | media, DNS, CI runners, deploy target |
 | Windows laptop | Windows 11 | `bootstrap.ps1` + `just windows-deploy` | LeopardWM, WSL2; two- or three-monitor docks |
 
-## Draft server profiles (not activated)
+## Minimal Debian server profiles
 
-The flake also exposes `juan@lenovo-lola` and `juan@acerpepe` as build-only
-starting points. Both use `home/server-minimal.nix` instead of the workstation
-`home/common.nix`: they configure no workstation toolchain, user file mappings,
-secrets, custom services, or system settings. Home Manager still generates its
-standard profile dependencies and support files. The native
-`x86_64-linux` `just ci` path build-checks these outputs. They are not active on
-either host; activation needs separate review, and `just nix-switch` refuses
-them unless `NIX_SWITCH_ALLOW_DRAFT=1` is set, because the platform probe below
-cannot separate them from `juan@framearch`.
+Both servers use `home/server-minimal.nix`. It installs Home Manager and its
+support files, not the workstation toolchain, secrets, or custom services.
+Both profiles are build-checked by `just ci` on `x86_64-linux`.
+
+- **Acerpepe is active.** Its first generation was verified on 2026-12-09.
+  For updates, run `just nix-switch juan@acerpepe` on Acerpepe. The recipe
+  checks the short hostname as well as the profile marker and platform.
+- **Lenovo remains a build-only draft.** First activation needs separate
+  provisioning and `NIX_SWITCH_ALLOW_DRAFT=1`.
 
 ## Profile guard
 

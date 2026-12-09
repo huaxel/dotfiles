@@ -1,4 +1,4 @@
-# Build-only seed for headless Debian home-server users.
+# Minimal Home Manager profile for headless Debian servers.
 # Keep this separate from common.nix: no developer toolchain, user file mappings,
 # secrets, custom activation hooks, or services without host-specific review.
 { ... }:
