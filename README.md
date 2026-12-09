@@ -28,7 +28,8 @@ Linux bootstrap leaves host-specific `/etc` configuration untouched. Use `INSTAL
 ## Useful commands
 
 ```bash
-just ci                 # full local checks
+nix develop .#ci -c just ci  # full checks with pinned tools on Unix
+just ci                 # full local checks with tools already on PATH
 just ci-strict          # fail if required check tools are missing
 just nix-switch <host>  # activate a Home Manager profile
 just windows-deploy     # deploy Windows configuration

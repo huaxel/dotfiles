@@ -1,9 +1,6 @@
 # ────────────────────────────────────────────────────────
-# Local CI for ~/dotfiles
-# Fast, self-contained, zero-dependency-on-GitHub-Actions.
-# Requires: just (already installed), sops, age.
-# Optional: shellcheck (brew/cargo install shellcheck),
-#           deno (for TS type-checking).
+# Dotfiles maintenance and local CI.
+# Use `nix develop .#ci -c just ci` for the pinned Unix check tools.
 # ────────────────────────────────────────────────────────
 
 set positional-arguments := true
@@ -11,28 +8,11 @@ set shell := ["bash", "-uc"]
 
 dotfiles-dir := `git rev-parse --show-toplevel 2>/dev/null || echo "."`
 
-# ──────────── Installation ────────────
+# ──────────── Utility ────────────
 
-# Install missing CI tools (no sudo needed)
-install:
-    #!/usr/bin/env bash
-    echo "=== Installing local CI tooling ==="
-    if ! command -v shellcheck &>/dev/null; then
-        if command -v cargo &>/dev/null; then
-            echo "  Installing shellcheck via cargo..."; cargo install shellcheck
-        elif command -v brew &>/dev/null; then
-            echo "  Installing shellcheck via brew..."; brew install shellcheck
-        else
-            echo "  ⚠️  Install shellcheck manually: cargo install shellcheck"
-        fi
-    else
-        echo "  ✅ shellcheck already installed"
-    fi
-    if ! command -v taplo &>/dev/null && command -v cargo &>/dev/null; then
-        echo "  Installing taplo (TOML linter)..."
-        cargo install taplo-cli 2>/dev/null || echo "  ⚡ taplo install skipped"
-    fi
-    echo "✓ CI tooling ready"
+# List all available recipes
+list:
+    @just --list --justfile "{{justfile()}}"
 
 # Regenerate Nushell shell integrations (starship/atuin/zoxide/fzf)
 # after installing or upgrading those tools.
@@ -180,7 +160,7 @@ check-sh:
     echo "=== ShellCheck ==="
     if ! command -v shellcheck &>/dev/null; then
         if [ "${CI:-}" = "true" ]; then echo "  ❌ shellcheck required in CI"; exit 1; fi
-        echo "  ⚠️  shellcheck not installed — run 'just install' first"
+        echo "  ⚠️  shellcheck not installed — run 'nix develop .#ci -c just check-sh' or install ShellCheck"
         echo "  ⚡ Skipping shell check"
         exit 0
     fi
@@ -851,12 +831,6 @@ sandbox server action *args="":
 # repository state identically on every host.
 doctor:
     bash scripts/doctor.sh
-
-# ──────────── Utility ────────────
-
-# List all available recipes
-list:
-    @just --list --justfile {{justfile()}}
 
 # Deploy native Windows configuration (Scoop handles packages).
 windows-deploy:
