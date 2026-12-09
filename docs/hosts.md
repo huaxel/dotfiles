@@ -29,7 +29,10 @@ both log in as `juan`. On other clients, specify `juan@` explicitly.
 Run updates from `~/dotfiles` on the matching server; the switch checks the
 short hostname, profile marker, and platform.
 
-- **Acerpepe:** `just nix-switch juan@acerpepe`.
+- **Acerpepe:** `ssh acerpepe` opens the pinned Nushell. The account shell
+  remains `/usr/local/bin/nu` for remote commands, including commands sent
+  with `ssh -t`. To enter that shell explicitly, use
+  `ssh -t acerpepe /usr/local/bin/nu`. Update with `just nix-switch juan@acerpepe`.
 - **Lenovo:** `ssh lenovo-lola` opens Nushell through Bash's login
   startup; run `just nix-switch juan@lenovo-lola` for updates. The account shell
   remains `/bin/bash`. SSH commands, file transfers, and local console logins

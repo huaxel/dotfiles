@@ -87,6 +87,9 @@
               home.file.".bash_login" = nixpkgs.lib.mkIf (profile == "juan@lenovo-lola") {
                 source = ./config/lenovo-ssh-login.bash;
               };
+              home.file.".config/nushell/login.nu" = nixpkgs.lib.mkIf (profile == "juan@acerpepe") {
+                source = ./config/acerpepe-ssh-login.nu;
+              };
             }
             ./home/server-minimal.nix
           ];
