@@ -101,26 +101,22 @@ $EDITOR ~/.config/environment.d/99-environment.conf
 
 ### 3. Re-encrypt and commit
 
-The `.githooks/pre-commit` hook auto-re-encrypts the `environment.d` file from
-its decrypted plaintext when the content changes, so you can just edit the
-deployed file and commit — no manual `sops --encrypt` needed.
+From the repo root, refresh only the ciphertext you intend to change:
 
-```bash
-git add secrets/environment.d.enc
+```sh
+python3 scripts/update-secret.py environment.d
+git status --short
+git add -- secrets/environment.d.enc
+git diff --cached --stat
 git commit
 ```
 
-To encrypt manually instead:
-
-```bash
-cd ~/dotfiles/secrets
-sops --encrypt --input-type binary \
-  ~/.config/environment.d/99-environment.conf > environment.d.enc
-# Refresh the local content-hash guard (stays out of git):
-mkdir -p .state
-# Linux: sha256sum; macOS: shasum -a 256
-(sha256sum ~/.config/environment.d/99-environment.conf 2>/dev/null || shasum -a 256 ~/.config/environment.d/99-environment.conf) | awk '{print $1}' > .state/environment.d.sha256
-```
+The other supported names are `llama-webui-config.json` and `pi-quota-sessions.json`.
+The command requires the key to decrypt the existing file. Identical plaintext
+leaves its ciphertext byte-for-byte unchanged. For `environment.d` it reports
+changed key names, never values, and refuses removed or disabled keys unless
+you explicitly pass `--allow-key-drop`. It does not stage files or commit them.
+Ordinary commits only check what you staged; they do not sync secrets.
 
 ### 4. Use it in your shell
 
@@ -133,61 +129,5 @@ mkdir -p .state
 ## Files
 
 - `*.enc` — encrypted secrets (committed to git)
-- `.state/*.sha256` — plaintext content hashes (local only, never committed:
-  a published hash of a decrypted secret is a confirmation oracle for anyone
-  holding a candidate plaintext)
 - `~/.config/environment.d/99-environment.conf` — decrypted shell secrets (never committed, 600 permissions)
 - `~/.config/secrets/` — decrypted app-specific secrets (never committed)
-
-## Auto-encrypt on commit
-
-The `.githooks/pre-commit` hook auto-re-encrypts `environment.d` (and the
-app-specific secrets) when their decrypted plaintext changes. It guards
-re-encryption with a SHA256 sidecar (`secrets/.state/*.sha256`, storing the
-**plaintext** content hash) so sops's random nonce doesn't produce spurious
-diffs on every commit. The staging copy of the plaintext is created `0600` and
-removed on every exit path, including a failed or interrupted commit.
-
-Enable hooks on a fresh clone:
-
-```bash
-git config core.hooksPath .githooks
-```
-
-`bootstrap.sh` does this automatically.
-
-### The key-set guard (one host must not rewrite the fleet's keys)
-
-`environment.d.enc` is a snapshot of whichever host committed last, so a host
-whose local `99-environment.conf` is missing keys — or has them commented out —
-would otherwise delete or disable them for **every** machine on its next commit.
-Before encrypting, the hook decrypts the committed `.enc` and refuses the commit
-when the plaintext removes or comments out a key the `.enc` still carries:
-
-```
-   ❌ environment.d: this host's plaintext would change secrets/environment.d.enc fleet-wide:
-        removed:     NOUS_API_KEY
-        commented:   MISTRAL_API_KEY
-      Every machine that pulls loses these keys. Fix ~/.config/environment.d/99-environment.conf,
-      or set ALLOW_SECRET_KEY_DROP=1 to re-encrypt anyway.
-```
-
-A host whose file is missing keys — or has them
-commented out — is refused, because the next pull deletes or disables them
-elsewhere. Keys this host adds, re-enables, or whose value it changes are
-reported (value changes are legitimate rotations, so they commit):
-
-```
-   ℹ  environment.d: this host's values reach every machine that pulls:
-        re-enabled:  MISTRAL_API_KEY
-        changed:     API_SPORTS_KEY, CLOUDFLARE_API_TOKEN
-        added:       NOUS_API_KEY
-```
-
-Keys that exist only on this host are added, with a note naming them. When the
-removal is intentional (a revoked key), `ALLOW_SECRET_KEY_DROP=1 git commit …`
-re-encrypts and echoes what it dropped. A host that cannot decrypt the `.enc`
-(no age key) gets a warning and the previous unverified behaviour, so it stays
-able to commit. Values are compared by hash and never printed.
-`scripts/tests/pre-commit-secrets-guard.test.sh` covers all of those paths and
-runs inside `just check-secrets`.

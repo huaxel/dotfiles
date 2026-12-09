@@ -166,6 +166,7 @@
       in {
         ci = pkgs.mkShell {
           packages = with pkgs; [
+            age # disposable keys for the secret-update fixture
             bun
             deno
             # Provides the full-history secret scan (`just check-secret-history`);

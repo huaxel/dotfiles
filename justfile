@@ -87,7 +87,7 @@ ci-strict:
     #!/usr/bin/env bash
     set -euo pipefail
     missing=()
-    for tool in bun deno gitleaks jq luajit luau nix node npm nu pwsh python3 rsync shellcheck sops wt; do
+    for tool in age-keygen bun deno gitleaks jq luajit luau nix node npm nu pwsh python3 rsync shellcheck sops wt; do
         command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
     done
     if command -v python3 >/dev/null 2>&1 && ! python3 -c 'import yaml' >/dev/null 2>&1; then
@@ -440,10 +440,7 @@ check-secrets:
     echo "  Checked $count encrypted secrets"
     if [ "$errors" -gt 0 ]; then echo "  ❌ $errors secrets have issues"; exit 1; fi
     echo "  ✅ All secrets decryptable"
-    # The pre-commit hook's key-set guard: one host's plaintext must not delete
-    # or comment out keys the shared .enc carries for every other machine.
-    if ! bash scripts/tests/pre-commit-secrets-guard.test.sh; then errors=$((errors + 1)); fi
-    if [ "$errors" -gt 0 ]; then echo "  ❌ $errors secrets issues found"; exit 1; fi
+    bash scripts/tests/secret-update.test.sh || exit 1
     if [ -f secrets/README.md ]; then echo "  ✅ secrets/README.md present"; fi
 
 # ── Git hygiene ──
