@@ -136,14 +136,12 @@ node_modules/
 config/nushell/history.sqlite3
 config/nushell/history.sqlite3-*
 
-# OmniWM writes directly to this directory. Track only the two config TOMLs.
+# Track writable user settings only; OmniWM manages shell/default and generated assets.
 /config-macos/omniwm/*
-!/config-macos/omniwm/settings.toml
+!/config-macos/omniwm/settings.luau
 !/config-macos/omniwm/shell/
 /config-macos/omniwm/shell/*
-!/config-macos/omniwm/shell/default/
-/config-macos/omniwm/shell/default/*
-!/config-macos/omniwm/shell/default/shell.toml
+!/config-macos/omniwm/shell/shell.luau
 windows-terminal/settings.local.json
 
 # Machine-local Pi settings (local-path packages, machine ids). Merged by

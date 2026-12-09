@@ -344,22 +344,25 @@ check-recovery:
     bash scripts/tests/recovery-scripts.test.sh
     python3 scripts/tests/codex-rex.test.py
 
-# Link writable OmniWM TOMLs to this checkout after switching Home Manager.
+# Link writable OmniWM Luau settings to this checkout after switching Home Manager.
 link-omniwm-config:
     #!/usr/bin/env bash
     set -euo pipefail
     repo="$(pwd -P)/config-macos/omniwm"
     live="${XDG_CONFIG_HOME:-$HOME/.config}/omniwm"
+    files=(settings.luau shell/shell.luau)
+    for file in "${files[@]}"; do
+        if [[ ! -f "$repo/$file" || -L "$repo/$file" || ! -w "$repo/$file" ]]; then
+            echo "Expected a writable regular file: $repo/$file" >&2
+            exit 1
+        fi
+    done
     if [[ -L "$live" ]]; then
         [[ "$(readlink "$live")" == "$repo" ]] && exit 0
         echo "Refusing to replace existing directory link: $live" >&2
         exit 1
     fi
-    for file in settings.toml shell/default/shell.toml; do
-        if [[ ! -f "$repo/$file" || -L "$repo/$file" || ! -w "$repo/$file" ]]; then
-            echo "Expected a writable regular file: $repo/$file" >&2
-            exit 1
-        fi
+    for file in "${files[@]}"; do
         if [[ -L "$live/$file" ]]; then
             echo "Remove Home Manager ownership first: $live/$file is still a symlink" >&2
             exit 1
@@ -375,7 +378,8 @@ link-omniwm-config:
         # Keep shell assets in place after the link; retain all original files in the backup.
         rsync -a --ignore-existing --exclude='.git' --exclude='/.gitignore' \
             --exclude='.DS_Store' --exclude='*.hm-backup' --exclude='/settings.toml*' \
-            --exclude='/shell/default/shell.toml' "$live/" "$repo/"
+            --exclude='/shell/shell.toml' --exclude='/shell/default/shell.toml' \
+            --exclude='/settings.luau' --exclude='/shell/shell.luau' "$live/" "$repo/"
         backup=$(mktemp -d "$live.backup.XXXXXX")
         mv "$live" "$backup/omniwm"
     fi
@@ -391,6 +395,7 @@ link-omniwm-config:
 # Validate macOS provisioning safety on every platform.
 check-macos:
     python3 scripts/tests/macos-config.test.py
+    luau scripts/tests/omniwm-config.test.luau
 
 # Validate Windows/WSL deployment invariants on any platform. When pwsh is
 # installed, also parse every tracked PowerShell source with its native AST.

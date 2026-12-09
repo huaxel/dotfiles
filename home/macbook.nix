@@ -32,6 +32,12 @@
   # First launch: separate Spaces ON, log out/in, grant Accessibility and
   # Input Monitoring, then Start OmniWM.
   programs.omniwm.enable = true;
+  assertions = [
+    {
+      assertion = lib.versionAtLeast config.programs.omniwm.package.version "0.9.0";
+      message = "The writable OmniWM Luau configuration requires OmniWM 0.9.0 or later. Update the nixpkgs pin.";
+    }
+  ];
 
   home.sessionVariables = {
     PI_CODING_AGENT_DIR = "/Users/juanbenjumea/dotfiles/pi/agent";
