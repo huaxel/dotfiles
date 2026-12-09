@@ -35,18 +35,22 @@ creates checkouts under `~/worktrees/<repo>/`, and `~/projects` stays a listing 
 repositories only. Do not create sibling `~/projects/<repo>.<branch>` checkouts,
 and do not assume a checkout sits next to its repository: derive paths from `wt`
 output or `git worktree list`, never by appending a suffix to the repo path.
-`wt step relocate` moves existing mismatched checkouts to the template path, but
-it does not create the parent directory first.
+Preview moves with `wt step relocate --dry-run`. Create the destination parent
+for any checkout you intend to move before running `wt step relocate`; Worktrunk
+0.83.0 does not create it.
 
-Moving a checkout is a rename, yet it invalidates every absolute path inside it.
-Python virtualenvs are the usual casualty: the editable-install finder,
-console-script shebangs, and `bin/activate*` embed the old path, so imports fail
-and `source .venv/bin/activate` selects the wrong interpreter. Repair with
-`uv sync --reinstall` (or the project's own install recipe), then replace the old
-path in the `bin/activate*` files, which `uv sync` does not rewrite, and delete
-stale `.pyc` caches. Node `node_modules` and pnpm stores survive the move because
-their links are relative. Verify with an import, a console script, the activated
-interpreter path, and a test run, not by inspecting alone.
+Moving a checkout can break references to its old absolute path. In a Python
+virtualenv, editable installs, console-script shebangs, and activation scripts
+can all retain that path. `uv sync --reinstall` repaired imports and console
+scripts in a test but left activation pointing at the old checkout. From a
+shell that isn't using the old environment, move `.venv` to an unused backup
+path, then run `uv sync --locked` (if the project has a lockfile) or follow the
+project's setup instructions. Verify an import, a console script, the activated
+interpreter path, and a test run before discarding the backup.
+
+Do not assume Node dependencies need reinstalling or that they always survive.
+Test a project import and any generated executable directly before running the
+package manager, which may repair the install on its own.
 
 ## Launch or hand off in Rex
 
