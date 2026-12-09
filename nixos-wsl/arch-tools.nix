@@ -26,10 +26,8 @@
     dust
     e2fsprogs
     earlyoom
-    fastfetch
     ffmpeg
     file
-    fish
     gdb
     git-bug
     git-crypt
@@ -39,7 +37,6 @@
     gnupg
     go
     gptfdisk
-    htop
     httpie
     lld
     llvm

@@ -249,7 +249,7 @@ case "$OS" in
             packages=(
                 git just age sops
                 procs dust duf bottom opencode
-                gnupg make curl wget tree htop
+                gnupg make curl wget tree
             )
             extra=()
             pacman -Qi usage &>/dev/null || extra+=("usage")

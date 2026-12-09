@@ -3,7 +3,6 @@
 # Do not replace this with an unreviewed `brew bundle dump`; that would import
 # incidental packages and duplicate Home Manager-owned CLI tools.
 
-tap "felixkratz/formulae"
 tap "nikitabobko/tap"
 tap "steipete/tap"
 
@@ -20,7 +19,6 @@ brew "age" # bootstrap prerequisite for sops-nix secrets
 brew "gnu-sed"
 brew "gnupg"
 brew "huggingface-cli"
-brew "felixkratz/formulae/borders"
 brew "git"
 brew "gnu-typist"
 brew "hf"

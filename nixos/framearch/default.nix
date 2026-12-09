@@ -263,7 +263,6 @@ in
     btrfs-progs
     curl
     git
-    htop
     iproute2
     lm_sensors
     pciutils

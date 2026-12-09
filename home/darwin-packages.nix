@@ -27,7 +27,6 @@
 #   llama.cpp      - Metal flags plus the local model config in config/llama.cpp.
 #   hf weasyprint  - exist only as python3Packages closures.
 #   gnu-typist     - absent from nixpkgs.
-#   borders        - felixkratz tap daemon; needs launchd + Accessibility grant.
 #
 # Shims that disappeared with the brew copies, none of them referenced by this
 # repo or by any shell history: the g-prefixed coreutils aliases (Nix ships the
@@ -122,8 +121,6 @@
     broot
     duf
     dust
-    fastfetch
-    fish
     gum
     hyperfine
     nnn

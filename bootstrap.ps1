@@ -126,7 +126,7 @@ $packages = @(
     # File management
     "eza", "bat", "fd", "ripgrep", "yazi"
     # System info
-    "btop", "bottom", "fastfetch", "procs", "dust", "duf"
+    "btop", "bottom", "procs", "dust", "duf"
     # Dev tools
     "gh", "jq", "glow", "viddy", "just", "lazygit", "uv"
     # Browser & launcher (zen-browser intentionally dropped: not used)
