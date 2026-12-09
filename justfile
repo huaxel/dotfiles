@@ -68,7 +68,7 @@ check-rex:
 
 # Public/fork-safe variant: full gate, but validate only encrypted metadata.
 [parallel]
-ci-public: ci-core check-secrets-structure
+ci-public: ci-core
     @echo ""
     @echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     @echo "  🟢  All secret-free CI checks passed!  🟢"
@@ -76,7 +76,7 @@ ci-public: ci-core check-secrets-structure
 
 [private]
 [parallel]
-ci-core: check-agents check-pi-settings check-qmd check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-windows check-nixos-switch check-macos check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix check-nix-contract
+ci-core: check-agents check-pi-settings check-qmd check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix check-nix-contract
 
 # Alias: `just check` = `just ci`
 check: ci
@@ -460,33 +460,7 @@ check-secrets:
     # The pre-commit hook's key-set guard: one host's plaintext must not delete
     # or comment out keys the shared .enc carries for every other machine.
     if ! bash scripts/tests/pre-commit-secrets-guard.test.sh; then errors=$((errors + 1)); fi
-    # Recipient parity (.sops.yaml vs each .enc) plus label coverage
-    # (every recipient documented in a `#` comment; UNCONFIRMED warns only).
-    if ! python3 scripts/check-secrets-recipients.py --labels .sops.yaml secrets/*.enc; then
-        errors=$((errors + 1))
-    fi
     if [ "$errors" -gt 0 ]; then echo "  ❌ $errors secrets issues found"; exit 1; fi
-    if command -v yq &>/dev/null; then
-        if yq . .sops.yaml >/dev/null 2>&1; then
-            echo "  ✅ .sops.yaml is valid YAML"
-        else
-            echo "  ❌ .sops.yaml parse error"; exit 1
-        fi
-    elif command -v python3 &>/dev/null && python3 -c "import yaml" >/dev/null 2>&1; then
-        if python3 -c "import yaml; yaml.safe_load(open('.sops.yaml'))" 2>/dev/null; then
-            echo "  ✅ .sops.yaml is valid YAML"
-        else
-            echo "  ❌ .sops.yaml parse error"; exit 1
-        fi
-    elif command -v ruby &>/dev/null; then
-        if ruby -e 'require "yaml"; YAML.safe_load_file(ARGV.fetch(0), permitted_classes: [], aliases: false)' .sops.yaml 2>/dev/null; then
-            echo "  ✅ .sops.yaml is valid YAML"
-        else
-            echo "  ❌ .sops.yaml parse error"; exit 1
-        fi
-    else
-        echo "  ⚠️  No YAML parser available — skipping .sops.yaml syntax check"
-    fi
     if [ -f secrets/README.md ]; then echo "  ✅ secrets/README.md present"; fi
 
 # ── Git hygiene ──

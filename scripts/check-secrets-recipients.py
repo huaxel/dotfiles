@@ -16,56 +16,14 @@ import sys
 try:
     import yaml
 except ImportError:
-    yaml = None
-
-
-def _unquote(value):
-    """Drop YAML quoting kept by the text fallback.
-
-    ``path_regex: 'secrets.*$'`` is the committed style here, and a quoted scalar
-    reaches this parser with its quotes intact. Left in place, the pattern only
-    matches a path that literally starts with a quote, so every rule silently
-    fails to match and each secret reports a bogus "no creation rule" failure.
-    """
-    value = value.strip()
-    if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
-        return value[1:-1]
-    return value
-
-
-def _rules_from_text(text):
-    """Parse the simple creation_rules subset used when PyYAML is unavailable."""
-    body = text.split("creation_rules:", 1)[-1]
-    blocks = []
-    current = []
-    for line in body.splitlines():
-        if re.match(r"^\s*-\s+", line):
-            if current:
-                blocks.append("\n".join(current))
-            current = [re.sub(r"^\s*-\s+", "", line)]
-        elif current:
-            current.append(line)
-    if current:
-        blocks.append("\n".join(current))
-
-    rules = []
-    for block in blocks:
-        match = re.search(r"(?m)^\s*path_regex:\s*(.*?)\s*$", block)
-        rules.append(
-            {
-                "path_regex": _unquote(match.group(1)) if match else None,
-                "age": re.findall(r"age1[0-9a-z]+", block),
-            }
-        )
-    return rules
+    sys.exit("PyYAML is required: use nix develop .#ci or install pyyaml for python3")
 
 
 def config_rules(path):
-    text = open(path, encoding="utf-8").read()
-    if yaml is not None:
-        cfg = yaml.safe_load(text)
-        return (cfg or {}).get("creation_rules", [])
-    return _rules_from_text(text)
+    cfg = yaml.safe_load(pathlib.Path(path).read_text(encoding="utf-8"))
+    if not isinstance(cfg, dict) or not isinstance(cfg.get("creation_rules"), list):
+        raise ValueError("expected a creation_rules list")
+    return cfg["creation_rules"]
 
 
 def _recipients(age):
@@ -74,11 +32,11 @@ def _recipients(age):
     return sorted(set(age or []))
 
 
-def config_recipients(path, secret_path):
+def config_recipients(rules, secret_path):
     # creation_rules use POSIX separators; a Windows host passes secrets\x.enc,
     # which would match no rule at all and report a bogus structural failure.
     normalized = pathlib.Path(secret_path).as_posix()
-    for rule in config_rules(path):
+    for rule in rules:
         pattern = rule.get("path_regex")
         if pattern and re.search(pattern, normalized) is None:
             continue
@@ -92,13 +50,13 @@ def file_recipients(path):
     return sorted(x.get("recipient", "") for x in data.get("sops", {}).get("age", []))
 
 
-def check_labels(config_path):
+def check_labels(config_path, rules):
     """Every recipient in every rule must be documented in a `#` comment."""
     comments = [l for l in open(config_path, encoding="utf-8").read().splitlines() if "#" in l]
     want = sorted(
         {
             recipient
-            for rule in config_rules(config_path)
+            for rule in rules
             for recipient in _recipients(rule.get("age", []))
         }
     )
@@ -123,11 +81,16 @@ def main():
     config_path = args[0] if len(args) > 0 else ".sops.yaml"
     files = args[1:] if len(args) > 1 else []
     failed = False
-    if want_labels and not check_labels(config_path):
+    try:
+        rules = config_rules(config_path)
+        if want_labels and not check_labels(config_path, rules):
+            return 1
+    except (OSError, ValueError, yaml.YAMLError) as e:
+        print(f"  ❌ {config_path}: {e}", file=sys.stderr)
         return 1
     for f in files:
         try:
-            want = config_recipients(config_path, f)
+            want = config_recipients(rules, f)
             got = file_recipients(f)
         except (OSError, ValueError, json.JSONDecodeError) as e:
             print(f"  ❌ {f}: cannot validate recipient list ({e})")

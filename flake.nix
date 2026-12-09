@@ -150,10 +150,8 @@
         ansible-playbook = mkAnsiblePlaybookApp system;
       });
 
-      # Toolchain for public/fork CI. The gate validates encrypted SOPS
-      # metadata but never decrypts files or receives an age key. Defined for
-      # every host so "nix develop .#ci -c just ci" also works on macOS, where
-      # the ambient python3 may not ship PyYAML.
+      # Locked tooling for both CI variants. `just ci-public` validates
+      # encrypted SOPS metadata without decrypting or needing an age key.
       devShells = nixpkgs.lib.genAttrs systems (system: let
         pkgs = nixpkgs.legacyPackages.${system};
         python = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
@@ -177,8 +175,8 @@
             nushell
             python
             rsync
-            ruby
             shellcheck
+            sops
             worktrunk
           ];
         };
