@@ -68,6 +68,10 @@ let
 
     check x ${lib.escapeShellArg "${cfg.haloBox.build}/bin/llama-server"} "cannot run the router"
     check r ${lib.escapeShellArg cfg.haloBox.preset} "cannot read the model preset"
+    check r ${lib.escapeShellArg cfg.haloBox.catalogDir} "cannot resolve catalog-only presets"
+    ${lib.concatStrings (lib.mapAttrsToList (dst: src: ''
+    check w ${lib.escapeShellArg src} ${lib.escapeShellArg "cannot write the ${dst} prompt cache"}
+    '') cfg.haloBox.promptCaches)}
 
     if [ "$fail" -ne 0 ]; then
       echo "halo-box: fix the path above (see docs/nixos-framearch-migration.md, restore step) and restart." >&2
@@ -126,6 +130,33 @@ in
         # The whole model directory: the catalog addresses every model as
         # /models/<dir>/..., i.e. relative to this bind.
         default = "${aiMount}/models";
+      };
+      catalogDir = lib.mkOption {
+        type = lib.types.str;
+        # Presets without a `model =` line (Qwen3.8-27B, Qwen3.6-35B-A3B-MTP,
+        # Qwen4-35B-A3B) are resolved by name from this directory, passed as
+        # --models-dir. Without it they fail with "loading model ''".
+        default = "${aiMount}/catalogs/halo-box";
+        description = "Halo Box model catalog, bound read-only as /catalog.";
+      };
+      promptCaches = lib.mkOption {
+        type = lib.types.attrsOf lib.types.str;
+        # Sandbox path -> host directory. The `cache-dir =` values in the preset
+        # name the sandbox side; a preset whose cache-dir is not bound fails to
+        # load.
+        default = {
+          "/cache-27b" = "${aiMount}/cachy-kv-cache/halo-box-qwen38-27b";
+          "/cache-35b-aligned" = "${aiMount}/cachy-kv-cache/halo-box-qwen36-35b-a3b-mtp-131k";
+          "/cache-qwen4" = "${aiMount}/cachy-kv-cache/halo-box-qwen4-35b-a3b-131k";
+        };
+        description = "Writable disk prompt-cache binds for the preset's cache-dir entries.";
+      };
+      modelsMax = lib.mkOption {
+        type = lib.types.ints.positive;
+        # One resident model: two 35B-class workers do not fit the 62 GiB
+        # unified memory alongside their KV pools.
+        default = 1;
+        description = "Maximum simultaneously loaded models (--models-max).";
       };
       port = lib.mkOption {
         type = lib.types.port;
@@ -241,7 +272,7 @@ in
           # The AMD driver comes from /run/opengl-driver, which the Vulkan
           # loader searches by itself (measured: RADV STRIX_HALO enumerated
           # inside this sandbox without VK_ICD_FILENAMES).
-          ExecStart = lib.concatStringsSep " " [
+          ExecStart = lib.concatStringsSep " " ([
             "${pkgs.bubblewrap}/bin/bwrap"
             "--unshare-all --share-net --die-with-parent --new-session"
             "--ro-bind /nix /nix"
@@ -255,14 +286,18 @@ in
             "--dev-bind-try /dev/dri /dev/dri"
             "--ro-bind ${cfg.haloBox.build} /build"
             "--ro-bind ${cfg.haloBox.modelDir} /models"
+            "--ro-bind ${cfg.haloBox.catalogDir} /catalog"
+          ] ++ lib.mapAttrsToList (dst: src: "--bind ${src} ${dst}") cfg.haloBox.promptCaches ++ [
             "--ro-bind ${cfg.haloBox.preset} /preset.ini"
             "--tmpfs /tmp"
             "${pkgs.coreutils}/bin/env -i PATH=${pkgs.coreutils}/bin HOME=/tmp TMPDIR=/tmp XDG_CACHE_HOME=/tmp/.cache"
             "NIX_LD=/run/current-system/sw/share/nix-ld/lib/ld.so"
             "NIX_LD_LIBRARY_PATH=/run/current-system/sw/share/nix-ld/lib"
             "LD_LIBRARY_PATH=${lib.makeLibraryPath [ pkgs.vulkan-loader pkgs.openssl_4_1 ]}"
-            "/build/bin/llama-server --models-preset /preset.ini --host 127.0.0.1 --port ${toString cfg.haloBox.port}"
-          ];
+            "/build/bin/llama-server --models-preset /preset.ini --models-dir /catalog"
+            "--models-max ${toString cfg.haloBox.modelsMax}"
+            "--host 127.0.0.1 --port ${toString cfg.haloBox.port}"
+          ]);
           Restart = "on-failure";
           RestartSec = 5;
           TimeoutStopSec = 120;
