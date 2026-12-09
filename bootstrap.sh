@@ -172,6 +172,8 @@ if [ ! -L "$AGENTS_SKILLS" ]; then
     info "Linked $linked_count catalog skill(s) into ~/.agents/skills"
 fi
 
+step "5/9 — Prepare local configuration"
+
 # Keep npm credentials outside Git and outside the Nix store. Home Manager
 # links this file into place after it exists.
 NPMRC_SOURCE="$SCRIPT_DIR/npmrc"
@@ -182,11 +184,6 @@ if [ ! -e "$NPMRC_SOURCE" ]; then
     (umask 077; : > "$NPMRC_SOURCE")
     info "Created empty $NPMRC_SOURCE; add registry credentials locally if needed."
 fi
-
-step "5/9 — Prepare local configuration"
-
-# Home Manager owns the tracked Unix configuration. Create the ignored npmrc
-# source before activation so its out-of-store link is never dangling.
 
 # Linux /etc config is host-specific (paths, GPU backend, and service settings),
 # so it is opt-in rather than part of generic bootstrap.
@@ -286,6 +283,14 @@ step "7/9 — Nix + Home Manager"
 # Home Manager-owned. Skipping this step leaves a fresh machine incomplete.
 if [ "${SKIP_NIX_HOME:-0}" = "1" ] || [ "${INSTALL_NIX_HOME:-1}" = "0" ]; then
     warn "Skipping Nix/Home Manager — canonical shell and shared configs will not be activated"
+    # Keep models and secrets usable when declarative activation is opted out.
+    case "$OS" in
+        Darwin*) model_platform="macos"; model_base="$HOME/.cache/huggingface/hub" ;;
+        *)       model_platform="linux"; model_base="/mnt/ai_models/models" ;;
+    esac
+    "$SCRIPT_DIR/scripts/render-llama-models.sh" "$model_platform" "$model_base" \
+        "$HOME/.config/llama.cpp/models.ini"
+    "$SCRIPT_DIR/scripts/deploy-secrets.sh"
 else
     if ! command -v nix &>/dev/null; then
         case "$OS" in
@@ -352,24 +357,7 @@ experimental-features = nix-command flakes" ;;
             PATH="$HOME/.nix-profile/bin:$PATH"
             export PATH
         fi
-        # Home Manager owns the Nushell handoff in ~/.bashrc via programs.bash.
-        # It must stay TTY-gated so non-interactive SSH keeps a working Bash.
-        if [ -f "$HOME/.bashrc" ] && ! grep -qF '== *i* && -t 0' "$HOME/.bashrc" 2>/dev/null; then
-            warn "No TTY guard in ~/.bashrc — non-interactive SSH may launch Nushell. Re-run: just nix-switch $profile"
-        fi
     fi
-fi
-
-# Deliberately skipped Home Manager means the normal declarative activation
-# did not run. Keep the opt-out useful with the standalone renderers.
-if [ "${SKIP_NIX_HOME:-0}" = "1" ] || [ "${INSTALL_NIX_HOME:-1}" = "0" ]; then
-    case "$OS" in
-        Darwin*) model_platform="macos"; model_base="$HOME/.cache/huggingface/hub" ;;
-        *)       model_platform="linux"; model_base="/mnt/ai_models/models" ;;
-    esac
-    "$SCRIPT_DIR/scripts/render-llama-models.sh" "$model_platform" "$model_base" \
-        "$HOME/.config/llama.cpp/models.ini"
-    "$SCRIPT_DIR/scripts/deploy-secrets.sh"
 fi
 
 step "8/9 — macOS system defaults"
