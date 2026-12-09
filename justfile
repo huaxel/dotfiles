@@ -1019,9 +1019,9 @@ project-init-ci path="":
     echo "    Add: CI_RUNNER = 'self-hosted,linux,ci'"
 
 # Start Pi without optional package resources for quick low-latency tasks.
-pi-fast *args="":
+pi-fast *args:
     #!/usr/bin/env bash
-    exec "$PWD/bin/pi-fast" {{args}}
+    exec pi --no-extensions --no-skills --no-prompt-templates --no-themes --thinking low "$@"
 
 # ──────────── Pi Session Optimisation ────────────
 
