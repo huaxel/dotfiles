@@ -30,6 +30,6 @@ For async or order-dependent failures, use [tracing and timing techniques](refer
 
 When the cause is supported, add a focused regression test or reproducible check. When practical, run it against the unfixed code and confirm it fails for the intended reason—not setup or an unrelated assertion. Apply the smallest causal fix and run the same check and relevant suite. If you could not observe the pre-fix failure, say so. Keep useful regressions; remove temporary instrumentation you introduced when no longer needed.
 
-After repeated failed hypotheses, reassess assumptions, state coupling, and the diagnostic method rather than blindly retrying. This is not proof that the architecture needs rewriting. Continue within scope; ask only for a genuine blocker, consequential ambiguity, or missing authorization.
+When two failed fixes relied on the same assumption, name it and test it directly before trying another fix. If they shared no obvious assumption, revisit the reproduction and what it measures. Failed fixes alone do not justify rewriting the architecture. Continue within scope; ask only for a genuine blocker, consequential ambiguity, or missing authorization.
 
 For an external or environmental cause, distinguish a mitigation from a root-cause fix. Report the evidence, changes, checks actually run, and remaining uncertainty. A proposed experiment, skipped check, or passing mock is not proof that the real failure is resolved.

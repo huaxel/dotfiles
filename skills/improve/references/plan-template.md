@@ -37,7 +37,6 @@ File naming: `plans/NNN-short-slug.md`, numbered in recommended execution order.
 - **Depends on**: plans/NNN-*.md (or "none")
 - **Category**: bug | security | perf | tests | tech-debt | migration | dx | docs | direction
 - **Planned at**: commit `<short SHA>`, <YYYY-MM-DD>
-- **Issue**: <GitHub issue URL — only when published via `--issues`; omit otherwise>
 
 ## Why this matters
 
@@ -73,15 +72,6 @@ The facts the executor needs, inlined — never "as discussed" or "see audit":
 
 (Exact commands from this repo — verified during recon, not guessed.)
 
-## Suggested executor toolkit
-
-(Optional — include only when relevant skills/tools plausibly exist in the
-executor's environment. Skip the section otherwise.)
-
-- Skills the executor should invoke if available, and for what:
-  "use `vercel-react-best-practices` when writing the memoization in step 3".
-- Reference docs worth reading before starting, by path or URL.
-
 ## Scope
 
 **In scope** (the only files you should modify):
@@ -98,8 +88,8 @@ executor's environment. Skip the section otherwise.)
 (Filled from recon — match the repo's observed conventions.)
 
 - Branch: `advisor/NNN-<slug>` (or the repo's branch-naming convention if one is evident)
-- Commit per step or per logical unit; message style: <match repo, e.g. conventional commits — include an example from `git log`>
-- Do NOT push or open a PR unless the operator instructed it.
+- If commits are authorized: one per logical unit, message style <match repo; quote an example from `git log`>. Otherwise leave changes uncommitted.
+- Do not push or open a PR unless the operator instructed it.
 
 ## Steps
 
@@ -186,12 +176,6 @@ Status values: TODO | IN PROGRESS | DONE | BLOCKED (with one-line reason) | REJE
 - <finding>: not worth doing because <one line>. (So nobody re-audits it.)
 ```
 
-## Quality bar — check before finishing each plan
+## What makes a plan fail
 
-- Could a model that has never seen this repo execute this with only the plan file and the repo? If any step requires knowledge from the advisor session, inline that knowledge.
-- Is every verification a command with an expected result, not a judgment ("make sure it works")?
-- Does every step name exact files and symbols, not "the relevant module"?
-- Are the STOP conditions specific to this plan's actual risks, not boilerplate?
-- Would a reviewer reading only "Why this matters" + "Done criteria" understand what they're approving?
-- No secret values anywhere in the file — locations and credential types only.
-- "Planned at" SHA is filled in and the in-scope paths in the drift check match the Scope section.
+An executor that has only this file and the repo gets stuck on: knowledge left in the advisor session, a "make sure it works" in place of a command, "the relevant module" in place of a path, boilerplate STOP conditions that miss the real risk, and a drift check whose paths don't match Scope. A reviewer should be able to approve from "Why this matters" plus "Done criteria" alone.

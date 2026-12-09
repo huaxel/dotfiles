@@ -47,8 +47,10 @@ Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
 - **blast-radius:** audit indirect consumers and the critical safety assumptions of a change, then test those assumptions.
 - **benchmark-checklist:** validate a performance comparison’s work, correctness, fairness, variability, and relevance.
 - **inference-optimisation:** hill-climb a local model server against a measured ceiling.
-- **improve:** produce prioritized implementation plans for another agent; strictly read-only on source.
+- **improve:** audit read-only and write self-contained plans for a cheaper executor; dispatch and review one plan, or reconcile the backlog. Diff review goes to code-review.
 - **skill-diet:** slim or correct a skill using frozen old/new/no-skill comparisons; never launch evaluations merely because a skill was edited.
+- **unslop:** edit an existing draft for direct, specific prose without changing its meaning or voice.
+- **why:** trace a repository decision to its historical record; distinguish documented rationale from inference.
 - **create-verification-skill:** generate a project-local verification skill that drives the app the way a user does.
 - **grilling, show-me, wizard, web-perf, design-system-audit:** episodic workflows kept one command away.
 - **reframe:** name what the operator is building in the expert vocabulary, borrow terms from neighboring fields, then rewrite their description with them.

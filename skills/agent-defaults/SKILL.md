@@ -30,6 +30,7 @@ Design the development environment so the easiest path is also the correct path.
 - Is the invariant enforced at the boundary where bad data or behavior enters?
 - Can alternate entry points, escape hatches, test-only behavior, or legacy paths bypass the control?
 - Does the test fail if the old bug returns? Is the check deterministic and cheap enough to run routinely?
+- When concurrent writers produce independent results, give each its own record and combine them on read. If they must update one shared record, enforce coordination in code rather than relying on instructions.
 - For multi-step mutations that can be interrupted, identify the partial states and how a rerun recognizes them. Keep the original data until the replacement is verified; test interruption at a meaningful boundary and rerun in a disposable fixture. Check that the operation converges without duplicate effects or data loss.
 - Is prose duplicating something the compiler, linter, or CI already enforces?
 - What uncertainty remains that genuinely needs a human decision or review?
