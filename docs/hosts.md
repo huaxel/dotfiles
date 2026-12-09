@@ -28,14 +28,11 @@ from `~/dotfiles` on the matching server; the switch checks the short hostname,
 profile marker, and platform.
 
 - **Acerpepe:** `just nix-switch juan@acerpepe`.
-- **Lenovo:** generation 1 predates the shared shell tools. For the first
-  update, use the repo-pinned runner below. After activation, start
-  `~/.nix-profile/bin/nu` from Bash and run `just nix-switch juan@lenovo-lola`
-  for later updates:
-
-  ```bash
-  NIX_CONFIG='extra-experimental-features = nix-command flakes' nix shell --inputs-from . 'nixpkgs#just' -c just nix-switch juan@lenovo-lola
-  ```
+- **Lenovo:** `ssh juan@lenovo-lola` opens Nushell through Bash's login
+  startup; run `just nix-switch juan@lenovo-lola` for updates. The account shell
+  remains `/bin/bash`. SSH commands, file transfers, and local console logins
+  don't start Nu. For an interactive Bash session instead, use
+  `ssh -t juan@lenovo-lola /bin/bash --noprofile -i`.
 
 ## Profile guard
 

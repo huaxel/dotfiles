@@ -82,7 +82,12 @@
         home-manager.lib.homeManagerConfiguration {
           pkgs = nixpkgs.legacyPackages.${system};
           modules = [
-            { home.file.".config/host-profile".text = "${profile}\n"; }
+            {
+              home.file.".config/host-profile".text = "${profile}\n";
+              home.file.".bash_login" = nixpkgs.lib.mkIf (profile == "juan@lenovo-lola") {
+                source = ./config/lenovo-ssh-login.bash;
+              };
+            }
             ./home/server-minimal.nix
           ];
         };
