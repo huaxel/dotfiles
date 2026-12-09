@@ -843,7 +843,7 @@ nixos-runner-artifacts:
 # Profile is the flake's host key, not the OS hostname:
 # framearch-juan -> juan@framearch.
 # Usage: just nix-switch juan@framearch (or juan@macbook)
-nix-switch profile="juan@framearch":
+nix-switch profile:
     #!/usr/bin/env bash
     set -euo pipefail
     # Refuse standalone activation on NixOS by default. Both system flakes

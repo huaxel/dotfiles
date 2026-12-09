@@ -11,7 +11,7 @@
 #   INSTALL_SYSTEM_CONFIG=1 install this repo's host-specific /etc files (Linux)
 #   SKIP_NIX_HOME=1         skip Nix/Home Manager setup (not recommended)
 #   INSTALL_NIX_HOME=0      legacy alias for SKIP_NIX_HOME=1
-#   NIX_PROFILE=...         override automatic framearch/WSL/macOS selection
+#   NIX_PROFILE=...         explicitly choose a standalone Home Manager profile
 
 SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
 cd "$SCRIPT_DIR" || exit 1
@@ -20,6 +20,22 @@ cd "$SCRIPT_DIR" || exit 1
 unset PI_SKIP_VERSION_CHECK
 
 OS="$(uname -s)"
+
+# Select a standalone profile before sudo, package installs, or file changes.
+profile=${NIX_PROFILE:-}
+if [[ ${SKIP_NIX_HOME:-0} != 1 && ${INSTALL_NIX_HOME:-1} != 0 && -z $profile ]]; then
+    host=$(hostname -s 2>/dev/null || hostname)
+    case "$OS:$host" in
+        Darwin:mac-juan)       profile=juan@macbook ;;
+        Linux:framearch-juan)  profile=juan@framearch ;;
+        Linux:liedelpi)        profile=juan@liedelpi ;;
+        *)
+            printf 'No automatic Home Manager profile for %s (%s).\n' "$host" "$OS" >&2
+            echo 'For standalone setup, set NIX_PROFILE explicitly: juan@macbook, juan@framearch, or juan@liedelpi.' >&2
+            echo 'On NixOS (including WSL), use just nixos-switch instead.' >&2
+            exit 1 ;;
+    esac
+fi
 
 # ─────────────────────────────────────────────────────────────────
 # Helper: fail gracefully instead of crashing
@@ -327,16 +343,6 @@ else
     elif [ ! -f "$AGE_KEY" ]; then
         critical "Age key missing — restore $AGE_KEY before Home Manager activation"
     else
-        if [ -n "${NIX_PROFILE:-}" ]; then
-            profile="$NIX_PROFILE"
-        elif [ "$OS" = "Darwin" ]; then
-            profile="juan@macbook"
-        elif [ "$(hostname -s 2>/dev/null || hostname)" = "liedelpi" ]; then
-            profile="juan@liedelpi"
-        else
-            profile="juan@framearch"
-        fi
-
         # Ensure flakes work even on a fresh non-NixOS install, without
         # overwriting any existing user or daemon Nix configuration.
         nix_config="${NIX_CONFIG:-}"
