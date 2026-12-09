@@ -35,6 +35,7 @@ web-search.json
 .DS_Store
 *.bak
 *.bak-recovery-*
+/mcp.json.bak-*
 
 # Secrets — auth.json has API keys; quota-sessions.json has web session cookies
 auth.json
