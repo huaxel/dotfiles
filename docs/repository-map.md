@@ -26,10 +26,11 @@ Keep deployment paths stable; organize new material under the matching area belo
 - Windows roots (`powershell/`, `windows-terminal/`, `autohotkey/`,
   `flow-launcher/`, `config-windows/`) — Windows-specific application files,
   including the LeopardWM scrolling-tiler profile.
-- Root dotfiles (`gitconfig`, `ssh_config`, `starship.toml`)
-  — remaining source files whose target paths are not naturally grouped
-  under `config/`; Unix files are consumed by Home Manager and
-  Windows files are linked by `scripts/deploy-windows.ps1`.
+- `config-windows/gitconfig` — Windows Git settings and identity placeholders,
+  rendered by `scripts/deploy-windows.ps1`. Unix Git settings live in
+  `home/common.nix`.
+- Root dotfiles (`ssh_config`, `starship.toml`) — sources consumed by Home
+  Manager and Windows deployment.
 - `secrets/` — encrypted inputs only; plaintext and decrypted files stay local.
 
 ## Executables and maintenance

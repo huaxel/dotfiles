@@ -39,6 +39,10 @@ try {
             [System.IO.File]::WriteAllText($output, $script:RenderedConfig)
             $helper = & git config --file $output --get credential.helper
             if ($LASTEXITCODE -ne 0 -or $helper -ne 'manager') { throw "Windows credential helper missing" }
+            $pager = & git config --file $output --get core.pager
+            if ($LASTEXITCODE -ne 0 -or $pager -ne 'bat') { throw "Windows pager changed" }
+            $autocrlf = & git config --file $output --get core.autocrlf
+            if ($LASTEXITCODE -ne 0 -or $autocrlf -ne 'false') { throw "Windows line-ending setting changed" }
             $alias = & git config --file $output --get alias.last
             if ($LASTEXITCODE -ne 0 -or $alias -ne 'log -1 HEAD --stat') { throw "Aliases lost during rendering" }
             if ($script:RenderedConfig -match '{{|osxkeychain|helper = cache') { throw "Unrendered/non-Windows branch" }

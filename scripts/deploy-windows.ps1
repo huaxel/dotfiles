@@ -156,44 +156,10 @@ function Write-Generated {
 }
 
 function Render-WindowsGitConfig {
-    $source = Join-Path $RepoRoot "gitconfig"
+    $source = Join-Path $RepoRoot "config-windows/gitconfig"
     $lines = [System.IO.File]::ReadAllLines($source)
-    $rendered = New-Object System.Collections.Generic.List[string]
-    $frames = New-Object System.Collections.Generic.Stack[object]
-    $active = $true
 
-    foreach ($line in $lines) {
-        if ($line -match '^\s*{{#if \(eq os "(linux|macos|windows)"\)}}\s*$') {
-            $condition = $Matches[1] -eq "windows"
-            $frames.Push(@{ Parent = $active; Taken = $condition })
-            $active = $active -and $condition
-            continue
-        }
-        if ($line -match '^\s*{{else if \(eq os "(linux|macos|windows)"\)}}\s*$') {
-            if ($frames.Count -eq 0) { throw "Unexpected Git config template branch: $line" }
-            $frame = $frames.Peek()
-            $condition = -not $frame.Taken -and $Matches[1] -eq "windows"
-            $frame.Taken = $frame.Taken -or $condition
-            $active = $frame.Parent -and $condition
-            continue
-        }
-        if ($line -match '^\s*{{else}}\s*$') {
-            if ($frames.Count -eq 0) { throw "Unexpected Git config template else" }
-            $frame = $frames.Peek()
-            $active = $frame.Parent -and -not $frame.Taken
-            $frame.Taken = $true
-            continue
-        }
-        if ($line -match '^\s*{{/if}}\s*$') {
-            if ($frames.Count -eq 0) { throw "Unexpected Git config template end" }
-            $active = $frames.Pop().Parent
-            continue
-        }
-        if ($active) { $rendered.Add($line) }
-    }
-    if ($frames.Count -ne 0) { throw "Unclosed Git config template block" }
-
-    # Dotter used to fill these. Recover the existing identity from the most
+    # Recover the existing identity from the most
     # recent preserved config, if present; otherwise leave identity unset.
     # -Force is required: on Unix the leading dot makes these files hidden, and
     # without it the discovery silently finds nothing (identity then dropped)
@@ -214,7 +180,7 @@ function Render-WindowsGitConfig {
         }
     }
 
-    $content = $rendered -join [Environment]::NewLine
+    $content = $lines -join [Environment]::NewLine
     if ($userName -and $userEmail) {
         $content = $content.Replace("{{name}}", [string]$userName).Replace("{{email}}", [string]$userEmail)
     } else {

@@ -75,9 +75,10 @@ require("$dotfilesOrder" in deploy, "Terminal order metadata is not consumed")
 require("$dotfilesOrder" not in terminal, "Order metadata must not ship in the shared fragment")
 require("windows-terminal/settings.local.json" in read(".gitignore"), "Local Terminal overlay is not gitignored")
 require('Write-Host "  [COPY]' in deploy, "File deployment has no non-admin copy fallback")
-require("function Render-WindowsGitConfig" in deploy, "Windows Git config is not rendered")
-require("Render-WindowsGitConfig" in deploy and 'Source = "gitconfig"' not in deploy, "Windows deploy may install the raw Git template")
-require("{{#if (eq os" in read("gitconfig"), "Git config platform template markers are missing from regression coverage")
+require('\nRender-WindowsGitConfig\n' in deploy, "Windows deployment does not call the Git config renderer")
+git_template = "config-windows/gitconfig"
+require(f'Join-Path $RepoRoot "{git_template}"' in deploy, "Windows deployment does not read the Git config template")
+require(f'Source = "{git_template}"' not in deploy, "Windows deployment may install the raw Git config template")
 link_removal = deploy.split("if ($existing.LinkType)", 1)[1].split("return", 1)[0]
 require("-Recurse" not in link_removal, "Windows deployment can recurse through a configuration link")
 

@@ -2,15 +2,7 @@
 	name = {{name}}
 	email = {{email}}
 [credential]
-{{#if (eq os "macos")}}
-	helper = osxkeychain
-{{else if (eq os "windows")}}
 	helper = manager
-{{else}}
-	helper = cache
-{{/if}}
-[fetch]
-	fsckObjects = false
 [transfer]
 	fsckObjects = false
 [pack]
@@ -21,25 +13,8 @@
 	defaultBranch = main
 [core]
 	excludesfile = ~/.gitignore_global
-{{#if (eq os "windows")}}
 	pager = bat
 	autocrlf = false
-{{else}}
-	pager = delta
-	autocrlf = input
-	fsmonitor = false
-
-[interactive]
-	diffFilter = delta --color-only
-
-[delta]
-	navigate = true
-	light = false
-	side-by-side = false
-	line-numbers = true
-	hyperlinks = true
-	hyperlinks-commit-link-format = true
-{{/if}}
 
 [merge]
 	conflictstyle = diff3
@@ -83,10 +58,3 @@
 	rbc = rebase --continue --no-edit
 	unstage = reset HEAD --
 	last = log -1 HEAD --stat
-{{#if (eq os "linux")}}
-[filter "lfs"]
-	process = git-lfs filter-process
-	required = true
-	clean = git-lfs clean -- %f
-	smudge = git-lfs smudge -- %f
-{{/if}}
