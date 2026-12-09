@@ -48,7 +48,7 @@ nushell-setup:
 # concurrent checks interleaves; each one still prints its own header, and any
 # failure fails the run.
 [parallel]
-ci: check-agents check-pi-settings check-qmd check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-switch check-macos check-secrets check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
+ci: check-agents check-pi-settings check-qmd check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-windows check-nixos-switch check-macos check-secrets check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix check-nix-contract
     @echo ""
     @echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     @echo "  🟢  All CI checks passed!  🟢"
@@ -88,7 +88,7 @@ check-rex:
 
 # Public/fork-safe variant: full gate, but validate only encrypted metadata.
 [parallel]
-ci-public: check-agents check-pi-settings check-qmd check-qlik check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix
+ci-public: check-agents check-pi-settings check-qmd check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-brewfile check-nu check-env-parity check-nix check-nix-contract
     @echo ""
     @echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     @echo "  🟢  All secret-free CI checks passed!  🟢"
@@ -118,6 +118,7 @@ check-skills:
     python3 scripts/tests/skill-eval.test.py
     node --check scripts/skill_eval_pi.mjs
     node --test scripts/tests/skill-eval-adapter.test.mjs
+    python3 scripts/tests/check-qlix-wiring.test.py
     python3 scripts/check_skills.py --pinned
 
 # Exercise deletion-aware memory sync in disposable local repositories only.
@@ -343,6 +344,10 @@ test-pi-extensions:
 check-recovery:
     bash scripts/tests/recovery-scripts.test.sh
     python3 scripts/tests/codex-rex.test.py
+
+# Verify branch retirement keeps checked-out branches and moved tips.
+check-git-sweep:
+    bash scripts/tests/git-sweep.test.sh
 
 # Link writable OmniWM Luau settings to this checkout after switching Home Manager.
 link-omniwm-config:
@@ -624,18 +629,30 @@ check-env-parity:
 # built here because local builders cannot build foreign system derivations.
 check-nix:
     #!/usr/bin/env bash
-    set -uo pipefail
+    set -euo pipefail
     echo "=== Nix/Home Manager ==="
     if ! command -v nix &>/dev/null; then
         if [ "${CI:-}" = "true" ]; then echo "  ❌ nix required in CI"; exit 1; fi
         echo "  ⚠️  nix not installed — skipping"
         exit 0
     fi
-    nix flake check --all-systems --no-build
+    # Every step below gates the success banner: scripts/tests/check-nix.test.sh
+    # drives this recipe against a stub nix and fails if one can be skipped.
+    if ! nix flake check --all-systems --no-build; then
+        echo "  ❌ nix flake check failed"
+        exit 1
+    fi
     # Evaluation coverage for all four systems, without realising the closures:
     # that costs minutes of substitution for Linux outputs this machine can
     # never run, and the native build below is what proves buildability.
-    system=$(nix eval --impure --raw --expr 'builtins.currentSystem')
+    if ! system=$(nix eval --impure --raw --expr 'builtins.currentSystem'); then
+        echo "  ❌ could not determine the current system"
+        exit 1
+    fi
+    if [ -z "$system" ]; then
+        echo "  ❌ nix reported an empty system; no profile to build"
+        exit 1
+    fi
     profiles=()
     case "$system" in
         x86_64-linux)
@@ -666,6 +683,11 @@ check-nix:
         fi
     fi
     echo "  ✅ Nix flake checks and native Home Manager builds pass"
+
+# Contract test for check-nix itself: a stub nix proves that each required
+# step gates the success banner. Never evaluates the flake or contacts a daemon.
+check-nix-contract:
+    bash scripts/tests/check-nix.test.sh
 
 # ──────────── Nushell health ────────────
 

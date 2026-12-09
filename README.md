@@ -38,7 +38,9 @@ Nushell is the default shell; Fish is a minimal fallback. llama.cpp model paths 
 
 ## New Mac checklist
 
-Back up and restore machine-local state with `just backup-preflight`, `just backup-workstation`, and `scripts/restore-from-kingston.sh`. Backups contain private keys: use an encrypted destination, verify the mounted volume, and test a restore before relying on it. Restore age, SSH, and GPG keys **before** bootstrap; sign into accounts and recreate machine-local OAuth after. See the backup scripts for safeguards and options.
+Back up and restore machine-local state with `just backup-preflight`, `just backup-workstation`, and `scripts/restore-from-kingston.sh`. Backups contain private keys: use an encrypted destination and test a restore before relying on it. `BACKUP_VOLUME` names the mounted volume itself — the mount point, not a backup path or a directory inside one — and each run writes into a new `projects/backup-<host>-<date>` directory that must not exist yet. A symlinked, nested, or pre-existing destination is therefore refused instead of redirecting the copies, and a retry under a name that already exists stops and asks for a fresh one rather than touching an earlier snapshot.
+
+On macOS the volume's encryption must be reported by a `diskutil` call that succeeds and answers unambiguously. `ALLOW_UNENCRYPTED_BACKUP=1` accepts an unverified volume for one run with a warning, but never relaxes the mount, containment, or freshness checks. The guarantee is point-in-time: those checks describe the volume and destination at the moment they ran, so a volume unplugged or replaced mid-copy goes undetected, and files that change during the copy (live app state, SQLite WAL files) are captured as of whenever rsync read them rather than as of one instant. Restore age, SSH, and GPG keys **before** bootstrap; sign into accounts and recreate machine-local OAuth after. See the backup scripts for safeguards and options.
 
 ## Secrets and local state
 

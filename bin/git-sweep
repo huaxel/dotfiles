@@ -6,9 +6,20 @@
 #   merged     its tip is an ancestor of the base
 #   contained  merging it into the base would not change the base's tree
 #              (the work landed by squash, cherry-pick or an integration branch)
-# Everything else is kept and listed with its unique commit count. Branches
-# checked out in any worktree are never touched; finish or remove the worktree
-# first (see `wt step prune`). Dry run by default.
+# Everything else is kept and listed with its unique commit count. A branch
+# checked out in any worktree is never touched, on either side: its remote copy
+# is left alone too, because deleting it hides the work from whoever is still
+# standing on the checkout. Finish or remove the worktree first (see
+# `wt step prune`). Dry run by default.
+#
+# --apply re-reads every tip before deleting it, then distinguishes the two
+# sides. A remote branch goes in a single delete push guarded by an expected-tip
+# lease, which the server evaluates as a compare-and-swap: if the tip it holds
+# is not the classified SHA the delete is rejected and the branch is kept. A
+# local branch has no such swap. The tip is read, and `git branch -D` runs as a
+# separate step, so a commit landing in between is not detectable (Git re-checks
+# only that no worktree holds the branch). Coordinate with anyone writing to the
+# repository before applying: no part of this is atomic.
 set -euo pipefail
 
 usage() {
@@ -17,8 +28,12 @@ usage: git-sweep [-C REPO] [--base BRANCH] [--remote NAME] [--no-fetch] [--local
 
 Dry run by default: prints every branch as retire / keep / skip.
 --apply deletes only the "retire" rows: local with `git branch -D`, remote with
-one `git push REMOTE --delete`, then confirms with `git ls-remote` that the
-remote heads are gone. Recovery SHAs are printed before anything is deleted.
+one lease-guarded delete push per branch, then confirms with `git ls-remote` that
+the remote heads are gone. Recovery SHAs are printed before anything is deleted.
+Every tip is re-read before deletion, and a ref that changed since the scan is
+kept and reported with a nonzero exit. The remote lease is a compare-and-swap on
+the server; the local read and delete are two separate steps, so a concurrent
+writer can still land between them undetected.
 EOF
 }
 
@@ -38,8 +53,13 @@ done
 
 g() { git -C "$repo" "$@"; }
 g rev-parse --git-dir >/dev/null
-git merge-tree -h 2>&1 | grep -q -- '--write-tree' \
-  || { echo "git-sweep: needs git >= 2.38 (merge-tree --write-tree)" >&2; exit 2; }
+# Collected, not piped into grep: `git merge-tree -h` exits 129 after printing
+# its usage, and pipefail would turn that into "git is too old".
+merge_tree_help=$(git merge-tree -h 2>&1 || true)
+case $merge_tree_help in
+  *--write-tree*) ;;
+  *) echo "git-sweep: needs git >= 2.38 (merge-tree --write-tree)" >&2; exit 2 ;;
+esac
 
 has_remote=0
 if ((!local_only)) && g remote get-url "$remote" >/dev/null 2>&1; then has_remote=1; fi
@@ -59,24 +79,51 @@ fi
 base_sha=$(g rev-parse --verify "$base_ref^{commit}")
 base_tree=$(g rev-parse "$base_sha^{tree}")
 
-declare -A in_worktree=()
-while read -r key value; do
-  [[ $key == branch ]] && in_worktree[${value#refs/heads/}]=1
-done < <(g worktree list --porcelain)
+# Worktree protection is rebuilt instead of cached in an associative array: this
+# script is exposed by symlink and runs on PATH Bash, which on stock macOS is
+# 3.2 and has no `declare -A`.
+worktree_branches() {
+  local listing
+  # Captured, not piped: the exit status of a pipeline is the status of its last
+  # element, so a failed list would be read as an empty set of checkouts and
+  # every branch would look deletable. Only successful output is parsed.
+  listing=$(g worktree list --porcelain) || return 1
+  while read -r key value; do
+    if [[ $key == branch ]]; then printf '%s\n' "${value#refs/heads/}"; fi
+  done <<<"$listing"
+  return 0
+}
+worktree_state=''
+refresh_worktrees() {
+  # No deletions without a fresh, trustworthy list of checkouts: an unknown set
+  # of worktrees is not an empty one.
+  if ! worktree_state=$(worktree_branches); then
+    echo "git-sweep: cannot read the worktree list; refusing to retire anything without checkout protection" >&2
+    exit 1
+  fi
+}
+in_worktree() {  # $1 = branch name
+  local branch
+  while IFS= read -r branch; do
+    [[ $branch == "$1" ]] && return 0
+  done <<<"$worktree_state"
+  return 1
+}
 
-classify() {  # $1 = full ref; prints "status detail"
-  local tip tree ahead
-  tip=$(g rev-parse "$1^{commit}")
-  if g merge-base --is-ancestor "$tip" "$base_sha"; then echo "retire merged"; return; fi
-  if tree=$(g merge-tree --write-tree "$base_sha" "$tip" 2>/dev/null) \
+classify() {  # $1 = tip SHA; prints "status detail"
+  local tree ahead
+  if g merge-base --is-ancestor "$1" "$base_sha"; then echo "retire merged"; return; fi
+  if tree=$(g merge-tree --write-tree "$base_sha" "$1" 2>/dev/null) \
      && [[ ${tree%%$'\n'*} == "$base_tree" ]]; then
     echo "retire contained"; return
   fi
-  ahead=$(g rev-list --count "$base_sha..$tip")
+  ahead=$(g rev-list --count "$base_sha..$1")
   echo "keep ${ahead}-unique-commit(s)"
 }
 
-local_retire=() remote_retire=() recovery=()
+refresh_worktrees
+
+local_retire=() local_sha=() remote_retire=() remote_sha=() recovery=()
 printf '%-8s %-7s %-45s %-22s %s\n' STATUS SIDE BRANCH DETAIL LAST
 emit() { printf '%-8s %-7s %-45s %-22s %s\n' "$@"; }
 
@@ -84,10 +131,15 @@ while read -r ref; do
   name=${ref#refs/heads/}
   [[ $name == "$base" ]] && continue
   last=$(g log -1 --format='%h %cs %s' "$ref" | cut -c1-60)
-  if [[ -n ${in_worktree[$name]:-} ]]; then emit skip local "$name" in-worktree "$last"; continue; fi
-  read -r status detail < <(classify "$ref")
+  if in_worktree "$name"; then emit skip local "$name" in-worktree "$last"; continue; fi
+  # One read per ref: this SHA is what the verdict was made on, and it is the SHA
+  # reported for recovery, so a later read cannot disagree with the printed line.
+  tip=$(g rev-parse "$ref^{commit}")
+  read -r status detail < <(classify "$tip")
   emit "$status" local "$name" "$detail" "$last"
-  if [[ $status == retire ]]; then local_retire+=("$name"); recovery+=("local $name $(g rev-parse "$ref")"); fi
+  if [[ $status == retire ]]; then
+    local_retire+=("$name"); local_sha+=("$tip"); recovery+=("local $name $tip")
+  fi
 done < <(g for-each-ref --format='%(refname)' refs/heads)
 
 if ((has_remote)); then
@@ -95,9 +147,15 @@ if ((has_remote)); then
     name=${ref#"refs/remotes/$remote/"}
     [[ $name == "$base" || $name == HEAD ]] && continue
     last=$(g log -1 --format='%h %cs %s' "$ref" | cut -c1-60)
-    read -r status detail < <(classify "$ref")
+    # Same protection on the remote side: deleting the remote copy of a branch
+    # that a checkout is standing on hides the work from that checkout.
+    if in_worktree "$name"; then emit skip remote "$name" in-worktree "$last"; continue; fi
+    tip=$(g rev-parse "$ref^{commit}")
+    read -r status detail < <(classify "$tip")
     emit "$status" remote "$name" "$detail" "$last"
-    if [[ $status == retire ]]; then remote_retire+=("$name"); recovery+=("$remote $name $(g rev-parse "$ref")"); fi
+    if [[ $status == retire ]]; then
+      remote_retire+=("$name"); remote_sha+=("$tip"); recovery+=("$remote $name $tip")
+    fi
   done < <(g for-each-ref --format='%(refname)' "refs/remotes/$remote")
 fi
 
@@ -109,15 +167,70 @@ if ((!apply)); then echo "dry run: re-run with --apply to delete the retire rows
 
 echo "recovery SHAs (restore with: git branch NAME SHA / git push $remote SHA:refs/heads/NAME):"
 printf '  %s\n' "${recovery[@]}"
-((${#local_retire[@]})) && g branch -D -- "${local_retire[@]}"
-if ((${#remote_retire[@]})); then
-  g push --quiet "$remote" --delete -- "${remote_retire[@]}"
-  left=()
-  for name in "${remote_retire[@]}"; do
-    [[ -n $(g ls-remote --heads "$remote" "refs/heads/$name") ]] && left+=("$name")
-  done
-  if ((${#left[@]})); then
-    printf 'git-sweep: still on %s after push: %s\n' "$remote" "${left[*]}" >&2; exit 1
+
+# A checkout can appear while the scan runs, so protection is rebuilt right
+# before every delete instead of once for the whole apply. Index loops, not
+# "${arr[@]}", because an empty array expansion is an unbound-variable error on
+# Bash 3.2 under `set -u`.
+failed=0
+
+i=0
+while ((i < ${#local_retire[@]})); do
+  name=${local_retire[$i]} want=${local_sha[$i]}
+  i=$((i + 1))
+  refresh_worktrees
+  if in_worktree "$name"; then
+    printf 'git-sweep: kept %s: checked out in a worktree since the scan\n' "$name" >&2
+    failed=1; continue
   fi
-  echo "confirmed with ls-remote: ${#remote_retire[@]} remote branch(es) gone"
+  got=$(g rev-parse --verify --quiet "refs/heads/$name^{commit}" || true)
+  if [[ $got != "$want" ]]; then
+    printf 'git-sweep: kept %s: tip moved from %s to %s since the scan\n' \
+      "$name" "${want:0:7}" "${got:0:7}" >&2
+    failed=1; continue
+  fi
+  # `git branch -D` and not a raw ref delete: Git then refuses a branch that a
+  # checkout picks up between the read above and this delete.
+  if ! g branch -D -- "$name"; then
+    printf 'git-sweep: kept %s: git refused to delete it (checked out meanwhile?)\n' "$name" >&2
+    failed=1
+  fi
+done
+
+i=0 remote_gone=0
+while ((i < ${#remote_retire[@]})); do
+  name=${remote_retire[$i]} want=${remote_sha[$i]}
+  i=$((i + 1))
+  refresh_worktrees
+  if in_worktree "$name"; then
+    printf 'git-sweep: kept %s/%s: checked out in a worktree since the scan\n' "$remote" "$name" >&2
+    failed=1; continue
+  fi
+  # The lease names the ref being deleted and expects the exact SHA that was
+  # classified and printed, so the delete only lands while the remote still
+  # points at it. Relying on the implicit lease would compare against our own
+  # tracking ref instead, which the scan may have read long before.
+  if ! g push --quiet --force-with-lease="refs/heads/$name:$want" \
+        "$remote" ":refs/heads/$name"; then
+    # The lease is one of several reasons a push can fail: the transport, the
+    # server or the credentials may be at fault, so the status reported here
+    # stays unconfirmed and Git's own message above explains the rest.
+    printf 'git-sweep: kept %s/%s: delete push rejected or unconfirmed (classified %s); see the message above\n' \
+      "$remote" "$name" "${want:0:7}" >&2
+    failed=1; continue
+  fi
+  if ! left=$(g ls-remote --heads "$remote" "refs/heads/$name"); then
+    printf 'git-sweep: %s/%s: delete push accepted, but ls-remote could not verify it\n' \
+      "$remote" "$name" >&2
+    failed=1; continue
+  fi
+  if [[ -n $left ]]; then
+    printf 'git-sweep: still on %s after push: %s\n' "$remote" "$name" >&2
+    failed=1; continue
+  fi
+  remote_gone=$((remote_gone + 1))
+done
+if ((!failed && remote_gone)); then
+  echo "confirmed with ls-remote: $remote_gone remote branch(es) gone"
 fi
+((!failed)) || exit 1
