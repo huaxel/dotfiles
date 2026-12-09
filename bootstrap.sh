@@ -387,7 +387,7 @@ else
     warn "pi not found — skipping extension sync (install pi, then run: pi update --extensions)"
 fi
 
-# Set Nushell as the default shell (Fish remains installed as a fallback)
+# Set Nushell as the default interactive shell.
 NU_PATH=$(command -v nu 2>/dev/null)
 if [ -z "$NU_PATH" ]; then
     warn "Nushell not found — skipping default-shell change. Install it (brew install nushell / paru -S nushell) and re-run, or run: chsh -s \"$(command -v nu)\""

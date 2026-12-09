@@ -5,8 +5,6 @@
 { ... }:
 
 {
-  home.file.".config/llamaman/config.json".source = ../config-linux/llamaman/config.json;
-
   home.file.".config/desktop/scripts/lock.sh".source = ../config-linux/desktop/scripts/lock.sh;
   home.file.".config/desktop/scripts/files-search.sh".source = ../config-linux/desktop/scripts/files-search.sh;
   home.file.".config/desktop/scripts/wofi-bluetooth.README.md".source = ../config-linux/desktop/scripts/wofi-bluetooth.README.md;

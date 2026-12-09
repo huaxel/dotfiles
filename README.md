@@ -38,7 +38,7 @@ just pi-healthcheck     # check Pi setup (--json supported)
 just check-windows      # static Windows/WSL checks
 ```
 
-Nushell is the default shell; Fish is a minimal fallback. llama.cpp model paths are maintained in `llama-models.ini` and rendered during activation. See [`config/llama.cpp/MODELS.md`](config/llama.cpp/MODELS.md).
+Nushell is the default interactive shell. Bash remains available for non-interactive SSH and as a fallback. llama.cpp model paths are maintained in `llama-models.ini` and rendered during activation. See [`config/llama.cpp/MODELS.md`](config/llama.cpp/MODELS.md).
 
 ## New Mac checklist
 

@@ -105,7 +105,7 @@ as Framearch's CachyOS boot or macOS.
 ## Where truth lives
 
 - **Shared non-secret env** → `config/environment.d/10-dotfiles.conf`
-  (deployed by `home/common.nix`, parsed by both shells + systemd).
+  (deployed by `home/common.nix`, read by Nushell and systemd).
 - **Secrets** → `secrets/*.enc` (sops+age, per-host recipients in
   `.sops.yaml`), materialized to `~/.config/environment.d/99-environment.conf`.
 - **Host-specific paths/services** → the host's `home/*.nix` module only.

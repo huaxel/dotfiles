@@ -545,7 +545,7 @@ check-agents:
 doctor-agents:
     python3 scripts/agent_setup.py check
 
-# Validate Nushell/Fish literals against the shared environment.d defaults.
+# Validate Nushell literals against the shared environment.d defaults.
 check-env-parity:
     python3 scripts/tests/shell-env-parity.test.py
 

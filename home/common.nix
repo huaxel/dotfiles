@@ -228,8 +228,8 @@ in
   home.file.".config/nushell/env.nu".source = ../config/nushell/env.nu;
   home.file.".config/nushell/login.nu".source = ../config/nushell/login.nu;
   # Shared non-secret shell defaults (LLAMA_*, MEMORYFIELD_*, LANG, EDITOR, ...).
-  # Both shells parse this file directly, so host
-  # modules must not repeat these in sessionVariables — edit the file instead.
+  # Nushell reads this file directly. Host modules must not repeat these
+  # defaults in sessionVariables — edit the file instead.
   home.file.".config/environment.d/10-dotfiles.conf".source = ../config/environment.d/10-dotfiles.conf;
   # Nushell uses ~/Library/Application Support/nushell on macOS unless it is
   # started with --config-home. Keep that native location in sync with the
@@ -273,7 +273,6 @@ in
   };
   home.file.".ssh/config".source = ../ssh_config;
   home.file.".config/nvim".source = ../config/nvim;
-  home.file.".config/htop".source = ../config/htop;
 
   home.activation.renderLlamaModels = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     AWK=${pkgs.gawk}/bin/awk ${pkgs.bash}/bin/bash ${../scripts/render-llama-models.sh} \
@@ -340,7 +339,6 @@ in
   home.file.".pi/agent/settings.json".source =
     config.lib.file.mkOutOfStoreSymlink
       "${config.home.homeDirectory}/dotfiles/pi/agent/settings.json";
-  home.file.".config/ghostty/config".source = ../config/ghostty/config;
   home.file.".config/llama.cpp/.python-version".source = ../config/llama.cpp/.python-version;
   home.file.".config/llama.cpp/MODELS.md".source = ../config/llama.cpp/MODELS.md;
   home.file.".config/llama.cpp/download-models.py".source = ../config/llama.cpp/download-models.py;
@@ -366,10 +364,7 @@ in
   '';
 
   home.file.".config/bat".source = ../config/bat;
-  home.file.".config/eza".source = ../config/eza;
-  home.file.".config/fastfetch".source = ../config/fastfetch;
   home.file.".config/icons.sh".source = ../config/icons.sh;
-  home.file.".config/fish/config.fish".source = ../config/fish/config.fish;
   home.file.".config/markdownlint/.markdownlint-cli2.yaml".source = ../config/markdownlint/.markdownlint-cli2.yaml;
 
   sops = {

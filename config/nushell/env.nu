@@ -7,8 +7,7 @@
 # them directly so Nushell gets the values on hosts without systemd (e.g.
 # macOS). Keep those files to bare `KEY=value` lines — no quotes, no $VAR
 # expansion — because this parser takes values literally while systemd would
-# strip quotes and expand variables (the fish parser in config.fish has the
-# same constraint).
+# strip quotes and expand variables.
 
 # Nushell does not source Home Manager's POSIX session-variable script.
 # Windows provides USERPROFILE instead of HOME; normalize it before deriving
@@ -18,7 +17,6 @@ $env.HOME = ($env.HOME? | default $env.USERPROFILE?)
 $env.XDG_CONFIG_HOME = ($env.XDG_CONFIG_HOME? | default ($env.HOME | path join ".config"))
 $env.XDG_CACHE_HOME = ($env.XDG_CACHE_HOME? | default ($env.HOME | path join ".cache"))
 $env.XDG_DATA_HOME = ($env.XDG_DATA_HOME? | default ($env.HOME | path join ".local" "share"))
-$env.EZA_CONFIG_DIR = ($env.XDG_CONFIG_HOME | path join "eza")
 $env.MANPAGER = "sh -c 'col -bx | bat -l man -p --theme=tokyonight_night'"
 # LLAMA_*/MEMORYFIELD_* arrive via 10-dotfiles.conf (see header). $HOME-
 # derived paths below can't live in that file (no $VAR expansion there).
@@ -29,15 +27,13 @@ $env.PRIME_AGENT_CODING_AGENT_DIR = ($env.HOME | path join "prime-agent/agent")
 $env.BUN_INSTALL = ($env.HOME | path join ".bun")
 $env.JUST_GLOBAL_JUSTFILE = ($env.HOME | path join ".config/just/justfile")
 
-# fzf defaults, matching the Fish setup (parity enforced by
-# scripts/tests/shell-env-parity.test.py; values stay here because spaces and
-# quotes are illegal in the shared environment.d files).
+# fzf defaults stay in Nushell because they require quoting.
 $env.FZF_DEFAULT_OPTS = "--height 40% --layout=reverse --border --preview 'bat --color=always --style=numbers --line-range=:500 {}' --preview-window=right:60%"
 $env.FZF_CTRL_T_OPTS = "--preview 'bat --color=always --style=numbers --line-range=:500 {}' --preview-window=right:60%"
 $env.FZF_CTRL_R_OPTS = "--preview 'echo {}' --preview-window=up:3:hidden:wrap --bind 'ctrl-/:toggle-preview'"
 # Atuin owns Ctrl-R for history; disable fzf's Ctrl-R binding.
 $env.FZF_CTRL_R_COMMAND = ""
-# Alt-C (cd into subdir) tree preview, matching Fish.
+# Alt-C (cd into subdir) tree preview.
 $env.FZF_ALT_C_OPTS = "--preview 'eza --tree --color=always --icons=always {} | head -200' --preview-window=right:60%"
 
 $env.PATH = (
@@ -57,7 +53,7 @@ $env.PATH = (
     | uniq
 )
 
-# macOS additions, mirroring the Fish setup.
+# macOS additions.
 if $nu.os-info.name == "macos" {
     # Keep Home Manager's CLI profile first; Homebrew is for GUI and
     # macOS-integrated tools that are not provided by the profile.
@@ -138,7 +134,7 @@ let secrets = if ($env_files | is-not-empty) {
         | flatten
     }
     | flatten
-    # upsert = last assignment wins, matching systemd and the fish loader;
+    # upsert = last assignment wins, matching systemd;
     # insert would abort on a duplicated key.
     | reduce --fold {} { |row, acc| $acc | upsert $row.key $row.value }
 } else { {} }

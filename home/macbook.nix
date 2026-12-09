@@ -25,7 +25,6 @@
   '';
 
   home.file.".config/llama.cpp/models-macbook.ini".source = ../config/llama.cpp/models-macbook.ini;
-  home.file.".config/borders".source = ../config-macos/borders;
 
   # Manage the app and LaunchAgent, not the writable config.
   # `just nix-switch juan@macbook` links the config to the Git checkout.
