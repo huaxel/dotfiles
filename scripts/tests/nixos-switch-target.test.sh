@@ -63,6 +63,22 @@ done
 probe Linux renamed juan@framearch | grep -Fx 'selected=juan@framearch'
 probe Linux unknown '' 1 | grep -Fx 'selected='
 probe Linux unknown '' 0 0 | grep -Fx 'selected='
+reject_server_bootstrap() {
+    local expected=$1 result
+    shift
+    if result=$(probe "$@" 2>&1); then
+        echo "Workstation bootstrap accepted a Debian server: $*" >&2
+        exit 1
+    fi
+    grep -Fx "Workstation bootstrap is not for Debian server profiles. On the matching server, use: just nix-switch $expected" <<< "$result"
+}
+for server in acerpepe lenovo-lola; do
+    reject_server_bootstrap "juan@$server" Linux "$server"
+    reject_server_bootstrap "juan@$server" Linux "$server" juan@framearch
+    reject_server_bootstrap "juan@$server" Linux "$server" '' 1
+    reject_server_bootstrap "juan@$server" Linux "$server" '' 0 0
+    reject_server_bootstrap "juan@$server" Linux renamed "juan@$server"
+done
 printf 'Standalone bootstrap target checks passed\n'
 
 # Build and switch recipes consume Git's file selection; they must never widen

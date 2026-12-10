@@ -20,11 +20,24 @@ cd "$SCRIPT_DIR" || exit 1
 unset PI_SKIP_VERSION_CHECK
 
 OS="$(uname -s)"
+host=$(hostname -s 2>/dev/null || hostname)
+profile=${NIX_PROFILE:-}
+
+# The Debian servers have a minimal profile, not a workstation bootstrap.
+server_profile=
+case "$profile" in
+    juan@acerpepe|juan@lenovo-lola) server_profile=$profile ;;
+esac
+case "$OS:$host" in
+    Linux:acerpepe|Linux:lenovo-lola) server_profile=juan@$host ;;
+esac
+if [[ -n $server_profile ]]; then
+    printf 'Workstation bootstrap is not for Debian server profiles. On the matching server, use: just nix-switch %s\n' "$server_profile" >&2
+    exit 1
+fi
 
 # Select a standalone profile before sudo, package installs, or file changes.
-profile=${NIX_PROFILE:-}
 if [[ ${SKIP_NIX_HOME:-0} != 1 && ${INSTALL_NIX_HOME:-1} != 0 && -z $profile ]]; then
-    host=$(hostname -s 2>/dev/null || hostname)
     case "$OS:$host" in
         Darwin:mac-juan)       profile=juan@macbook ;;
         Linux:framearch-juan)  profile=juan@framearch ;;
