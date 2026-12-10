@@ -265,14 +265,6 @@ in
   home.file.".ssh/config".source = ../ssh_config;
   home.file.".config/nvim".source = ../config/nvim;
 
-  home.activation.renderLlamaModels = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
-    AWK=${pkgs.gawk}/bin/awk ${pkgs.bash}/bin/bash ${../scripts/render-llama-models.sh} \
-      ${if pkgs.stdenv.hostPlatform.isDarwin then "macos" else "linux"} \
-      ${if pkgs.stdenv.hostPlatform.isDarwin then "${config.home.homeDirectory}/.cache/huggingface/hub" else "/mnt/ai_models/models"} \
-      "${config.home.homeDirectory}/.config/llama.cpp/models.ini" \
-      ${../llama-models.ini}
-  '';
-
   # One shared instruction source, using each harness's actual global entrypoint.
   # Keep collision checks enabled; normal `nix-switch` backs up differing files.
   home.file.".codex/AGENTS.md".source =
@@ -330,14 +322,6 @@ in
   home.file.".pi/agent/settings.json".source =
     config.lib.file.mkOutOfStoreSymlink
       "${config.home.homeDirectory}/dotfiles/pi/agent/settings.json";
-  home.file.".config/llama.cpp/.python-version".source = ../config/llama.cpp/.python-version;
-  home.file.".config/llama.cpp/MODELS.md".source = ../config/llama.cpp/MODELS.md;
-  home.file.".config/llama.cpp/download-models.py".source = ../config/llama.cpp/download-models.py;
-  home.file.".config/llama.cpp/main.py".source = ../config/llama.cpp/main.py;
-  home.file.".config/llama.cpp/mcp-servers.json".source = ../config/llama.cpp/mcp-servers.json;
-  home.file.".config/llama.cpp/pyproject.toml".source = ../config/llama.cpp/pyproject.toml;
-  home.file.".config/llama.cpp/sync-mcp-configs.py".source = ../config/llama.cpp/sync-mcp-configs.py;
-  home.file.".config/llama.cpp/uv.lock".source = ../config/llama.cpp/uv.lock;
   home.file.".config/zed/keymap.json".source = ../config/zed/keymap.json;
   # btop rewrites its config and stores logs beside it. Keep the tracked
   # defaults as a seed, but materialize them into writable user state instead
@@ -365,12 +349,6 @@ in
         format = "binary";
         sopsFile = ../secrets/environment.d.enc;
         path = "${config.home.homeDirectory}/.config/environment.d/99-environment.conf";
-        mode = "0600";
-      };
-      "llama-webui-config" = {
-        format = "binary";
-        sopsFile = ../secrets/llama-webui-config.json.enc;
-        path = "${config.home.homeDirectory}/.config/llama.cpp/webui-config.json";
         mode = "0600";
       };
       "pi-quota-sessions" = {
