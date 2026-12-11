@@ -83,7 +83,7 @@ let
     netmask = "255.255.255.248";
     dns_ip = "1.1.1.1";
     guest_memory_mib = cfg.guestMemoryMiB;
-    label_mode = "validation";
+    label_mode = cfg.labelMode;
   };
 
   # Shared by all three invocations. `ProtectHome=tmpfs` stays: the token mode
@@ -120,7 +120,14 @@ in
       type = lib.types.path;
       description = ''
         Controller build. It lives in the aanbestedingen checkout, so it is built
-        by the operator (`cargo build --release`) rather than from this flake.
+        by the operator rather than from this flake. Two constraints, both
+        measured: the controller only accepts the `gh` path compiled into it,
+        so build with `TENDERPAD_RUNNER_GH_BINARY` set to this module's
+        `''${pkgs.gh}/bin/gh` (check with `--print-gh-binary`); and link it
+        statically (`-C target-feature=+crt-static` against glibc.static) and
+        install it outside /home, because a `nix shell` build depends on
+        unrooted store paths that nix-gc removes and the units run with
+        `ProtectHome=tmpfs`.
       '';
     };
 
@@ -190,6 +197,17 @@ in
       description = "Repository whose queue the starter polls.";
     };
 
+    labelMode = lib.mkOption {
+      type = lib.types.enum [ "production" "validation" ];
+      default = "production";
+      description = ''
+        `production` publishes the `aanbestedingen-ephemeral` label that `ci.yml`
+        requests. `validation` publishes only a unique quarantine label, and the
+        starter never boots a VM in that mode, so queued CI jobs would wait
+        forever. Use `validation` only for a deliberate isolated test.
+      '';
+    };
+
     guestMemoryMiB = lib.mkOption {
       type = lib.types.ints.positive;
       default = 16384;
@@ -197,6 +215,12 @@ in
   };
 
   config = lib.mkIf cfg.enable {
+    # `gh_binary` reaches the controller as a string inside config.json, which
+    # creates no store reference of its own. Without this, nix-gc could delete
+    # the client the config names and every GitHub call would fail with ENOENT
+    # long after the last switch.
+    system.extraDependencies = [ pkgs.gh ];
+
     # The static DAC label in the domain XML is uid/gid 949. A real account makes
     # file ownership legible (`ls -l` shows aci-qemu, not 949) and gives libvirt
     # a name to validate against.

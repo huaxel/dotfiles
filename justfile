@@ -783,6 +783,73 @@ nixos-runner-artifacts:
     done
     echo "✅ runner artifacts installed in $dest"
 
+# Build and install the ephemeral runner controller and validate it as root.
+# The controller accepts only the `gh` client compiled into it, so the pin here
+# is this flake's own pkgs.gh; it is linked statically because the units run with
+# ProtectHome=tmpfs and a nix-shell-linked build would lose its store paths to
+# nix-gc. Set TENDERPAD_DIR if the checkout is not in its usual place.
+# After this, only the fine-grained token and `just nixos-switch` remain: see
+# docs/nixos-framearch-migration.md.
+nixos-runner-controller:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    crate="${TENDERPAD_DIR:-$HOME/projects/ehb/aanbestedingen}/infra/runner-controller"
+    stage="${XDG_CACHE_HOME:-$HOME/.cache}/runner-artifacts/controller-build"
+    target=/opt/aanbestedingen-runner/controller
+    [ -d "$crate" ] || { echo "crate not found at $crate (set TENDERPAD_DIR)" >&2; exit 1; }
+
+    # The renderer writes this exact path into /etc/aanbestedingen-runner/config.json.
+    hint="this flake's pkgs.gh; see nixos/framearch/runner-controller.nix"
+    repo="${DOTFILES_DIR:-$HOME/dotfiles}"
+    [ -f "$repo/flake.nix" ] || { echo "no flake at $repo (set DOTFILES_DIR)" >&2; exit 1; }
+    gh_dir=$(nix eval --raw --impure --expr \
+        "(builtins.getFlake \"git+file://$repo\").nixosConfigurations.framearch.pkgs.gh.outPath")
+    gh="$gh_dir/bin/gh"
+    nix build --no-link "$gh_dir" >/dev/null
+    static=$(nix build --no-link --print-out-paths nixpkgs#glibc.static | head -1)
+
+    echo "building the controller pinned to $gh ($hint)"
+    mkdir -p "$stage"
+    ( cd "$crate" && nix shell nixpkgs#gcc --command env -u RUSTUP_TOOLCHAIN \
+        TENDERPAD_RUNNER_GH_BINARY="$gh" \
+        RUSTFLAGS="-C target-feature=+crt-static -L native=$static/lib" \
+        CARGO_TARGET_DIR="$stage" \
+        cargo build --release --target x86_64-unknown-linux-gnu ) >/dev/null
+    built="$stage/x86_64-unknown-linux-gnu/release/aanbestedingen-runner-controller"
+    got=$("$built" --print-gh-binary)
+    [ "$got" = "$gh" ] || { echo "built against $got, not $gh" >&2; exit 1; }
+    if nix shell nixpkgs#binutils --command readelf -d "$built" | grep -q NEEDED; then
+        echo "$built still has dynamic dependencies; the units cannot reach them" >&2
+        exit 1
+    fi
+    echo "  static, gh pin verified"
+
+    sudo install -d -m 0755 -o root -g root "$(dirname "$target")"
+    sudo install -m 0755 -o root -g root "$built" "$target"
+    # Verify what landed, not what was built.
+    [ "$(sudo sha256sum "$target" | cut -d' ' -f1)" = "$(sha256sum "$built" | cut -d' ' -f1)" ] \
+        || { echo "$target does not match the build" >&2; exit 1; }
+    [ "$(sudo "$target" --print-gh-binary)" = "$gh" ] || { echo "landed gh pin differs" >&2; exit 1; }
+    echo "  installed $target"
+
+    # check-config reads /etc/aanbestedingen-runner/config.json, which the module
+    # renders only once it is enabled, so before the first switch there is
+    # nothing to validate against.
+    if [ ! -e /etc/aanbestedingen-runner/config.json ]; then
+        echo
+        echo "The controller is installed. Remaining, in order:"
+        echo "  1. root-owned 0600 token file /var/lib/aanbestedingen-runner/github-token"
+        echo "     (fine-grained: Administration read+write, Actions read)"
+        echo "  2. services.framearchRunnerController = { enable = true;"
+        echo "     binary = \"/opt/aanbestedingen-runner/controller\"; };"
+        echo "     in nixos/framearch/default.nix"
+        echo "  3. just nixos-switch"
+        echo "  4. just nixos-runner-controller again, to validate the rendered config"
+        exit 0
+    fi
+    sudo "$target" check-config --require-credential
+    echo "config valid; the starter will boot a VM for the next queued job"
+
 # Validate and activate one Home Manager profile.
 # Profile is the flake's host key, not the OS hostname:
 # framearch-juan -> juan@framearch.
