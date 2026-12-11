@@ -850,6 +850,84 @@ nixos-runner-controller:
     sudo "$target" check-config --require-credential
     echo "config valid; the starter will boot a VM for the next queued job"
 
+# Store the CI controller's fine-grained token root-only, or rotate it.
+# The token is the entire credential: /etc/aanbestedingen-runner/config.json is
+# rendered by Nix with `credential_source: token-file`, so replacing this file is
+# how it rotates. Do not run infra/runner-controller/setup-credential.sh instead:
+# its last stage rewrites that config, which here is a read-only store symlink,
+# and it expects the Arch binary path /usr/local/libexec.
+# The token reaches `install` through stdin, never argv, so it cannot appear in a
+# process listing.
+nixos-ci-token:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    state="${RUNNER_STATE:-/var/lib/aanbestedingen-runner}"
+    token="$state/github-token"
+    sudo install -d -m 0700 -o root -g root "$state"
+    if sudo test -s "$token"; then
+        echo "a token is already stored at $token ($(sudo stat -c '%U:%G %a' "$token"))"
+        read -r -p "replace it? [y/N] " answer
+        case "$answer" in
+            [yY]|[yY][eE][sS]) ;;
+            *) echo "kept the stored token"; exit 0 ;;
+        esac
+    fi
+    echo "create it at https://github.com/settings/personal-access-tokens/new"
+    echo "  repository access: only huaxel/tenderpad"
+    echo "  Administration: Read and write   (register and delete one runner)"
+    echo "  Actions: Read                    (see that a job is queued)"
+    echo "  every other permission: No access"
+    read -r -s -p "paste the token (hidden): " pasted
+    echo
+    [ -n "$pasted" ] || { echo "no token entered" >&2; exit 1; }
+    case "$pasted" in
+        *[[:space:]]*) echo "the token must not contain whitespace" >&2; exit 1 ;;
+    esac
+    printf '%s\n' "$pasted" | sudo install -m 0600 -o root -g root /dev/stdin "$token"
+    unset pasted
+    [ "$(sudo stat -c '%U:%G %a' "$token")" = "root:root 600" ] \
+        || { echo "❌ $token is not root:root 0600" >&2; exit 1; }
+    echo "✅ stored $token root-only"
+
+# Install every root-owned input the ephemeral CI runner controller needs.
+# Re-runnable: the token recipe keeps a stored token unless you say otherwise,
+# and the artifacts are staged once and hash-checked before and after install.
+# What remains afterwards is `just nixos-switch` (which renders the controller's
+# config) and `just nixos-runner-controller` again to validate it as root.
+nixos-ci-activate:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just nixos-ci-token
+    just nixos-runner-artifacts
+    just nixos-runner-controller
+    echo
+    echo "Next, in this order:"
+    echo "  1. just nixos-switch             renders /etc/aanbestedingen-runner/config.json"
+    echo "  2. just nixos-runner-controller  re-runs check-config --require-credential"
+    echo "  3. just nixos-ci-prove           reruns the queued CI run on main and watches it"
+    echo
+    echo "Step 3 needs about 24 GiB of MemAvailable: the controller refuses to boot a"
+    echo "16 GiB guest without an 8 GiB host reserve (src/preflight.rs)."
+
+# Rerun the queued CI run on main and watch it. This is the end-to-end proof:
+# the starter mints one JIT runner, boots one disposable VM, the job runs there,
+# and the guest, its network rules, its disks and the registration all disappear.
+nixos-ci-prove:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    repo=huaxel/tenderpad
+    id=$(gh run list --repo "$repo" --branch main --status queued --limit 1 \
+        --json databaseId --jq '.[0].databaseId')
+    if [ -z "$id" ] || [ "$id" = "null" ]; then
+        echo "no queued run on main; queue one:" >&2
+        echo "  gh workflow run ci.yml --repo $repo --ref main" >&2
+        exit 1
+    fi
+    echo "→ rerunning $id"
+    gh run rerun "$id" --repo "$repo"
+    echo "→ watching; Ctrl-C leaves it running on GitHub"
+    gh run watch "$id" --repo "$repo" --exit-status
+
 # Validate and activate one Home Manager profile.
 # Profile is the flake's host key, not the OS hostname:
 # framearch-juan -> juan@framearch.

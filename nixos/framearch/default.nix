@@ -19,9 +19,20 @@ in
     # The four self-hosted runners whose credentials survived the migration.
     ./actions-runners.nix
     # The ephemeral CI runner controller that serves the `aanbestedingen-ephemeral`
-    # label. Declared disabled: it needs three root-owned inputs first.
+    # label, which is the only capacity `tenderpad`'s ci.yml accepts.
     ./runner-controller.nix
   ];
+
+  # Serving that label, i.e. restoring the CI capacity the Arch host had and the
+  # migration dropped. It needs three root-owned inputs: both artifacts under
+  # /var/lib/libvirt/images/aanbestedingen-runner and the fine-grained token at
+  # /var/lib/aanbestedingen-runner/github-token. Create them first — the order is
+  # in docs/nixos-framearch-migration.md. Without the token the starter timer
+  # only logs a config error every 30 s; it never mints a runner.
+  services.framearchRunnerController = {
+    enable = true;
+    binary = "/opt/aanbestedingen-runner/controller";
+  };
 
   # The live host serves the model catalog from the external Halo Box build;
   # ai-stack.nix keeps its sandbox faithful to the Arch unit.
