@@ -73,5 +73,6 @@
     "!**/synced/*/theme-factory/SKILL.md",
     "!**/synced/*/web-artifacts-builder/SKILL.md"
   ],
-  "hideThinkingBlock": true
+  "hideThinkingBlock": true,
+  "radiusIntroShown": true
 }
