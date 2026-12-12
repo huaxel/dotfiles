@@ -54,9 +54,15 @@ in
     # both silently skip the scan when it is missing.
     gitleaks
     glow
+    # make: project-atom's pre-push hook runs `make check`, and without it a
+    # code push dies with "env: 'make': No such file or directory".
+    gnumake
     jq
     lazygit
     neovim
+    # openssl CLI: qlix's scripts/check-project.sh refuses to run without it,
+    # because its loopback mutual TLS tests mint certificates with it.
+    openssl
     ripgrep
     sops
     deno
