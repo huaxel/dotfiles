@@ -1,16 +1,12 @@
 {
   "enabledModels": [
     "opencode-go/deepseek-v4.1-flash",
-    "openai-codex/gpt-6.2-sol",
-    "openai-codex/gpt-6.2-astra",
     "claude-code/claude-opus-5-5",
     "antigravity/gemini-4-neon",
     "antigravity/gemini-4-hydrogen",
     "antigravity/claude-opus-5-5",
     "antigravity/claude-sonnet-5-5",
     "antigravity/gemini-4-carbon",
-    "openai-codex/gpt-6-luna",
-    "openai-codex/gpt-6.1-terra",
     "opencode-go/muse-spark-1.3-contributor",
     "vibe/zai-glm-5-3",
     "vibe/mistral-large-4-0",
