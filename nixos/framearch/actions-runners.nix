@@ -88,6 +88,13 @@ let
   };
 in
 {
+  users.groups.actions-runner = { };
+  users.users.actions-runner = {
+    isSystemUser = true;
+    group = "actions-runner";
+    home = "/var/lib/belpolsim-runner";
+  };
+
   systemd.services = {
     # Service names follow the runner's own convention
     # (`actions.runner.<owner>-<repo>.<agent>`), so a machine that still has the
@@ -98,10 +105,39 @@ in
       dir = "/opt/actions-runner-ai-job-search";
     };
 
-    "actions.runner.huaxel-belpolsim.framearch-juan-belpolsim" = mkRunner {
-      repo = "huaxel/belpolsim";
-      agent = "framearch-juan-belpolsim";
-      dir = "/home/${user}/actions-runner";
+    "actions.runner.huaxel-belpolsim.framearch-juan-belpolsim" = let
+      state = "/var/lib/belpolsim-runner";
+    in {
+      description = "BelPolSim isolated GitHub Actions runner";
+      wantedBy = [ "multi-user.target" ];
+      wants = [ "network-online.target" ];
+      after = [ "network-online.target" ];
+      # An unprovisioned host must not fall back to juan's registration or HOME.
+      unitConfig.ConditionPathExists = map (name: "${state}/${name}") [
+        ".runner" ".credentials" ".credentials_rsaparams"
+      ];
+      environment = { HOME = state; RUNNER_ROOT = state; };
+      path = with pkgs; [ bash coreutils curl git gnutar gzip jq ];
+      serviceConfig = {
+        User = "actions-runner";
+        Group = "actions-runner";
+        StateDirectory = "belpolsim-runner";
+        StateDirectoryMode = "0700";
+        WorkingDirectory = state;
+        ExecStart = "${pkgs.github-runner}/bin/Runner.Listener run --startuptype service";
+        KillSignal = "SIGINT";
+        TimeoutStopSec = "5min";
+        Restart = "on-failure";
+        RestartSec = 10;
+        UMask = "0077";
+        ProtectHome = true;
+        ProtectSystem = "strict";
+        PrivateDevices = true;
+        PrivateTmp = true;
+        NoNewPrivileges = true;
+        CapabilityBoundingSet = "";
+        InaccessiblePaths = [ "-/run/docker.sock" "-/run/podman/podman.sock" ];
+      };
     };
 
     "actions.runner.huaxel-nursultan-web.framearch-juan-nursultan" = mkRunner {

@@ -846,6 +846,39 @@ service there would idle or race the dispatcher; porting the dispatcher needs
 its own token-minting path and is left as separate work.
 
 
+### BelPolSim registration handoff (operator cutover required)
+
+The BelPolSim unit now uses the store-packaged listener and a dedicated
+`actions-runner` user. It skips startup until its registration exists under
+`/var/lib/belpolsim-runner`. The other two units are unchanged. Schedule an
+idle window, stop the old listener, and activate the reviewed Framearch system
+before seeding the new directory. Never run two listeners with this identity.
+From juan's shell, run the following **once**, only against a fresh directory:
+
+```bash
+bash -c '
+  set -euo pipefail
+  dir=/var/lib/belpolsim-runner
+  sudo mkdir -m 0700 "$dir"
+  sudo chown actions-runner:actions-runner "$dir"
+  for f in .runner .credentials .credentials_rsaparams; do
+    sudo -u actions-runner tee "$dir/$f" < "$HOME/actions-runner/$f" >/dev/null
+  done
+  sudo systemctl start actions.runner.huaxel-belpolsim.framearch-juan-belpolsim.service
+'
+```
+
+The redirect reads as juan, not root. The private directory protects the files;
+copy neither `_work`, `.env`, `.path`, nor binaries. Check the service user,
+`Listening for Jobs` in its journal, and a real workflow before retiring the old
+registration files. If the cutover fails, stop the new unit before restoring
+the previous system generation. The old directory is intentionally untouched.
+
+This unit hides operator homes and disallows setuid elevation. The former
+`sudo -u juan` Nomad bridge is not compatible: do not weaken the unit to make
+it work. Provide a separate broker before enabling pilot submissions from CI.
+The other runners still run as juan; this is not host-wide CI isolation.
+
 ## Declared: the ephemeral CI runner controller
 
 `aanbestedingen` asks for `[self-hosted, linux, x64, aanbestedingen-ephemeral]`
