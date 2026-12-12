@@ -8,7 +8,7 @@ let
   memoryfieldEmbeddingScript = pkgs.callPackage ../pkgs/llama-embed.nix { };
 in
 {
-  imports = [ ./linux-desktop.nix ./rex.nix ];
+  imports = [ ./linux-desktop.nix ./rex.nix ./llama-cpp.nix ];
 
   options.services.juan.framearchUser = {
     enableMemoryfieldEmbed = lib.mkOption {

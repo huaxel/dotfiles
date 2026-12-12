@@ -2,10 +2,10 @@
 
 {
   # Tools recovered from the retired Arch WSL install.
-  # Source list: ~/arch-recovery/arch-system/ (740 packages; 81 user-facing
-  # tools selected here). The old pacman db had zeroed `desc` files, so which
-  # of those 740 were explicitly installed is unknown — this is a curated
-  # subset, not a faithful reproduction.
+  # Source list: ~/arch-recovery/arch-system/ (740 packages). The old pacman
+  # db had zeroed `desc` files, so this is a curated subset, not a faithful
+  # reproduction. Tools already provided for Juan by Home Manager belong
+  # here only if needed system-wide.
   #
   # Deliberately excluded: service daemons (docker, tailscale, samba service,
   # strongswan), GUI/compositor packages (remmina, ghostty, pipewire, labwc,
@@ -22,7 +22,6 @@
     csvkit
     csvlens
     curl
-    delta
     dust
     e2fsprogs
     earlyoom
@@ -33,16 +32,13 @@
     git-crypt
     git-filter-repo
     git-secrets
-    glow
     gnupg
-    go
     gptfdisk
     httpie
     lld
     llvm
     lm_sensors
     lowdown
-    lazygit
     lsd
     lsof
     lua

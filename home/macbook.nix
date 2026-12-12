@@ -1,7 +1,7 @@
 { config, lib, ... }:
 
 {
-  imports = [ ./darwin-packages.nix ./rex.nix ];
+  imports = [ ./darwin-packages.nix ./rex.nix ./llama-cpp.nix ];
 
   home.username = "juanbenjumea";
   home.homeDirectory = "/Users/juanbenjumea";
