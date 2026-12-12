@@ -74,10 +74,18 @@ let
   # into a crash loop, and an address change into a silent move.
   # `just serve-prod` shells out to cargo (rustup's proxy in ~/.cargo/bin) and
   # git; both are named so a unit PATH cannot silently lose one.
+  #
+  # gcc is here because `cargo run --release` links whenever a source file is newer
+  # than the binary: a binary, a build script or a proc macro. Without a linker that
+  # is `linker `cc` not found`, and Restart=always turns it into a restart loop — it
+  # happened twice on 2026-12-12, once read as a scoring failure. `just build-api`
+  # remains the way to rebuild deterministically, but the unit no longer dies when it
+  # has to rebuild itself.
   preflightPath = lib.concatStringsSep ":" [
     "${home}/.cargo/bin"
     "${pkgs.git}/bin"
     "${pkgs.coreutils}/bin"
+    "${pkgs.gcc}/bin"
     "/run/current-system/sw/bin"
   ];
 
