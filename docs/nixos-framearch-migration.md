@@ -859,20 +859,22 @@ From juan's shell, run the following **once**, only against a fresh directory:
 bash -c '
   set -euo pipefail
   dir=/var/lib/belpolsim-runner
-  sudo mkdir -m 0700 "$dir"
+  sudo mkdir -p -m 0700 "$dir"
   sudo chown actions-runner:actions-runner "$dir"
   for f in .runner .credentials .credentials_rsaparams; do
-    sudo -u actions-runner tee "$dir/$f" < "$HOME/actions-runner/$f" >/dev/null
+    sudo install -m 0600 -o actions-runner -g actions-runner "$HOME/actions-runner/$f" "$dir/$f"
   done
   sudo systemctl start actions.runner.huaxel-belpolsim.framearch-juan-belpolsim.service
 '
 ```
 
-The redirect reads as juan, not root. The private directory protects the files;
-copy neither `_work`, `.env`, `.path`, nor binaries. Check the service user,
-`Listening for Jobs` in its journal, and a real workflow before retiring the old
-registration files. If the cutover fails, stop the new unit before restoring
-the previous system generation. The old directory is intentionally untouched.
+Root is the only writer and the files land at 0600 in a directory only the
+service user can enter, so neither the credentials nor the copy path are
+exposed. Copy neither `_work`, `.env`, `.path`, nor binaries. Check the service
+user, `Listening for Jobs` in its journal, and a real workflow before retiring
+the old registration files. If the cutover fails, stop the new unit before
+restoring the previous system generation. The old directory is intentionally
+untouched.
 
 This unit hides operator homes and disallows setuid elevation. The former
 `sudo -u juan` Nomad bridge is not compatible: do not weaken the unit to make

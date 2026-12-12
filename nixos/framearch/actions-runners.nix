@@ -112,11 +112,21 @@ in
       wantedBy = [ "multi-user.target" ];
       wants = [ "network-online.target" ];
       after = [ "network-online.target" ];
-      # An unprovisioned host must not fall back to juan's registration or HOME.
-      unitConfig.ConditionPathExists = map (name: "${state}/${name}") [
-        ".runner" ".credentials" ".credentials_rsaparams"
-      ];
+      unitConfig = {
+        # An unprovisioned host must not fall back to juan's registration or HOME.
+        ConditionPathExists = map (name: "${state}/${name}") [
+          ".runner" ".credentials" ".credentials_rsaparams"
+        ];
+        # A revoked registration is a restart loop otherwise; a handful of
+        # attempts rides out a network blip at boot instead of parking the unit
+        # in `failed` until someone starts it by hand (same budget as mkRunner).
+        StartLimitIntervalSec = 300;
+        StartLimitBurst = 5;
+      };
       environment = { HOME = state; RUNNER_ROOT = state; };
+      # Jobs bring their own toolchain: only store basics are on this PATH, so a
+      # workflow that assumes host tools (nix, node, pnpm) fails on purpose
+      # rather than reaching into the operator's profile.
       path = with pkgs; [ bash coreutils curl git gnutar gzip jq ];
       serviceConfig = {
         User = "actions-runner";
@@ -125,6 +135,9 @@ in
         StateDirectoryMode = "0700";
         WorkingDirectory = state;
         ExecStart = "${pkgs.github-runner}/bin/Runner.Listener run --startuptype service";
+        # KillMode stays at the default (control-group) on purpose: unlike the
+        # juan-owned units, a stop must not leave job processes behind in this
+        # cgroup. A run in progress is therefore killed, not drained.
         KillSignal = "SIGINT";
         TimeoutStopSec = "5min";
         Restart = "on-failure";
