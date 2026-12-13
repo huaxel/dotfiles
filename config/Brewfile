@@ -33,9 +33,11 @@ brew "sops"
 brew "weasyprint"
 
 # ─── Casks ─────────────────────────────────────────────────────────────────
-# Antigravity's CLI is not here: /opt/homebrew/bin/agy is a 278 MB binary that
-# the app installs itself, so declaring the cask only made `brew bundle check`
-# fail. The app is installed by hand.
+# Antigravity's CLI is not here. The cask was installed on 15 July and its
+# Caskroom payload is gone, while /opt/homebrew/bin/agy is a 278 MB binary the
+# app writes itself: declaring the cask made `brew bundle check` fail and
+# `brew doctor` warn about invalid metadata, and installing it would only put a
+# second CLI beside the one the app maintains.
 cask "amp@beta"
 cask "beid-token"
 cask "beid-viewer"
