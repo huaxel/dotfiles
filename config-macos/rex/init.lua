@@ -98,3 +98,9 @@ do
                 "--session", rex.match.uuid },
   })
 end
+
+-- `just` never reports a resume command, so a long-running recipe came back as
+-- a shell. Detect the bare command and run it again in the saved directory;
+-- a `just` with flags or extra words is left alone. Keep this rule beside the
+-- same one in config/rex/init.lua, which Linux hosts load instead of this file.
+rex.set("resume.trust.just_local", { command = { "just" }, detect = true })

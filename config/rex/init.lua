@@ -8,3 +8,8 @@ rex.set("resume.trust.pi_local", {
   command = { "pi", "--agent-dir", agent_dir, "--session-dir", agent_dir .. "/sessions",
               "--session", rex.match.uuid },
 })
+
+-- `just` never reports a resume command, so a long-running recipe came back as
+-- a shell. Detect the bare command and run it again in the saved directory;
+-- a `just` with flags or extra words is left alone.
+rex.set("resume.trust.just_local", { command = { "just" }, detect = true })
