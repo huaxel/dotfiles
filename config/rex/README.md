@@ -16,8 +16,8 @@ The remove picker never runs project hooks or passes force flags. Worktrunk refu
 
 Rex restores panes and layouts on its own, but a program inside a pane comes back
 only when a resume rule trusts its command **and** the shell Rex started reaches its
-first prompt. The shell matters here: the Macs log in with `/bin/bash`, and
-`home/common.nix` makes interactive bash `exec nu`, so the bash Rex launched is gone
+first prompt. The shell matters here: where the login shell is `/bin/bash` and
+`home/common.nix` makes interactive bash `exec nu`, the bash Rex launched is gone
 before it ever prompts. Every saved program then comes back as a plain shell, and the
 server log says so:
 

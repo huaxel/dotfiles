@@ -201,10 +201,13 @@ in
 
   programs.home-manager.enable = true;
 
-  # Bash is the login shell on hosts where `chsh -s nu` never stuck (and the
-  # shell sshd runs for remote commands). Hand off to Nushell only for
-  # interactive shells with a terminal so non-TTY SSH (Codex, automation)
-  # keeps a working Bash instead of hitting Nushell's REPL error.
+  # Bash is the login shell on the Linux hosts (and the shell sshd runs for
+  # remote commands). Hand off to Nushell only for interactive shells with a
+  # terminal so non-TTY SSH (Codex, automation) keeps a working Bash instead of
+  # hitting Nushell's REPL error. Macbook no longer needs the handoff: `chsh -s nu`
+  # stuck there, and Rex reads the login shell to restore panes, so an
+  # interactive-bash-only `exec nu` must not be in the path (see
+  # config/rex/README.md).
   # Machine-local secrets and host-only overrides stay in ~/.bashrc.local.
   programs.bash = {
     enable = true;
