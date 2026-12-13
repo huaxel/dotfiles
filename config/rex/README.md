@@ -27,12 +27,22 @@ files ... program=pi shell=bash hint="a Ctrl-C may have stopped the startup file
 one of them exited or replaced bash"
 ```
 
-The fix is a client preference, not a dotfile, so a fresh Mac needs it again: **Settings
-→ Terminal → Shell → Startup Command** = `/Users/<user>/.nix-profile/bin/nu`. Give the
-absolute path. The app builds its own PATH (the Rex Server bundle plus `/usr/bin`, `/bin`,
-`/usr/sbin`, `/sbin`) and a bare `nu` fails New Tab with `executable "nu" not found in
-PATH`, even though the server and the CLI do resolve it. Starting nushell directly costs
-nothing: its environment is identical to the one bash handed it.
+The fix is the account's login shell, not a client preference: on macOS, Rex restores
+panes using `dscl . -read /Users/<user> UserShell` and ignores both the server's `$SHELL`
+and **Settings → Terminal → Shell → Startup Command** after a server restart. Make sure
+the Nix-profile Nushell is in `/etc/shells`, switch the login shell, and restart the Rex
+server:
+
+```sh
+chsh -s /Users/<user>/.nix-profile/bin/nu
+```
+
+Rex then restores panes with `shell=nu` via `nu --login --execute` (`job.nu`), which
+still loads `env.nu`, `config.nu`, and `login.nu` before running the saved program. Leave
+the client **Startup Command** empty. Note that `sshd` runs `$SHELL -c` for
+non-interactive remote commands, so scripts that SSH into the Mac with POSIX syntax or
+unquoted `~` expansion should wrap the remote command in `bash -lc '...'` (as
+`pi/agent/harness-mining/mine.sh` does); `scp`, `sftp`, and `rsync` are unaffected.
 
 Check it with `rex do resume_doctor quiet=true --json` (the `rex-extensions` action):
 every pane should report `resumes` with a rule, and `fixes` should be empty. The rules

@@ -28,9 +28,11 @@ if [ -n "${hosts// /}" ]; then
 
   for host in $hosts; do
     echo "== $host =="
+    # Wrap in bash -lc so hosts whose login shell is Nushell (e.g. mac-juan) still
+    # load the Nix-profile PATH and expand ~/... paths before running node.
     # shellcheck disable=SC2029 # the remote roots must expand on the remote host
     ssh -o BatchMode=yes -o ConnectTimeout=8 "$host" \
-      "node --input-type=module - --stdout --machine $host $remote_roots" \
+      "bash -lc 'node --input-type=module - --stdout --machine $host $remote_roots'" \
       < "$bundle" | node ingest.mjs --expect-machine "$host"
   done
 fi
