@@ -3,6 +3,10 @@
 # Do not replace this with an unreviewed `brew bundle dump`; that would import
 # incidental packages and duplicate Home Manager-owned CLI tools.
 
+tap "ampcode/tap"
+tap "anomalyco/tap"
+tap "jarvis322/tap"
+tap "kitlangton/tap"
 tap "steipete/tap"
 
 # ─── Formulae ──────────────────────────────────────────────────────────────
@@ -29,7 +33,10 @@ brew "sops"
 brew "weasyprint"
 
 # ─── Casks ─────────────────────────────────────────────────────────────────
-cask "antigravity-cli"
+# Antigravity's CLI is not here: /opt/homebrew/bin/agy is a 278 MB binary that
+# the app installs itself, so declaring the cask only made `brew bundle check`
+# fail. The app is installed by hand.
+cask "amp@beta"
 cask "beid-token"
 cask "beid-viewer"
 cask "chatgpt"
@@ -40,6 +47,7 @@ cask "copilot-cli"
 cask "discord"
 cask "font-symbols-only-nerd-font"
 cask "google-chrome"
+cask "hex"
 cask "iptvnator"
 cask "itsycal"
 cask "jellyfin-media-player"
@@ -49,6 +57,7 @@ cask "macfuse"
 cask "obs"
 cask "obsidian"
 cask "pearcleaner"
+cask "scrawl"
 cask "sshfs-mac"
 cask "steam"
 cask "sysdata"

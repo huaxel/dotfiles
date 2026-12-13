@@ -83,7 +83,8 @@ defaults write com.apple.screencapture type -string "png"
 defaults write com.apple.screencapture disable-shadow -bool true
 
 ###############################################################################
-# Dock (AeroSpace is primary, Dock is hidden on the right)                    #
+# Dock (hidden on the right; no window manager installs it now that AeroSpace  #
+# is not part of the package manifest)                                        #
 ###############################################################################
 defaults write com.apple.dock orientation -string "right"
 defaults write com.apple.dock autohide -bool true
