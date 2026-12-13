@@ -3,7 +3,6 @@
 # Do not replace this with an unreviewed `brew bundle dump`; that would import
 # incidental packages and duplicate Home Manager-owned CLI tools.
 
-tap "nikitabobko/tap"
 tap "steipete/tap"
 
 # ─── Formulae ──────────────────────────────────────────────────────────────
@@ -16,9 +15,8 @@ tap "steipete/tap"
 # cannot supply. Portable CLI additions belong in home/common.nix; macOS-only
 # ones in home/darwin-packages.nix.
 brew "age" # bootstrap prerequisite for sops-nix secrets
-brew "gnu-sed"
+brew "colima" # docker runtime; nix's colima would have to adopt the existing VM
 brew "gnupg"
-brew "huggingface-cli"
 brew "git"
 brew "gnu-typist"
 brew "hf"
@@ -31,7 +29,6 @@ brew "sops"
 brew "weasyprint"
 
 # ─── Casks ─────────────────────────────────────────────────────────────────
-cask "aerospace"
 cask "antigravity-cli"
 cask "beid-token"
 cask "beid-viewer"
@@ -42,7 +39,6 @@ cask "codexbar"
 cask "copilot-cli"
 cask "discord"
 cask "font-symbols-only-nerd-font"
-cask "ghostty"
 cask "google-chrome"
 cask "iptvnator"
 cask "itsycal"

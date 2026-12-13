@@ -52,6 +52,10 @@
     coreutils
     csvlens
     flock
+    # Replaces brew's gnu-sed. Nix ships it as `sed`, not `gsed`, so GNU sed is
+    # now the `sed` a Nix-first shell finds; /usr/bin/sed still answers for
+    # scripts that call it by path. Verified 4.10 in the profile, same as brew's.
+    gnused
     rename
     rsync
     tree
