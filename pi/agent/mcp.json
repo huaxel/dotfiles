@@ -60,6 +60,10 @@
         "ine-mcp"
       ],
       "enabled": false
+    },
+    "belgian-open-data": {
+      "url": "https://data.vecture.be/mcp",
+      "description": "Belgian official open data: dataset search across federal, Flemish, Brussels, Walloon and local publishers; Statbel, IRCEL air, VMM water/flood, DOV subsurface, KMI weather, Infrabel trains, Elia grid"
     }
   }
 }
