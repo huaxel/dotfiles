@@ -13,12 +13,29 @@
 #   **/._*                macOS AppleDouble resource forks, no data
 #   .DS_Store             macOS folder metadata
 #
-# Exit codes are rclone's: 0 clean, 1 no files transferred (fine for a timer),
-# anything else is a real failure and the unit's OnFailure notifies.
+# A successful copy is then verified with `rclone check --one-way`, which
+# compares content hashes while `copy` only compares size and modification time.
+# That hash pass is the only step that would notice a remote object whose
+# contents drifted without any local change. Measured 2026-12-14 on this host,
+# 103,429 files and 112 GiB: copy 4m53s, verify 4m52s. Listing both sides
+# dominates both phases; a cold page cache makes the verify slower because the
+# local side must be read to hash, so 30 minutes is the pessimistic budget.
+# DATASTORE_SYNC_VERIFY=0 skips the pass.
+#
+# `--one-way` on the check is deliberate and matches `copy` never deleting: an
+# object that exists only on the remote is ignored, not reported as drift.
+#
+# Exit codes: 0 clean, including a copy that had nothing to transfer (rclone's
+# own exit 1 for that is absorbed); 127 rclone missing; 3 verification found
+# differences or failed; anything else is rclone's copy error, passed through.
+# The unit's OnFailure notifies on every nonzero exit.
 set -euo pipefail
 
-SRC="${HOME}/datastore"
-DST="gdrive:datastore"
+# The remote is the production destination; both are overridable so the copy
+# and verify path can be exercised against scratch directories.
+SRC="${DATASTORE_SYNC_SRC:-${HOME}/datastore}"
+DST="${DATASTORE_SYNC_DST:-gdrive:datastore}"
+VERIFY="${DATASTORE_SYNC_VERIFY:-1}"
 STATE="${XDG_STATE_HOME:-${HOME}/.local/state}/datastore-drive-sync"
 LOG="${STATE}.log"
 LOCK="${STATE}.lock"
@@ -49,7 +66,11 @@ if [[ -f "${LOG}" ]] && [[ "$(stat -c %s "${LOG}")" -gt 10485760 ]]; then
     mv -f "${LOG}" "${LOG}.1"
 fi
 
-exec "${RCLONE}" copy "${SRC}" "${DST}" \
+# `copy` and `check` both use 1 for a normal outcome (nothing to transfer;
+# differences found), so each exit code is read on its own instead of assuming
+# a shared meaning.
+rc_copy=0
+"${RCLONE}" copy "${SRC}" "${DST}" \
     --exclude '**/.ted-backfill-*/**' \
     --exclude '**/._*' \
     --exclude '.DS_Store' \
@@ -61,4 +82,37 @@ exec "${RCLONE}" copy "${SRC}" "${DST}" \
     --stats 60s \
     --stats-one-line \
     --log-file "${LOG}" \
-    --log-level INFO
+    --log-level INFO || rc_copy=$?
+if (( rc_copy > 1 )); then
+    printf 'datastore-sync: copy of %s to %s failed (rclone exit %d)\n' \
+        "${SRC}" "${DST}" "${rc_copy}" >&2
+    exit "${rc_copy}"
+fi
+
+if [[ "${VERIFY}" == "0" ]]; then
+    printf 'datastore-sync: DATASTORE_SYNC_VERIFY=0, copy done and skipped verification\n'
+    exit 0
+fi
+
+rc_check=0
+"${RCLONE}" check "${SRC}" "${DST}" \
+    --one-way \
+    --exclude '**/.ted-backfill-*/**' \
+    --exclude '**/._*' \
+    --exclude '.DS_Store' \
+    --checkers 16 \
+    --stats 60s \
+    --stats-one-line \
+    --log-file "${LOG}" \
+    --log-level INFO || rc_check=$?
+
+if (( rc_check == 0 )); then
+    exit 0
+fi
+if (( rc_check == 1 )); then
+    printf 'datastore-sync: verification found differences between %s and %s\n' \
+        "${SRC}" "${DST}" >&2
+    exit 3
+fi
+printf 'datastore-sync: verification failed with rclone exit %d\n' "${rc_check}" >&2
+exit "${rc_check}"
