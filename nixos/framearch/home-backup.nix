@@ -114,4 +114,40 @@ in
     };
     Install.WantedBy = [ "timers.target" ];
   };
+
+  # Off-site mirror of the research datastore to Google Drive, separate from the
+  # restic repository above: restic is the versioned backup, this is the copy
+  # that is readable from anywhere. `rclone copy`, never `sync`, so a half-empty
+  # local tree can never prune the remote; exclusions and the verified first run
+  # are documented in the script itself.
+  systemd.user.services.datastore-drive-sync = {
+    Unit = {
+      Description = "Mirror ~/datastore to Google Drive (copy only, no deletes)";
+      Documentation = [ "file://${home}/dotfiles/scripts/datastore-sync.sh" ];
+      Wants = [ "network-online.target" ];
+      After = [ "network-online.target" ];
+      OnFailure = [ "framearch-backup-notify@%n.service" ];
+    };
+    Service = {
+      Type = "oneshot";
+      ExecStart = "${home}/dotfiles/scripts/datastore-sync.sh";
+      # Bandwidth- and IO-bound; never compete with a model load or a build.
+      Nice = 10;
+      IOSchedulingClass = "best-effort";
+      IOSchedulingPriority = 7;
+    };
+  };
+
+  systemd.user.timers.datastore-drive-sync = {
+    Unit.Description = "Weekly Google Drive mirror of the datastore";
+    Timer = {
+      # After the 02:30 restic run and the 04:00 prune, so the two never share
+      # the uplink.
+      OnCalendar = "Sun *-*-* 05:30:00";
+      RandomizedDelaySec = "30m";
+      Persistent = true;
+      Unit = "datastore-drive-sync.service";
+    };
+    Install.WantedBy = [ "timers.target" ];
+  };
 }

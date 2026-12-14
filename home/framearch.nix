@@ -47,8 +47,14 @@ in
   # (Trayscale removed 2026-10-26: 0.19.0 incompatible with tailscaled 1.104,
   # tray stayed empty; manage Tailscale via CLI.) Revert = drop these,
   # uncomment waybar in config-linux/niri/config.kdl.
+  # `rclone` drives the weekly datastore mirror to Google Drive
+  # (dotfiles/scripts/datastore-sync.sh, unit datastore-drive-sync). It was first
+  # installed imperatively with `nix profile install nixpkgs#rclone`; declaring it
+  # here makes the unit self-contained, and that profile entry can be dropped
+  # once this profile is active.
   home.packages = lib.optionals (noctaliaPackage != null) [ noctaliaPackage ]
-    ++ lib.optionals (nixGLIntelPackage != null) [ nixGLIntelPackage ];
+    ++ lib.optionals (nixGLIntelPackage != null) [ nixGLIntelPackage ]
+    ++ [ pkgs.rclone ];
 
   home.file.".config/llama.cpp/models-laptop.ini".source = ../config/llama.cpp/models-laptop.ini;
 
