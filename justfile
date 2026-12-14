@@ -832,6 +832,12 @@ nixos-runner-controller:
     [ "$(sudo "$target" --print-gh-binary)" = "$gh" ] || { echo "landed gh pin differs" >&2; exit 1; }
     echo "  installed $target"
 
+    # tmpfiles rules run in `systemd-tmpfiles-setup` at boot, and a switch does
+    # not apply newly added ones, so a directory this module gains would otherwise
+    # wait for the next reboot before the first job could use it. Applying the
+    # rules here is idempotent and costs milliseconds.
+    sudo "$(command -v systemd-tmpfiles)" --create
+
     # The module renders the config only once it is enabled, so before the first
     # switch there is nothing to validate against. /etc is the marker because it
     # is the human-readable view; the check itself loads the store path below.

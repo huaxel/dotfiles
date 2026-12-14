@@ -65,6 +65,12 @@ let
     # The crate validates these against 949 and refuses anything else.
     qemu_uid = 949;
     qemu_gid = 949;
+    # The domain XML pins the QEMU binary. NixOS publishes the emulators libvirt
+    # knows about as stable symlinks under /run/libvirt/nix-emulators, explicitly
+    # "for using in <emulator> section of xml configs". /usr/bin is not an option
+    # here: it is an envfs view resolved from the caller's PATH, so libvirt found
+    # no /usr/bin/qemu-system-x86_64 and refused to define the domain.
+    qemu_emulator = "/run/libvirt/nix-emulators/qemu-system-x86_64";
     physical_interface = cfg.physicalInterface;
     state_dir = cfg.stateDir;
     storage_dir = cfg.storageDir;
