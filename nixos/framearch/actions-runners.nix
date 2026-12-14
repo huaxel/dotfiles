@@ -41,6 +41,7 @@ let
   runnerPath = lib.concatStringsSep ":" [
     "/home/${user}/.local/bin"
     "/home/${user}/.cargo/bin"
+    "/etc/profiles/per-user/${user}/bin"
     (lib.makeBinPath [
       pkgs.bash
       pkgs.coreutils

@@ -4,12 +4,10 @@ Shared defaults across projects and harnesses. Follow project instructions for l
 
 ## Execution
 
-- Opening an agent for the user in Rex is a handoff, not permission to delegate to it.
-- For interactive browsing, prefer `terminal-browser` or `rex-ladybird` in a Rex pane the user can take over via SSH; honor a named browser (`~/dotfiles/docs/browser-handoff.md` for headless/fallback).
+- For interactive browsing, prefer `terminal-browser` in a Rex pane the user can take over via SSH; honor a named browser (`~/dotfiles/docs/browser-handoff.md` for headless/fallback).
 - Use `mktemp` / `mktemp -d` (`-t name.XXXXXX` for a prefix) or language temp APIs so scratch files honor `$TMPDIR`. Don't hard-code `/tmp` or delete shared files if it fills.
 - Linux interactive shell is **nushell**: pasteable snippets must be valid nu (e.g., `sleep 5sec`, `(...)`, no `export`/`set -e`) or wrapped in `bash -c '...'`. Prefer idempotent checks over `sleep`.
 - Inspect the working tree before editing and preserve unrelated work (parallel agents may share a worktree). Re-read before editing, coordinate overlaps, never revert others' work; ask only on unresolvable conflicts.
-- Match scope: review requests produce findings, not unsolicited edits.
 - Complete and verify all work you can do with the access and authorization you have. If a step genuinely needs the user, ask for that specific action or approval—not a checklist of work you could do yourself. Keep going on anything it doesn’t block, then resume once it’s resolved.
 - Run focused checks, then the project gate (`just ci` when provided). Fix failures you caused; report unrelated failures and unavailable checks.
 - Seek independent read-only review for substantial or high-risk changes; resolve important findings or report if review is unavailable.
@@ -20,7 +18,6 @@ Shared defaults across projects and harnesses. Follow project instructions for l
 ## Engineering
 
 - Verify assumptions against code, tests, or primary sources; label uncertainty.
-- Fix underlying causes; avoid unrelated refactors.
 - In experimental systems, prefer clean forward design—skip compatibility layers, deprecated paths, or migration shims unless required by project instructions or known consumers.
 - In private experiments, note data provenance and unresolved redistribution rights without blocking work; enforce privacy/access limits and resolve before publishing.
 - Prefer invariants and safe APIs, then deterministic checks, then concise guidance; reserve human review for residual judgment.
