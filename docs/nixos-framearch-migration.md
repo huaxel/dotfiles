@@ -890,10 +890,20 @@ so its CI has no capacity until this runs.
 
 `nixos/framearch/runner-controller.nix` declares the whole thing: the three
 `aanbestedingen-runner*` services, the `-starter` (30 s) and `-gc` (1 min)
-timers, `/etc/aanbestedingen-runner/config.json` rendered from options, the
+timers, the rendered `/etc/aanbestedingen-runner/config.json`, the
 `/var/lib` directories, and the `aci-qemu` account (uid/gid 949) the domain XML
 labels statically. It is **disabled by default** because enabling it without the
 inputs below fails every 30 s rather than doing anything.
+
+The units and `check-config` read the config as a **store path**
+(`services.framearchRunnerController.configPath`), not through `/etc`: the module
+renders `/etc` with `environment.etc`, so that file is a symlink into
+`/etc/static`, and the crate's loader refuses a symlinked config by design. A
+store path is a regular root-owned 0444 file under real root-owned directories,
+which is what the loader checks for, and its comment in
+`validate_ancestor_directories` shows the nix store case was considered rather
+than tolerated. `/etc` remains only a readable copy for humans: passing it to the
+controller fails with `must not be a symlink`, which is how this was found.
 
 ### What it needed, measured
 
@@ -944,7 +954,10 @@ Before flipping `enable`, the crate's own gate is `check-config`; it refuses to
 run under any uid but root, so run it as root once the three exist:
 
 ```bash
-sudo /path/to/aanbestedingen-runner-controller check-config --config /etc/aanbestedingen-runner/config.json
+# The path the units load, asked of the module rather than assumed:
+sudo /path/to/aanbestedingen-runner-controller check-config --require-credential \
+  --config "$(nix eval --raw --impure --expr \
+    "(builtins.getFlake \"git+file://$HOME/dotfiles\").nixosConfigurations.framearch.config.services.framearchRunnerController.configPath")"
 ```
 
 ## Before deleting CachyOS: what it still provides

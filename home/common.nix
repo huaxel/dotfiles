@@ -79,6 +79,7 @@ in
     pnpm
     shellcheck
     taplo
+    tree
     uv
     yazi
     zoxide

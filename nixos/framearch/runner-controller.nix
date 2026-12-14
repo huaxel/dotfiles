@@ -131,6 +131,22 @@ in
       '';
     };
 
+    configPath = lib.mkOption {
+      type = lib.types.str;
+      readOnly = true;
+      default = "${configFile}";
+      description = ''
+        The rendered configuration, as a store path. This is the path the units
+        and `check-config` receive, and it cannot be /etc: the module renders
+        that file through `environment.etc`, so it is a symlink into
+        `/etc/static`, and the crate's loader refuses a symlinked config by
+        design (it also refuses group- or other-writable files and requires
+        root ownership, all of which a store path satisfies). The crate's
+        `validate_ancestor_directories` documents the nix store case, so a store
+        path is the supported shape here rather than a workaround.
+      '';
+    };
+
     stateDir = lib.mkOption {
       type = lib.types.str;
       default = "/var/lib/aanbestedingen-runner";
@@ -239,6 +255,8 @@ in
       "d ${cfg.storageDir} 0750 root aci-qemu -"
     ];
 
+    # Read-only, human-readable view of the same JSON the units consume. Nothing
+    # hands this path to the controller: see `configPath`.
     environment.etc."aanbestedingen-runner/config.json".source = configFile;
 
     systemd.services.aanbestedingen-runner = {
@@ -250,9 +268,9 @@ in
 
       serviceConfig = commonServiceConfig // {
         Type = "simple";
-        ExecStart = "${cfg.binary} run --config /etc/aanbestedingen-runner/config.json";
+        ExecStart = "${cfg.binary} run --config ${cfg.configPath}";
         # Tears the lease down even when the run is killed mid-flight.
-        ExecStopPost = "${cfg.binary} recover --config /etc/aanbestedingen-runner/config.json";
+        ExecStopPost = "${cfg.binary} recover --config ${cfg.configPath}";
         RuntimeMaxSec = "55m";
         TimeoutStopSec = "120s";
         KillMode = "control-group";
@@ -268,7 +286,7 @@ in
       path = [ controllerPath ];
       serviceConfig = commonServiceConfig // {
         Type = "oneshot";
-        ExecStart = "${cfg.binary} starter --config /etc/aanbestedingen-runner/config.json";
+        ExecStart = "${cfg.binary} starter --config ${cfg.configPath}";
         TimeoutSec = "120s";
       };
     };
@@ -292,7 +310,7 @@ in
       path = [ controllerPath ];
       serviceConfig = commonServiceConfig // {
         Type = "oneshot";
-        ExecStart = "${cfg.binary} gc --config /etc/aanbestedingen-runner/config.json";
+        ExecStart = "${cfg.binary} gc --config ${cfg.configPath}";
         TimeoutSec = "120s";
       };
     };

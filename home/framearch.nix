@@ -95,6 +95,23 @@ in
   home.sessionVariables = {
     HF_HOME = "/mnt/ai_models";
     HF_HUB_CACHE = "/mnt/ai_models/models";
+    # terminal-browser runs Electron with software rendering on this host. It is
+    # reached over Tailscale with no operator at the console, so there is no
+    # compositor or X server, and the browser's job is to render pages
+    # offscreen and ship them to the Rex pane as frames — a GPU process buys
+    # nothing and is what was crashing the launch ("GPU process isn't usable",
+    # then "Failed to connect to Wayland display: Connection refused (111)"
+    # against a socket left behind by a niri session that had exited).
+    #
+    # Verified on 2026-12-13: with this set, a page renders and screenshots
+    # correctly even while WAYLAND_DISPLAY still points at that dead socket.
+    # Scoped to this profile, not to config/environment.d, so the GPU stays on
+    # for terminal-browser on hosts that actually have a display.
+    #
+    # Caveat: environment variables reach Rex panes through the long-lived
+    # `rex.service` user unit, so this only applies to new panes after that unit
+    # restarts; the invoking command can set it inline until then.
+    TERMINAL_BROWSER_DISABLE_GPU = "1";
     # LLAMA_*/MEMORYFIELD_* live in config/environment.d/10-dotfiles.conf
     # (deployed by home/common.nix, loaded via systemd and Nushell).
     PRIME_AGENT_CODING_AGENT_DIR = "${home}/prime-agent/agent";

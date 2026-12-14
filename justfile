@@ -832,9 +832,9 @@ nixos-runner-controller:
     [ "$(sudo "$target" --print-gh-binary)" = "$gh" ] || { echo "landed gh pin differs" >&2; exit 1; }
     echo "  installed $target"
 
-    # check-config reads /etc/aanbestedingen-runner/config.json, which the module
-    # renders only once it is enabled, so before the first switch there is
-    # nothing to validate against.
+    # The module renders the config only once it is enabled, so before the first
+    # switch there is nothing to validate against. /etc is the marker because it
+    # is the human-readable view; the check itself loads the store path below.
     if [ ! -e /etc/aanbestedingen-runner/config.json ]; then
         echo
         echo "The controller is installed. Remaining, in order:"
@@ -847,8 +847,14 @@ nixos-runner-controller:
         echo "  4. just nixos-runner-controller again, to validate the rendered config"
         exit 0
     fi
-    sudo "$target" check-config --require-credential
-    echo "config valid; the starter will boot a VM for the next queued job"
+    # The units read the rendered config as a store path, not /etc: the module
+    # renders /etc through `environment.etc`, and the crate refuses a symlinked
+    # config file. Ask the module which store path it published rather than
+    # guessing, so the check validates exactly what systemd will load.
+    config_path=$(nix eval --raw --impure --expr \
+        "(builtins.getFlake \"git+file://$repo\").nixosConfigurations.framearch.config.services.framearchRunnerController.configPath")
+    sudo "$target" check-config --require-credential --config "$config_path"
+    echo "config valid ($config_path); the starter will boot a VM for the next queued job"
 
 # Store the CI controller's fine-grained token root-only, or rotate it.
 # The token is the entire credential: /etc/aanbestedingen-runner/config.json is

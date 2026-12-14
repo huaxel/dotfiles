@@ -244,6 +244,19 @@ in
   # Prebuilt binaries from /home/juan (mise runtimes, uv venvs, vendor
   # toolchains) expect a glibc loader at a fixed path. nix-ld supplies the
   # loader; these libraries cover the common ctypes/dlopen cases.
+  #
+  # The GUI block below exists for two prebuilt consumers that vendor their own
+  # Chromium and therefore cannot be wrapped by Nix:
+  #   * terminal-browser's Electron engine (~/.local/share/terminal-browser/app/electron/pixel)
+  #   * Playwright's downloaded chrome/chrome-headless-shell (~/.cache/ms-playwright)
+  # Both need glib/gtk3/nss/X11/wayland and failed before with
+  # "error while loading shared libraries: libglib-2.0.so.0". Adding them here
+  # is what lets `just ci` browser stages run instead of each repository
+  # growing its own LD_LIBRARY_PATH launcher.
+  #
+  # Note for future debugging: `ldd` on such a binary still reports ~27 "not
+  # found" even when it works, because ldd resolves against the system loader
+  # rather than nix-ld's shim. Judge by running the binary, not by ldd.
   programs.nix-ld = {
     enable = true;
     libraries = with pkgs; [
@@ -251,7 +264,50 @@ in
       zlib
       openssl
       libxcrypt
-    ];
+    ] ++ (with pkgs; [
+      glib
+      gtk3
+      nss
+      nspr
+      at-spi2-core
+      at-spi2-atk
+      cups
+      dbus
+      cairo
+      pango
+      libx11
+      libxcomposite
+      libxdamage
+      libxext
+      libxfixes
+      libxrandr
+      libxkbcommon
+      libxrender
+      libxi
+      libxcursor
+      libxscrnsaver
+      libxtst
+      libxcb
+      libxshmfence
+      alsa-lib
+      libdrm
+      expat
+      libglvnd
+      mesa
+      libgbm
+      atk
+      libnotify
+      libuuid
+      libsecret
+      libva
+      libpulseaudio
+      fontconfig
+      freetype
+      harfbuzz
+      wayland
+      libbsd
+      libffi
+    ]);
   };
   environment.localBinInPath = true;
 
