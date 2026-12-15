@@ -3,8 +3,11 @@
 {
   home.packages = [ pkgs.worktrunk ];
 
-  # Deliberately do not force replacement of a host's unmanaged Rex config.
+  # Don't force replacement of a host's unmanaged Worktrunk or Rex config.
   home.file = {
+    ".config/worktrunk/config.toml".text = ''
+      worktree-path = "~/worktrees/{{ repo }}/{{ branch | sanitize }}"
+    '';
     ".config/rex/init.lua".source = lib.mkDefault (
       if pkgs.stdenv.hostPlatform.isDarwin then ../config-macos/rex/init.lua
       else ../config/rex/init.lua);
