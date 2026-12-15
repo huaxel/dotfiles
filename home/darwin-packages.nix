@@ -24,7 +24,6 @@
 #                    would have to adopt the existing VM.
 #   php php@8.3    - brew services + pecl extension workflow.
 #   julia          - nixpkgs julia is a source build (use julia-bin if moving).
-#   llama.cpp      - Metal flags plus the local model config in config/llama.cpp.
 #   hf weasyprint  - exist only as python3Packages closures.
 #   gnu-typist     - absent from nixpkgs.
 #
@@ -83,6 +82,9 @@
     # -- Runtimes and language tooling -----------------------------------
     jdk
     jdk21
+    # Local inference CLI (llama-server, llama-bench, llama); nixpkgs enables
+    # Metal on aarch64-darwin by default. Replaces the Homebrew formula.
+    llama-cpp
     luarocks
     pipx
 
