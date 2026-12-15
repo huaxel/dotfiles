@@ -37,6 +37,9 @@ web-search.json
 *.bak-recovery-*
 /mcp.json.bak-*
 
+# Machine-local list of extra llama.cpp router servers (per-host URLs)
+llama-servers.local.json
+
 # Secrets — auth.json has API keys; quota-sessions.json has web session cookies
 auth.json
 quota-sessions.json
