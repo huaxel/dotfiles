@@ -52,9 +52,30 @@ in
   # installed imperatively with `nix profile install nixpkgs#rclone`; declaring it
   # here makes the unit self-contained, and that profile entry can be dropped
   # once this profile is active.
+  # Ghostty is the terminal every niri bind and Noctalia dmenu /run entry
+  # spawns; without it TUI desktop entries (Terminal=true) cannot launch and
+  # Alt+Return does nothing. The rest are the niri startup/bind helpers and
+  # the cursor theme its config expects.
   home.packages = lib.optionals (noctaliaPackage != null) [ noctaliaPackage ]
     ++ lib.optionals (nixGLIntelPackage != null) [ nixGLIntelPackage ]
-    ++ [ pkgs.rclone ];
+    ++ [
+      pkgs.rclone
+      pkgs.ghostty
+      pkgs.mako
+      pkgs.swaybg
+      pkgs.swayidle
+      pkgs.wl-clipboard
+      pkgs.cliphist
+      pkgs.wtype
+      pkgs.wofi
+      pkgs.fuzzel
+      pkgs.swaylock
+      pkgs.brightnessctl
+      pkgs.playerctl
+      pkgs.xwayland-satellite
+      pkgs.xrdb
+      pkgs.whitesur-cursors
+    ];
 
   home.file.".config/llama.cpp/models-laptop.ini".source = ../config/llama.cpp/models-laptop.ini;
 

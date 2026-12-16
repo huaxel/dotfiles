@@ -67,6 +67,13 @@ input {
     focus-follows-mouse max-scroll-amount="0%"
 }
 
+// Cursor theme: match the GTK settings (WhiteSur-cursors) instead of niri's
+// nonexistent "default" fallback, which logged xcursor errors after hotplug.
+cursor {
+    xcursor-theme "WhiteSur-cursors"
+    xcursor-size 24
+}
+
 // Output configuration (mirrors sway config.d/02-outputs.conf).
 output "DP-4" {
     scale 2
@@ -234,8 +241,13 @@ window-rule {
 // Noctalia is managed by a systemd user service bound to graphical-session.target.
 // niri-session establishes the Wayland environment before activating that target.
 // Revert = uncomment waybar and remove the service from framearch.nix.
-spawn-at-startup "mako"
-spawn-at-startup "swaybg" "-i" "~/Pictures/mountains-bg.jpg" "-m" "fill"
+// Noctalia owns notifications and wallpaper (it listens on
+// org.freedesktop.Notifications and creates its own wallpaper layers).
+// mako fails to start with "Failed to acquire service name: File exists",
+// and niri only expands ~ in the program name, not in swaybg's image
+// argument, so both were dead weight.
+// spawn-at-startup "mako"
+// spawn-at-startup "swaybg" "-i" "~/Pictures/mountains-bg.jpg" "-m" "fill"
 // X11 DPI for leftovers running through xwayland-satellite (native Wayland
 // is forced per-app via *-flags.conf; this covers the rest on the 4K out).
 spawn-sh-at-startup "DISPLAY=:0 xrdb -merge ~/.Xresources"
@@ -255,7 +267,7 @@ binds {
     Alt+Return { spawn "ghostty"; }
     Alt+Q { close-window; }
     Alt+W { close-window; }
-    Alt+Space { spawn "/home/juan/.nix-profile/bin/noctalia" "msg" "panel-toggle" "launcher"; }
+    Alt+Space { spawn "noctalia" "msg" "panel-toggle" "launcher"; }
     Alt+Shift+D { spawn "~/.config/desktop/scripts/files-search.sh"; }
     Alt+Shift+G { spawn "~/.config/niri/scripts/gather-workspaces.sh"; }
     Alt+Grave { spawn "fuzzel"; }
