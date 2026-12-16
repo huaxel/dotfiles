@@ -59,6 +59,9 @@ in
     gnumake
     jq
     lazygit
+    # Runs OmniWM's Luau config checks (`just check-macos`) on every host and
+    # lets `luau` be used interactively without entering the CI dev shell.
+    luau
     neovim
     # openssl CLI: qlix's scripts/check-project.sh refuses to run without it,
     # because its loopback mutual TLS tests mint certificates with it.

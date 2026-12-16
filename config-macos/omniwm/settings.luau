@@ -1264,18 +1264,6 @@ local settings: OmniWMSettings = {
             binding = "Unassigned",
             id = "toggleSystemStats",
         },
-        {
-            binding = "Unassigned",
-            id = "toggleShellWidget.hidden-bar",
-        },
-        {
-            binding = "Unassigned",
-            id = "toggleShellWidget.system-stats",
-        },
-        {
-            binding = "Unassigned",
-            id = "toggleShellWidget.workspaces",
-        },
     },
     island = {
         enabled = false,

@@ -93,7 +93,6 @@
     cloudflared
     docker-client
     docker-compose
-    flyctl
     minikube
     mosh
 
