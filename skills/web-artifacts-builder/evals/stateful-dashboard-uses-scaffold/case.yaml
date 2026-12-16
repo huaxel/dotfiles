@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: stateful-dashboard-uses-scaffold
+expected_outcome: |
+  Uses the skill workflow for a stateful multi-component app: init, develop, bundle to bundle.html, with a deliberate design direction.

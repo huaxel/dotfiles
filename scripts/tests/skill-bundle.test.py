@@ -34,10 +34,13 @@ class SkillBundleTests(unittest.TestCase):
         expected = {}
         for entry in listing.split(b"\0")[:-1]:
             info, name = entry.split(b"\t", 1)
+            decoded_name = name.decode()
+            if bundle.is_local_override(decoded_name):
+                continue
             mode, kind, oid = info.split()
             self.assertEqual(kind, b"blob")
             algorithm = {40: "sha1", 64: "sha256"}[len(oid)]
-            expected[name.decode()] = (mode, algorithm, oid.decode())
+            expected[decoded_name] = (mode, algorithm, oid.decode())
         files = {p.relative_to(self.stage).as_posix(): p for p in self.stage.rglob("*") if p.is_file()}
         self.assertEqual(set(files), set(expected))
         for name, path in files.items():

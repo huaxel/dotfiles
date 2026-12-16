@@ -1,0 +1,5 @@
+interface:
+  display_name: "Web Artifacts Builder"
+  short_description: "Build a React + shadcn/ui frontend bundled into one HTML file"
+policy:
+  allow_implicit_invocation: false

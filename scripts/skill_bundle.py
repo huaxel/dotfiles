@@ -15,6 +15,9 @@ import tarfile
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG_COMMIT = "8a15e103894550c1e26e1d23953b323cf37360a6"
 CATALOGS = ("skills/modern-web-guidance", "skills/synced")
+# Vendor skills promoted to locally maintained top-level copies are omitted from
+# the pinned hydration so their top-level SKILL.md stays the single canonical copy.
+LOCAL_OVERRIDES = ("web-artifacts-builder",)
 COMPONENT = re.compile(r"[A-Za-z0-9_.-]+")
 WINDOWS_DEVICE = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", re.I)
 
@@ -57,6 +60,23 @@ def members(archive):
     return sorted(entries.values(), key=lambda entry: entry.name)
 
 
+def is_local_override(path: str) -> bool:
+    parts = path.split("/")
+    return (
+        len(parts) >= 4
+        and parts[0] == "skills"
+        and parts[1] == "synced"
+        and parts[3] in LOCAL_OVERRIDES
+    )
+
+
+def archive_specs():
+    specs = list(CATALOGS)
+    for name in LOCAL_OVERRIDES:
+        specs.append(f":(exclude,glob)skills/synced/*/{name}/**")
+    return specs
+
+
 def git_archive(root, ref):
     # Never fetch implicitly from a partial clone. A full local snapshot works offline.
     env = {**os.environ, "GIT_NO_LAZY_FETCH": "1", "GIT_NO_REPLACE_OBJECTS": "1"}
@@ -65,7 +85,7 @@ def git_archive(root, ref):
         cwd=root, env=env, text=True,
     ).strip()
     return subprocess.check_output(
-        ["git", "archive", "--format=tar", commit, "--", *CATALOGS], cwd=root, env=env,
+        ["git", "archive", "--format=tar", commit, "--", *archive_specs()], cwd=root, env=env,
     )
 
 
