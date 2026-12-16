@@ -25,6 +25,8 @@ To stage an independently verified offline artifact without Git on the receiving
 Auto-routed (the model may load these on its own):
 
 - **code-review:** establish the review surface, read for invariants, grade findings by evidence, report a verdict without editing.
+- **adversarial-review:** attack a pull request's correctness, performance claims, and missing improvements, then report a verdict without editing.
+- **simplify-diff:** review a diff for net code reductions without changing behavior; report when nothing qualifies.
 - **systematic-debugging:** reproduce uncertain failures, test causal hypotheses, and verify fixes without a mandatory planning framework.
 - **be-ambitious:** reconsider the goal; discover what this could become.
 - **deepen-task:** improve evidence, methods, and verification within the current goal.
@@ -43,6 +45,7 @@ Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
 - **reflect:** diagnose repeated agent mistakes from bounded session evidence and recommend a targeted fix; read-only by default.
 - **journey-audit:** walk one real user flow from a cold start and identify the first consequential friction.
 - **branch-and-release:** triage every branch and converge to the default branch where safe; verify landings and deletions. Release only when requested.
+- **commit:** split work into a coherent stack of reviewable commits with focused checks and plain-language Mitchell-style messages. Invoke explicitly as `/skill:commit`.
 - **mutation-testing:** bounded campaigns or analysis of surviving mutants; ordinary coverage/test requests do not start campaigns.
 - **blast-radius:** audit indirect consumers and the critical safety assumptions of a change, then test those assumptions.
 - **benchmark-checklist:** validate a performance comparison’s work, correctness, fairness, variability, and relevance.
@@ -70,6 +73,8 @@ When promoting or demoting a skill, change the tier instead of deleting the file
 `state-machine-audit` and `prove-it` start from the user’s prompts and incorporate selected pstack practices. Their `UPSTREAM.md` files record the inspected revision and MIT attribution. They do not install pstack’s agents, model routing, toolchain, PR automation, or checkout-reset policies.
 
 `blast-radius` and `benchmark-checklist` are lean pstack adaptations. `skill-diet` adapts Nico Bailon’s methodology, not its executable runner. Each retains pinned source notes and the source MIT license. All three remain explicit-only in Pi, accessible through `/skill:<name>`; no automatic activation is inferred from the pilot below.
+
+`simplify-diff`, `commit`, and `adversarial-review` adapt the Goated Prompts note (screenshot dated 2026-12-16), attributed to Mitchell Hashimoto, to the local evidence, worktree, and authorization rules.
 
 `code-review` and `branch-and-release` are locally written. They cover the two largest categories of this machine’s recorded sessions (reviewing a change or repository, and merging or releasing branches) and encode the evidence rules already used elsewhere: cite the file and line, grade each finding by the evidence obtained, stage explicit paths in a shared worktree, and confirm a push with `git ls-remote` rather than an exit code.
 
