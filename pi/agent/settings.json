@@ -38,7 +38,11 @@
     "git:github.com/huaxel/pi-claude-code@b764454cf8d5bdd52b27215a80b330ccfb341a14",
     "npm:@juanbenjumea/pi-vibe-acp",
     "npm:@mobrienv/pi-tidy-tools",
-    "git:github.com/huaxel/pi-llama-servers"
+    "git:github.com/huaxel/pi-llama-servers",
+    "git:github.com/huaxel/pi-graphs"
+  ],
+  "defaultTools": [
+    "+codemode"
   ],
   "extensions": [
     "./extensions/git-interceptor.ts",
