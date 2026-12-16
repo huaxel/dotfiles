@@ -15,6 +15,12 @@ import unittest
 ROOT = Path(__file__).resolve().parents[2]
 HEALTHCHECK = ROOT / "bin/pi-healthcheck"
 
+# Reported regardless of which source the cost figures come from.
+COST_METRIC_KEYS = (
+    "source", "window_days", "as_of", "sessions", "total_cost",
+    "avg_cost", "median_cost", "avg_turns", "avg_tokens", "total_tokens",
+)
+
 
 def write_json(path: Path, value) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
@@ -129,6 +135,9 @@ class PiHealthcheckTests(unittest.TestCase):
         self.assertEqual(report["grades"]["cost_performance"]["grade"], "A")
         self.assertEqual(report["details"]["cost_performance"]["source"], "recent_sessions")
         self.assertAlmostEqual(report["details"]["cost_performance"]["avg_cost"], 0.005)
+        self.assertLessEqual(
+            set(COST_METRIC_KEYS), set(report["details"]["cost_performance"])
+        )
         self.assertEqual(report["grades"]["config_hygiene"]["grade"], "A")
         self.assertEqual(report["grades"]["session_storage"]["grade"], "A")
         self.assertEqual(report["grades"]["reliability"]["grade"], "A")
@@ -172,6 +181,32 @@ class PiHealthcheckTests(unittest.TestCase):
         storage = report["details"]["session_storage"]
         self.assertGreaterEqual(storage["old_sessions"], 1)
         self.assertGreater(storage["safe_to_prune_pct"], 0)
+
+    def test_cost_falls_back_to_recent_history_when_no_sessions(self):
+        now = time.time()
+        history = self.source_agent / "observability" / "history.jsonl"
+        rows = [
+            {"endedAt": int((now - 86400) * 1000), "turns": 3, "cost": 0.02,
+             "inputTokens": 40, "outputTokens": 10},
+            {"endedAt": int((now - 60 * 86400) * 1000), "turns": 3, "cost": 9.0,
+             "inputTokens": 500, "outputTokens": 500},
+        ]
+        history.write_text(
+            "\n".join(json.dumps(row) for row in rows) + "\n", encoding="utf-8"
+        )
+
+        report = self.run_json()
+        cost = report["details"]["cost_performance"]
+        self.assertEqual(cost["source"], "history_30d")
+        self.assertEqual(cost["sessions"], 1)
+        self.assertAlmostEqual(cost["avg_cost"], 0.02)
+        self.assertAlmostEqual(cost["median_cost"], 0.02)
+        self.assertEqual(cost["total_tokens"], 50)
+        self.assertEqual(report["grades"]["cost_performance"]["grade"], "B")
+        self.assertLessEqual(set(COST_METRIC_KEYS), set(cost))
+        self.assertEqual(
+            report["details"]["observability"]["history_status"], "fresh"
+        )
 
     def test_storage_detects_duplicate_tree_and_orphans(self):
         now = time.time()
@@ -293,6 +328,9 @@ class PiHealthcheckTests(unittest.TestCase):
         report = self.run_json()
         self.assertEqual(report["grades"]["observability"]["grade"], "F")
         self.assertEqual(report["details"]["cost_performance"]["source"], "none")
+        self.assertLessEqual(
+            set(COST_METRIC_KEYS), set(report["details"]["cost_performance"])
+        )
 
 
 if __name__ == "__main__":

@@ -242,8 +242,9 @@ def scan_session_inventory(now: float):
             continue
         record["orphan"] = True
         record["orphan_worktree"] = "worktree" in cwd.lower()
-        if record["orphan"]:
-            orphan_groups.append((record["root_index"], record["name"], record["orphan_worktree"]))
+        orphan_groups.append(
+            (record["root_index"], record["name"], record["orphan_worktree"])
+        )
 
     cutoff = now - WINDOW_DAYS * 86400
     old_cutoff = now - OLD_SESSION_DAYS * 86400
@@ -444,7 +445,7 @@ def fresh_history_metrics(now: float):
 
 # Category assessments --------------------------------------------------
 
-def assess_cost_performance(inventory, usage, now: float):
+def assess_cost_performance(usage, now: float):
     today = datetime.fromtimestamp(now, timezone.utc).date().isoformat()
     if usage["sessions"] > 0:
         cost = usage["avg_cost"]
@@ -507,11 +508,14 @@ def assess_cost_performance(inventory, usage, now: float):
         "note": "No recent session data",
         "source": "none",
         "window_days": WINDOW_DAYS,
+        "as_of": today,
         "sessions": 0,
         "total_cost": 0,
         "avg_cost": 0,
+        "median_cost": 0,
         "avg_turns": 0,
         "avg_tokens": 0,
+        "total_tokens": 0,
     }
 
 
@@ -715,7 +719,6 @@ def assess_config_hygiene():
     critical = counts.get("critical", 0)
     high = counts.get("high", 0)
     medium = counts.get("medium", 0)
-    info = counts.get("info", 0)
     stale_trust = sum(
         1 for drift in drifts if drift["type"] == "STALE_TRUST_ENTRY"
     )
@@ -731,8 +734,6 @@ def assess_config_hygiene():
         grade, score = "C", 55
     elif medium > 0:
         grade, score = "B", 75
-    elif info > 0 and not using_dotfiles:
-        grade, score = "B", 80
     else:
         grade, score = "A", 100
 
@@ -746,7 +747,7 @@ def assess_config_hygiene():
     elif value_drifts == 0:
         note = "0 drifts (dotfiles active)" if using_dotfiles else "0 drifts"
     else:
-        note = f"{value_drifts} drifts ({medium} medium, {info} info)"
+        note = f"{value_drifts} drifts ({medium} medium)"
 
     return {
         "grade": grade,
@@ -758,7 +759,6 @@ def assess_config_hygiene():
         "critical_count": critical,
         "high_count": high,
         "medium_count": medium,
-        "info_count": info,
         "using_dotfiles_directly": using_dotfiles,
         "pi_coding_agent_dir_set": PI_DIR_SET,
         "source_dir": str(source_dir),
@@ -884,11 +884,11 @@ def assess_reliability(now: float):
     for candidate in candidates:
         try:
             if candidate.is_file():
-                existing_logs.append(candidate)
+                existing_logs.append((candidate.stat().st_size, candidate))
         except OSError:
             continue
     if existing_logs:
-        failover_log = max(existing_logs, key=lambda p: p.stat().st_size)
+        failover_log = max(existing_logs, key=lambda item: item[0])[1]
         try:
             content = failover_log.read_text(encoding="utf-8", errors="ignore")
             failover_log_age_days = round1(
@@ -1059,7 +1059,7 @@ def assess_observability(inventory, usage, now: float):
 
 # Report ----------------------------------------------------------------
 
-def build_recommendations(categories, usage):
+def build_recommendations(categories):
     recommendations = []
     cost = categories["cost_performance"]["data"]
     config = categories["config_hygiene"]["data"]
@@ -1137,7 +1137,7 @@ def generate_report():
     categories = {
         "cost_performance": {
             "label": "Cost & Performance",
-            "data": assess_cost_performance(inventory, usage, now),
+            "data": assess_cost_performance(usage, now),
         },
         "config_hygiene": {
             "label": "Config Hygiene",
@@ -1175,7 +1175,7 @@ def generate_report():
         "grades": {},
         "details": {},
         "critical_issues": critical[:10],
-        "recommendations": build_recommendations(categories, usage),
+        "recommendations": build_recommendations(categories),
     }
 
     for key, category in categories.items():
