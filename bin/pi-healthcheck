@@ -1,455 +1,1263 @@
 #!/usr/bin/env python3
-"""
-Pi Health Check — on-demand assessment of pi setup health.
+"""Pi Health Check - on-demand assessment of pi setup health.
 
 Usage:
     just pi-healthcheck          # terminal summary
     just pi-healthcheck --json   # rich JSON output
 
-Output: 5 grades (A-F) across Cost & Performance, Config Hygiene,
+Grades five categories A-F: Cost & Performance, Config Hygiene,
 Session Storage, Reliability, and Observability.
 """
+from __future__ import annotations
+
 import json
 import os
-import sys
 import statistics
-import time
-from datetime import datetime, timezone
+import sys
+import textwrap
+from collections import Counter
+from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-# ── Paths ────────────────────────────────────────────────
-DOTFILES = Path(os.environ.get("DOTFILES_DIR", Path(__file__).resolve().parents[1]))
-PI_RUNTIME = Path(os.environ.get("PI_RUNTIME_DIR", Path.home() / ".pi" / "agent"))
-PI_DOTFILES = Path(os.environ.get("PI_CODING_AGENT_DIR", DOTFILES / "pi" / "agent"))
+WINDOW_DAYS = 30
+OLD_SESSION_DAYS = 30
+FRESH_HISTORY_DAYS = 7
+HISTORY_STALE_DAYS = 30
+MAX_COST_SESSIONS = 500
 
-HISTORY = PI_RUNTIME / "observability" / "history.jsonl"
-CRASH_LOG = PI_RUNTIME / "pi-crash.log"
-FAILOVER_LOG = PI_DOTFILES / "opencode-go-failover.log"
-SESSION_DOTFILES = PI_DOTFILES / "sessions"
-SESSION_RUNTIME = PI_RUNTIME / "sessions"
-SETTINGS_DOTFILES = PI_DOTFILES / "settings.json"
-SETTINGS_RUNTIME = PI_RUNTIME / "settings.json"
-TRUST_DOTFILES = PI_DOTFILES / "trust.json"
-TRUST_RUNTIME = PI_RUNTIME / "trust.json"
+# Paths -----------------------------------------------------------------
+DOTFILES = Path(
+    os.environ.get("DOTFILES_DIR", Path(__file__).resolve().parents[1])
+).expanduser()
+PI_RUNTIME = Path(
+    os.environ.get("PI_RUNTIME_DIR", Path.home() / ".pi" / "agent")
+).expanduser()
+SOURCE_AGENT = DOTFILES / "pi" / "agent"
+_pi_dir = os.environ.get("PI_CODING_AGENT_DIR", "").strip()
+PI_DIR_SET = bool(_pi_dir)
+ACTIVE_AGENT = Path(_pi_dir).expanduser() if PI_DIR_SET else PI_RUNTIME
+
+SETTINGS_NAME = "settings.json"
+TRUST_NAME = "trust.json"
+CONFIG_FILES = [
+    (SETTINGS_NAME, True),
+    (TRUST_NAME, True),
+    ("models.json", False),
+    ("extensions/subagent/config.json", False),
+]
+DEFAULT_SETTING_KEYS = {
+    "defaultProvider",
+    "defaultModel",
+    "defaultThinkingLevel",
+}
 
 
-# ── Helpers ──────────────────────────────────────────────
+# Helpers ---------------------------------------------------------------
 
-def safe_read_json(path):
+def utc_now() -> datetime:
+    return datetime.now(timezone.utc)
+
+
+def round1(value: float) -> float:
+    return round(float(value), 1)
+
+
+def round4(value: float) -> float:
+    return round(float(value), 4)
+
+
+def load_json(path: Path):
+    """Return (value, error). Missing files are (None, None)."""
     try:
-        return json.loads(path.read_text())
-    except (FileNotFoundError, json.JSONDecodeError):
-        return None
-
-
-def file_size_mb(path):
-    try:
-        return sum(f.stat().st_size for f in path.rglob("*") if f.is_file()) / (1024 * 1024)
+        text = path.read_text(encoding="utf-8")
     except FileNotFoundError:
-        return 0.0
-
-
-# ── Assessment functions ─────────────────────────────────
-
-def assess_cost_performance():
-    """Grade based on average cost per session and data freshness."""
-    history = safe_read_json_lines(HISTORY)
-    if not history:
-        return {"grade": "F", "score": 0, "sessions": 0, "avg_cost": 0,
-                "total_cost": 0, "avg_turns": 0, "avg_tokens": 0, "note": "No observability data"}
-
-    active = [r for r in history if r.get("turns", 0) > 1]
-    if not active:
-        return {"grade": "F", "score": 5, "sessions": len(history),
-                "avg_cost": 0, "total_cost": 0, "avg_turns": 0,
-                "avg_tokens": 0, "note": "No active sessions recorded"}
-
-    costs = [r.get("cost", 0) for r in active if r.get("cost", 0) > 0]
-    avg_cost = statistics.mean(costs) if costs else 0
-    total_cost = sum(costs)
-    avg_turns = statistics.mean([r.get("turns", 0) for r in active])
-    total_tokens = sum(r.get("inputTokens", 0) + r.get("outputTokens", 0) for r in active)
-    avg_tokens = total_tokens / len(active)
-
-    # Grade: A < $0.01/session, B < $0.05, C < $0.10, D < $0.50, F >= $0.50
-    if avg_cost < 0.01:
-        grade = "A"
-        score = 90
-    elif avg_cost < 0.05:
-        grade = "B"
-        score = 75
-    elif avg_cost < 0.10:
-        grade = "C"
-        score = 55
-    elif avg_cost < 0.50:
-        grade = "D"
-        score = 30
-    else:
-        grade = "F"
-        score = 10
-
-    return {"grade": grade, "score": score, "sessions": len(history),
-            "avg_cost": round(avg_cost, 4), "total_cost": round(total_cost, 4),
-            "avg_turns": round(avg_turns, 1), "avg_tokens": round(avg_tokens, 0),
-            "note": f"~${avg_cost:.4f}/session avg, {len(history)} sessions tracked"}
-
-
-def safe_read_json_lines(path):
+        return None, None
+    except OSError as exc:
+        return None, f"read error: {exc}"
     try:
-        lines = [json.loads(l) for l in path.read_text().splitlines() if l.strip()]
-        return lines
-    except (FileNotFoundError, json.JSONDecodeError):
+        return json.loads(text), None
+    except json.JSONDecodeError as exc:
+        return None, f"invalid JSON: {exc.msg} (line {exc.lineno})"
+
+
+def read_json_lines(path: Path):
+    rows = []
+    try:
+        with path.open(encoding="utf-8", errors="ignore") as handle:
+            for line in handle:
+                line = line.strip()
+                if not line:
+                    continue
+                try:
+                    value = json.loads(line)
+                except json.JSONDecodeError:
+                    continue
+                if isinstance(value, dict):
+                    rows.append(value)
+    except OSError:
         return []
+    return rows
+
+
+def parse_iso(value) -> datetime | None:
+    if not isinstance(value, str) or not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(value.replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    if parsed.tzinfo is None:
+        parsed = parsed.replace(tzinfo=timezone.utc)
+    return parsed.astimezone(timezone.utc)
+
+
+def plural(count: int, word: str) -> str:
+    if count == 1:
+        return word
+    if word == "crash":
+        return "crashes"
+    return f"{word}s"
+
+
+# Session inventory -----------------------------------------------------
+
+def session_roots():
+    roots = []
+    seen = set()
+    for candidate in (ACTIVE_AGENT / "sessions", PI_RUNTIME / "sessions"):
+        try:
+            if not candidate.is_dir():
+                continue
+            real = str(candidate.resolve())
+        except OSError:
+            continue
+        if real in seen:
+            continue
+        seen.add(real)
+        roots.append(candidate)
+    return roots
+
+
+def read_session_cwd(path: Path):
+    try:
+        with path.open(encoding="utf-8", errors="ignore") as handle:
+            line = handle.readline(8192)
+        if not line:
+            return None
+        value = json.loads(line)
+    except (OSError, json.JSONDecodeError):
+        return None
+    if isinstance(value, dict) and value.get("type") == "session":
+        cwd = value.get("cwd")
+        return cwd if isinstance(cwd, str) and cwd else None
+    return None
+
+
+def is_run_path(rel_parts) -> bool:
+    return any(part.startswith("run-") for part in rel_parts)
+
+
+def is_legacy_duplicate(rel_parts) -> bool:
+    return "from-dotfiles" in rel_parts[:-1]
+
+
+def scan_session_inventory(now: float):
+    records = []
+    roots = session_roots()
+    for root_index, root in enumerate(roots):
+        for dirpath, dirnames, filenames in os.walk(root):
+            dirnames.sort()
+            for name in filenames:
+                path = Path(dirpath) / name
+                try:
+                    stat = path.stat()
+                except OSError:
+                    continue
+                try:
+                    rel = path.relative_to(root)
+                except ValueError:
+                    continue
+                parts = rel.parts
+                records.append({
+                    "root_index": root_index,
+                    "path": path,
+                    "rel_parts": parts,
+                    "name": name,
+                    "size": stat.st_size,
+                    "mtime": stat.st_mtime,
+                    "is_jsonl": name.endswith(".jsonl"),
+                    "duplicate": False,
+                    "orphan": False,
+                    "orphan_worktree": False,
+                })
+
+    outside = {
+        (r["root_index"], r["name"], r["size"])
+        for r in records
+        if not is_legacy_duplicate(r["rel_parts"])
+    }
+    for record in records:
+        if (
+            is_legacy_duplicate(record["rel_parts"])
+            and (record["root_index"], record["name"], record["size"]) in outside
+        ):
+            record["duplicate"] = True
+
+    # Project directories: derive the original cwd from a session header once.
+    project_dirs = {}
+    for record in records:
+        parts = record["rel_parts"]
+        if len(parts) > 1 and parts[0] != "from-dotfiles":
+            project_dirs.setdefault((record["root_index"], parts[0]), []).append(record)
+
+    orphan_groups = []
+    for (root_index, top_dir), group in project_dirs.items():
+        candidates = sorted(
+            (
+                r for r in group
+                if r["is_jsonl"] and not is_run_path(r["rel_parts"])
+            ),
+            key=lambda r: len(r["rel_parts"]),
+        )
+        cwd = read_session_cwd(candidates[0]["path"]) if candidates else None
+        if not cwd or Path(cwd).exists():
+            continue
+        is_worktree = (
+            "worktree" in cwd.lower() or "worktree" in top_dir.lower()
+        )
+        for record in group:
+            record["orphan"] = True
+            record["orphan_worktree"] = is_worktree
+        orphan_groups.append((root_index, top_dir, is_worktree))
+
+    # Flat top-level session files have their own cwd.
+    for record in records:
+        parts = record["rel_parts"]
+        if len(parts) != 1 or not record["is_jsonl"]:
+            continue
+        if is_run_path(parts):
+            continue
+        cwd = read_session_cwd(record["path"])
+        if not cwd or Path(cwd).exists():
+            continue
+        record["orphan"] = True
+        record["orphan_worktree"] = "worktree" in cwd.lower()
+        if record["orphan"]:
+            orphan_groups.append((record["root_index"], record["name"], record["orphan_worktree"]))
+
+    cutoff = now - WINDOW_DAYS * 86400
+    old_cutoff = now - OLD_SESSION_DAYS * 86400
+    total_bytes = 0
+    duplicate_bytes = 0
+    orphan_bytes = 0
+    worktree_orphan_bytes = 0
+    old_bytes = 0
+    safe_bytes = 0
+    session_files = 0
+    old_session_files = 0
+    total_files = len(records)
+    top_projects = {}
+    recent_paths = []
+    latest_session_mtime = None
+
+    for record in records:
+        size = record["size"]
+        total_bytes += size
+        parts = record["rel_parts"]
+        legacy_dup = is_legacy_duplicate(parts)
+        run_path = is_run_path(parts)
+        active_session = record["is_jsonl"] and not legacy_dup and not run_path
+
+        if record["duplicate"]:
+            duplicate_bytes += size
+        if record["orphan"]:
+            orphan_bytes += size
+            if record["orphan_worktree"]:
+                worktree_orphan_bytes += size
+        if record["mtime"] < old_cutoff:
+            old_bytes += size
+            if active_session:
+                old_session_files += 1
+        if record["duplicate"] or record["orphan"] or record["mtime"] < old_cutoff:
+            safe_bytes += size
+
+        if active_session:
+            session_files += 1
+            if latest_session_mtime is None or record["mtime"] > latest_session_mtime:
+                latest_session_mtime = record["mtime"]
+            if record["mtime"] >= cutoff:
+                recent_paths.append((record["mtime"], record["path"]))
+
+        if len(parts) > 1:
+            key = parts[0]
+            if key == "from-dotfiles":
+                key = "from-dotfiles (legacy copy)"
+        else:
+            key = "(flat sessions)"
+        entry = top_projects.setdefault(key, {"name": key, "mb": 0.0, "files": 0})
+        entry["mb"] += size / (1024 * 1024)
+        entry["files"] += 1
+
+    recent_paths.sort(reverse=True)
+    top = [
+        {
+            "name": entry["name"],
+            "mb": round1(entry["mb"]),
+            "files": entry["files"],
+        }
+        for entry in sorted(top_projects.values(), key=lambda e: e["mb"], reverse=True)[:8]
+    ]
+
+    return {
+        "roots": [str(root) for root in roots],
+        "total_bytes": total_bytes,
+        "total_files": total_files,
+        "session_files": session_files,
+        "duplicate_bytes": duplicate_bytes,
+        "orphan_bytes": orphan_bytes,
+        "orphan_sessions": len(orphan_groups),
+        "worktree_orphan_sessions": sum(1 for _, _, wt in orphan_groups if wt),
+        "worktree_orphan_bytes": worktree_orphan_bytes,
+        "old_bytes": old_bytes,
+        "old_sessions": old_session_files,
+        "safe_bytes": safe_bytes,
+        "recent_paths": [path for _, path in recent_paths],
+        "latest_session_mtime": latest_session_mtime,
+        "top_projects": top,
+    }
+
+
+# Usage / cost ----------------------------------------------------------
+
+def parse_recent_usage(paths):
+    sampled = paths[:MAX_COST_SESSIONS]
+    costs = []
+    turns = []
+    tokens = []
+    models = Counter()
+    total_cost = 0.0
+    total_tokens = 0
+    sessions_with_usage = 0
+
+    for path in sampled:
+        cost = 0.0
+        session_turns = 0
+        session_tokens = 0
+        saw_usage = False
+        try:
+            with path.open(encoding="utf-8", errors="ignore") as handle:
+                for line in handle:
+                    if '"usage"' not in line:
+                        continue
+                    try:
+                        record = json.loads(line)
+                    except json.JSONDecodeError:
+                        continue
+                    if record.get("type") != "message":
+                        continue
+                    message = record.get("message") or {}
+                    if message.get("role") != "assistant":
+                        continue
+                    usage = message.get("usage")
+                    if not isinstance(usage, dict):
+                        continue
+                    saw_usage = True
+                    session_turns += 1
+                    cost_value = usage.get("cost")
+                    if isinstance(cost_value, dict):
+                        cost += float(cost_value.get("total") or 0)
+                    elif isinstance(cost_value, (int, float)):
+                        cost += float(cost_value)
+                    token_count = usage.get("totalTokens")
+                    if not isinstance(token_count, (int, float)):
+                        token_count = sum(
+                            usage.get(key) or 0
+                            for key in ("input", "output", "cacheRead", "cacheWrite")
+                        )
+                    session_tokens += token_count
+                    model = message.get("model") or message.get("modelId")
+                    if isinstance(model, str) and model:
+                        models[model] += 1
+        except OSError:
+            continue
+        if session_turns <= 0 and not saw_usage:
+            continue
+        sessions_with_usage += 1
+        costs.append(cost)
+        turns.append(session_turns)
+        tokens.append(session_tokens)
+        total_cost += cost
+        total_tokens += session_tokens
+
+    result = {
+        "sampled": len(paths) > MAX_COST_SESSIONS,
+        "checked_sessions": len(sampled),
+        "sessions_with_usage": sessions_with_usage,
+        "sessions": len(costs),
+        "total_cost": round4(total_cost),
+        "avg_cost": 0.0,
+        "median_cost": 0.0,
+        "avg_turns": 0.0,
+        "avg_tokens": 0.0,
+        "total_tokens": int(total_tokens),
+        "top_models": [
+            {"model": model, "turns": count}
+            for model, count in models.most_common(5)
+        ],
+    }
+    if costs:
+        result["avg_cost"] = round4(statistics.mean(costs))
+        result["median_cost"] = round4(statistics.median(costs))
+        result["avg_turns"] = round1(statistics.mean(turns))
+        result["avg_tokens"] = round(statistics.mean(tokens))
+    return result
+
+
+def fresh_history_metrics(now: float):
+    path = ACTIVE_AGENT / "observability" / "history.jsonl"
+    rows = read_json_lines(path)
+    cutoff_ms = (now - WINDOW_DAYS * 86400) * 1000
+    active = [
+        row for row in rows
+        if row.get("endedAt") and row["endedAt"] >= cutoff_ms
+        and row.get("turns", 0) > 1
+    ]
+    if not active:
+        return None
+    costs = [float(row.get("cost") or 0) for row in active]
+    turns = [row.get("turns") or 0 for row in active]
+    tokens = [
+        (row.get("inputTokens") or 0) + (row.get("outputTokens") or 0)
+        for row in active
+    ]
+    return {
+        "sessions": len(active),
+        "total_cost": round4(sum(costs)),
+        "avg_cost": round4(statistics.mean(costs)),
+        "median_cost": round4(statistics.median(costs)),
+        "avg_turns": round1(statistics.mean(turns)),
+        "avg_tokens": round(statistics.mean(tokens)),
+        "total_tokens": int(sum(tokens)),
+        "history_entries": len(rows),
+    }
+
+
+# Category assessments --------------------------------------------------
+
+def assess_cost_performance(inventory, usage, now: float):
+    today = datetime.fromtimestamp(now, timezone.utc).date().isoformat()
+    if usage["sessions"] > 0:
+        cost = usage["avg_cost"]
+        if cost < 0.01:
+            grade, score = "A", 90
+        elif cost < 0.05:
+            grade, score = "B", 75
+        elif cost < 0.10:
+            grade, score = "C", 55
+        elif cost < 0.50:
+            grade, score = "D", 30
+        else:
+            grade, score = "F", 10
+        note = (
+            f"~${cost:.2f}/session avg, "
+            f"{usage['sessions']} sessions ({WINDOW_DAYS}d)"
+        )
+        details = dict(usage)
+        details.update({
+            "source": "recent_sessions",
+            "window_days": WINDOW_DAYS,
+            "as_of": today,
+        })
+        return {
+            "grade": grade,
+            "score": score,
+            "note": note,
+            **details,
+        }
+
+    history = fresh_history_metrics(now)
+    if history:
+        cost = history["avg_cost"]
+        if cost < 0.01:
+            grade, score = "A", 90
+        elif cost < 0.05:
+            grade, score = "B", 75
+        elif cost < 0.10:
+            grade, score = "C", 55
+        elif cost < 0.50:
+            grade, score = "D", 30
+        else:
+            grade, score = "F", 10
+        return {
+            "grade": grade,
+            "score": score,
+            "source": "history_30d",
+            "window_days": WINDOW_DAYS,
+            "as_of": today,
+            "note": (
+                f"~${cost:.2f}/session avg, "
+                f"{history['sessions']} sessions ({WINDOW_DAYS}d)"
+            ),
+            **history,
+        }
+
+    return {
+        "grade": "F",
+        "score": 0,
+        "note": "No recent session data",
+        "source": "none",
+        "window_days": WINDOW_DAYS,
+        "sessions": 0,
+        "total_cost": 0,
+        "avg_cost": 0,
+        "avg_turns": 0,
+        "avg_tokens": 0,
+    }
+
+
+def diff_values(expected, actual, path, file_name, drifts):
+    if isinstance(expected, dict) and isinstance(actual, dict):
+        keys = sorted(set(expected) | set(actual))
+        for key in keys:
+            if file_name == SETTINGS_NAME and key == "lastChangelogVersion":
+                continue
+            child = f"{path}.{key}" if path else key
+            if key not in expected:
+                drifts.append({
+                    "file": file_name,
+                    "key": child,
+                    "type": "MISSING_IN_SOURCE",
+                    "expected": None,
+                    "actual": _short_value(actual[key]),
+                    "severity": "high",
+                })
+            elif key not in actual:
+                drifts.append({
+                    "file": file_name,
+                    "key": child,
+                    "type": "MISSING_IN_ACTIVE",
+                    "expected": _short_value(expected[key]),
+                    "actual": None,
+                    "severity": "high",
+                })
+            else:
+                diff_values(expected[key], actual[key], child, file_name, drifts)
+        return
+
+    if isinstance(expected, list) and isinstance(actual, list):
+        if expected == actual:
+            return
+        expected_set = Counter(json.dumps(item, sort_keys=True) for item in expected)
+        actual_set = Counter(json.dumps(item, sort_keys=True) for item in actual)
+        if expected_set == actual_set:
+            drifts.append({
+                "file": file_name,
+                "key": path,
+                "type": "LIST_ORDER",
+                "expected": _short_value(expected),
+                "actual": _short_value(actual),
+                "severity": "medium",
+            })
+        else:
+            drifts.append({
+                "file": file_name,
+                "key": path,
+                "type": "VALUE_DIFF",
+                "expected": _short_value(expected),
+                "actual": _short_value(actual),
+                "severity": "medium",
+            })
+        return
+
+    if expected != actual:
+        leaf = path.split(".")[-1]
+        severity = "medium"
+        if file_name == SETTINGS_NAME and leaf in DEFAULT_SETTING_KEYS:
+            severity = "critical"
+        drifts.append({
+            "file": file_name,
+            "key": path,
+            "type": "VALUE_DIFF",
+            "expected": _short_value(expected),
+            "actual": _short_value(actual),
+            "severity": severity,
+        })
+
+
+def _short_value(value, limit=120):
+    if isinstance(value, (dict, list)):
+        text = json.dumps(value, sort_keys=True)
+    else:
+        text = str(value)
+    return text if len(text) <= limit else text[: limit - 3] + "..."
 
 
 def assess_config_hygiene():
-    """Compare dotfiles config vs runtime config. Returns drift count and details."""
-    # PI_CODING_AGENT_DIR means pi reads config from dotfiles at runtime,
-    # so the ~/.pi/agent/ config is irrelevant (stale legacy).
-    using_dotfiles_directly = os.environ.get("PI_CODING_AGENT_DIR", "") == str(PI_DOTFILES)
+    source_dir = SOURCE_AGENT
+    active_dir = ACTIVE_AGENT
+    try:
+        using_dotfiles = source_dir.resolve() == active_dir.resolve()
+    except OSError:
+        using_dotfiles = source_dir == active_dir
     drifts = []
-    comparisons = [
-        ("settings.json", SETTINGS_DOTFILES, SETTINGS_RUNTIME),
-        ("trust.json", TRUST_DOTFILES, TRUST_RUNTIME),
-    ]
 
-    # Env vars that override settings at runtime
-    env_overrides = {
-        "defaultProvider": os.environ.get("PI_PROVIDER"),
-        "defaultModel": os.environ.get("PI_MODEL"),
-        "defaultThinkingLevel": os.environ.get("PI_REASONING_LEVEL"),
+    if not active_dir.is_dir():
+        drifts.append({
+            "file": "PI_CODING_AGENT_DIR",
+            "key": "active agent directory",
+            "type": "MISSING_ACTIVE_DIR",
+            "expected": str(source_dir),
+            "actual": str(active_dir),
+            "severity": "critical",
+        })
+
+    loaded = {}
+    for name, required in CONFIG_FILES:
+        src_path = source_dir / name
+        act_path = active_dir / name
+        if using_dotfiles:
+            src_value, src_error = load_json(src_path)
+            act_value, act_error = src_value, src_error
+        else:
+            src_value, src_error = load_json(src_path)
+            act_value, act_error = load_json(act_path)
+
+        loaded[name] = act_value if act_value is not None else src_value
+        src_exists = src_path.exists()
+        act_exists = act_path.exists()
+
+        if src_error:
+            drifts.append({
+                "file": name,
+                "key": "(source)",
+                "type": "INVALID_JSON",
+                "expected": "valid JSON",
+                "actual": src_error,
+                "severity": "critical",
+            })
+        if act_error and not using_dotfiles:
+            drifts.append({
+                "file": name,
+                "key": "(active)",
+                "type": "INVALID_JSON",
+                "expected": "valid JSON",
+                "actual": act_error,
+                "severity": "critical",
+            })
+        if not using_dotfiles and src_error and act_error:
+            continue
+
+        if not using_dotfiles:
+            if src_exists and not act_exists:
+                drifts.append({
+                    "file": name,
+                    "key": name,
+                    "type": "MISSING_FILE",
+                    "expected": str(src_path),
+                    "actual": str(act_path),
+                    "severity": "high",
+                })
+            elif act_exists and not src_exists:
+                drifts.append({
+                    "file": name,
+                    "key": name,
+                    "type": "MISSING_FILE",
+                    "expected": str(src_path),
+                    "actual": str(act_path),
+                    "severity": "high",
+                })
+            elif src_exists and act_exists and src_error is None and act_error is None:
+                diff_values(src_value, act_value, "", name, drifts)
+        elif required and not src_exists:
+            drifts.append({
+                "file": name,
+                "key": name,
+                "type": "MISSING_FILE",
+                "expected": str(src_path),
+                "actual": "missing",
+                "severity": "high",
+            })
+
+    settings = loaded.get(SETTINGS_NAME)
+    if isinstance(settings, dict):
+        extensions = settings.get("extensions")
+        if isinstance(extensions, list):
+            for entry in extensions:
+                if not isinstance(entry, str) or not entry.startswith("./"):
+                    continue
+                ext_path = active_dir / entry[2:]
+                if not ext_path.exists():
+                    drifts.append({
+                        "file": SETTINGS_NAME,
+                        "key": f"extensions[{entry}]",
+                        "type": "MISSING_EXTENSION",
+                        "expected": str(ext_path),
+                        "actual": "missing",
+                        "severity": "high",
+                    })
+
+    trust = loaded.get(TRUST_NAME)
+    if isinstance(trust, dict):
+        for trusted_path, trusted in sorted(trust.items()):
+            if not trusted or not isinstance(trusted_path, str):
+                continue
+            if not Path(trusted_path).exists():
+                drifts.append({
+                    "file": TRUST_NAME,
+                    "key": trusted_path,
+                    "type": "STALE_TRUST_ENTRY",
+                    "expected": "existing path",
+                    "actual": None,
+                    "severity": "medium",
+                })
+
+    counts = Counter(drift["severity"] for drift in drifts)
+    critical = counts.get("critical", 0)
+    high = counts.get("high", 0)
+    medium = counts.get("medium", 0)
+    info = counts.get("info", 0)
+    stale_trust = sum(
+        1 for drift in drifts if drift["type"] == "STALE_TRUST_ENTRY"
+    )
+    value_drifts = len(drifts) - stale_trust
+
+    if critical > 0:
+        grade, score = "F", max(10, 50 - critical * 10)
+    elif high > 3:
+        grade, score = "C", 55
+    elif high > 0:
+        grade, score = "B", 75
+    elif medium > 10:
+        grade, score = "C", 55
+    elif medium > 0:
+        grade, score = "B", 75
+    elif info > 0 and not using_dotfiles:
+        grade, score = "B", 80
+    else:
+        grade, score = "A", 100
+
+    if critical or high:
+        note = (
+            f"{len(drifts)} drifts ({critical} critical, "
+            f"{high} high, {medium} medium)"
+        )
+    elif stale_trust:
+        note = f"{stale_trust} stale trust entries, 0 value drifts"
+    elif value_drifts == 0:
+        note = "0 drifts (dotfiles active)" if using_dotfiles else "0 drifts"
+    else:
+        note = f"{value_drifts} drifts ({medium} medium, {info} info)"
+
+    return {
+        "grade": grade,
+        "score": score,
+        "note": note,
+        "drift_count": len(drifts),
+        "value_drift_count": value_drifts,
+        "stale_trust_count": stale_trust,
+        "critical_count": critical,
+        "high_count": high,
+        "medium_count": medium,
+        "info_count": info,
+        "using_dotfiles_directly": using_dotfiles,
+        "pi_coding_agent_dir_set": PI_DIR_SET,
+        "source_dir": str(source_dir),
+        "active_dir": str(active_dir),
+        "drifts": drifts,
     }
 
-    for name, dot, run in comparisons:
-        dc = safe_read_json(dot)
-        rc = safe_read_json(run)
-        if dc is None and rc is None:
-            continue
-        # Compare keys at top level
-        all_keys = set((dc or {}).keys()) | set((rc or {}).keys())
-        ignore_keys = {"lastChangelogVersion", "theme", "packages"}
 
-        for key in sorted(all_keys):
-            if key in ignore_keys:
-                continue
-            dv = (dc or {}).get(key)
-            rv = (rc or {}).get(key)
+def assess_session_storage(inventory):
+    total_mb = inventory["total_bytes"] / (1024 * 1024)
+    total_gb = inventory["total_bytes"] / (1024 ** 3)
+    safe_pct = (
+        inventory["safe_bytes"] / inventory["total_bytes"] * 100
+        if inventory["total_bytes"]
+        else 0.0
+    )
+    duplicate_mb = inventory["duplicate_bytes"] / (1024 * 1024)
+    orphan_mb = inventory["orphan_bytes"] / (1024 * 1024)
+    old_mb = inventory["old_bytes"] / (1024 * 1024)
 
-            # When using dotfiles directly, MISSING_IN_RUNTIME is expected
-            if rv is None and dv is not None:
-                if using_dotfiles_directly:
-                    # Runtime config missing is OK — pi reads from dotfiles
-                    severity = "info"
-                else:
-                    severity = "critical"
-                drifts.append({"file": name, "key": key, "type": "MISSING_IN_RUNTIME",
-                              "expected": str(dv)[:80], "actual": None, "severity": severity})
-            elif dv is None and rv is not None:
-                # The clean filter intentionally strips machine-local defaults
-                # from the committed dotfiles settings. When pi reads that
-                # source directly, a value present only in the stale fallback
-                # config is not a real source drift.
-                if using_dotfiles_directly and key in {"defaultProvider", "defaultModel"}:
-                    severity = "info"
-                else:
-                    severity = "high"
-                drifts.append({"file": name, "key": key, "type": "MISSING_IN_SOURCE",
-                              "expected": None, "actual": str(rv)[:80], "severity": severity})
-            elif dv != rv:
-                # Check if env var overrides the runtime value
-                env_val = env_overrides.get(key)
-                if env_val and str(rv or "").lower() == env_val.lower():
-                    severity = "info"
-                elif key in ("defaultProvider", "defaultModel", "defaultThinkingLevel"):
-                    severity = "info" if using_dotfiles_directly else "critical"
-                else:
-                    severity = "medium"
-                drifts.append({"file": name, "key": key, "type": "VALUE_DIFF",
-                              "expected": str(dv)[:80], "actual": str(rv)[:80],
-                              "severity": severity})
-
-    count = len(drifts)
-    critical = sum(1 for d in drifts if d.get("severity") == "critical")
-    high = sum(1 for d in drifts if d.get("severity") == "high")
-    info = sum(1 for d in drifts if d.get("severity") == "info")
-
-    # Severity-weighted grading: info drifts are expected when PI_CODING_AGENT_DIR is set
-    if critical > 0:
-        grade = "F"
-        score = max(10, 50 - critical * 10)
-    elif high > 3:
-        grade = "C"
-        score = 55
-    elif high > 0:
-        grade = "B"
-        score = 75
-    elif info > 0 and not using_dotfiles_directly:
-        grade = "B"
-        score = 80
-    else:
-        # Informational differences are expected when pi reads directly from
-        # the dotfiles agent directory; they should not lower the grade.
-        grade = "A"
-        score = 100
-
-    return {"grade": grade, "score": score, "drift_count": count,
-            "critical_count": critical, "drifts": drifts,
-            "note": f"{count} drifts ({info} info, {high} high, {critical} critical)"}
-
-
-def assess_session_storage():
-    """Assess session file storage."""
-    size_dot = file_size_mb(SESSION_DOTFILES)
-    size_run = file_size_mb(SESSION_RUNTIME)
-    total_mb = size_dot + size_run
-    total_gb = total_mb / 1024
-
-    # Count orphan worktree sessions (dirs with 'worktree' in name or old)
-    orphans = 0
-    orphan_mb = 0
-    for d in list(SESSION_DOTFILES.glob("--*--")) + list(SESSION_RUNTIME.glob("--*--")):
-        if "worktree" in d.name:
-            size = file_size_mb(d)
-            # Check if the session is recent (last 7 days)
-            try:
-                newest = max(f.stat().st_mtime for f in d.rglob("*.jsonl") if f.is_file())
-                if time.time() - newest > 7 * 86400:
-                    orphans += 1
-                    orphan_mb += size
-            except (ValueError, FileNotFoundError):
-                orphans += 1
-                orphan_mb += size
-
-    # Grade: A < 100MB, B < 300MB, C < 500MB, D < 1000MB, F >= 1000MB
     if total_mb < 100:
-        grade = "A"
-        score = 90
+        grade, score = "A", 90
     elif total_mb < 300:
-        grade = "B"
-        score = 75
+        grade, score = "B", 75
     elif total_mb < 500:
-        grade = "C"
-        score = 55
+        grade, score = "C", 55
     elif total_mb < 1000:
-        grade = "D"
-        score = 30
+        grade, score = "D", 30
     else:
-        grade = "F"
-        score = 10
+        grade, score = "F", 10
 
-    return {"grade": grade, "score": score,
-            "total_mb": round(total_mb, 0),
-            "total_gb": round(total_gb, 2),
-            "dotfiles_mb": round(size_dot, 0),
-            "runtime_mb": round(size_run, 0),
-            "orphan_sessions": orphans,
-            "orphan_mb": round(orphan_mb, 0),
-            "note": f"{round(total_mb)} MB total, {orphans} orphan sessions ({round(orphan_mb)} MB)"}
+    return {
+        "grade": grade,
+        "score": score,
+        "note": (
+            f"{total_mb:.0f} MB total, {safe_pct:.0f}% safe to prune, "
+            f"{inventory['orphan_sessions']} orphans"
+        ),
+        "total_bytes": inventory["total_bytes"],
+        "total_mb": round1(total_mb),
+        "total_gb": round(total_gb, 2),
+        "duplicate_bytes": inventory["duplicate_bytes"],
+        "duplicate_mb": round1(duplicate_mb),
+        "duplicate_gb": round(duplicate_mb / 1024, 2),
+        "orphan_bytes": inventory["orphan_bytes"],
+        "orphan_mb": round1(orphan_mb),
+        "orphan_sessions": inventory["orphan_sessions"],
+        "worktree_orphan_sessions": inventory["worktree_orphan_sessions"],
+        "worktree_orphan_bytes": inventory["worktree_orphan_bytes"],
+        "worktree_orphan_mb": round1(
+            inventory["worktree_orphan_bytes"] / (1024 * 1024)
+        ),
+        "old_bytes": inventory["old_bytes"],
+        "old_mb": round1(old_mb),
+        "old_sessions": inventory["old_sessions"],
+        "safe_to_prune_bytes": inventory["safe_bytes"],
+        "safe_to_prune_mb": round1(inventory["safe_bytes"] / (1024 * 1024)),
+        "safe_to_prune_pct": round1(safe_pct),
+        "session_files": inventory["session_files"],
+        "total_files": inventory["total_files"],
+        "top_projects": inventory["top_projects"],
+        "roots": inventory["roots"],
+    }
 
 
-def assess_reliability():
-    """Assess reliability from crash log and failover log."""
-    crash_count = 0
-    crash_info = ""
-    if CRASH_LOG.exists():
-        content = CRASH_LOG.read_text()
-        crash_count = content.count("Crash at")
-        if crash_count > 0:
-            # Try to find the first crash line
-            for line in content.splitlines():
-                if "Crash at" in line:
-                    crash_info = line.strip()
-                    break
+def assess_reliability(now: float):
+    now_dt = datetime.fromtimestamp(now, timezone.utc)
+    cutoff = now_dt - timedelta(days=WINDOW_DAYS)
+    crashes_path = ACTIVE_AGENT / "crashes.json"
+    entries, crash_error = load_json(crashes_path)
+    recent_crashes = 0
+    total_crashes = 0
+    crash_messages = Counter()
+    last_crash = None
+    crash_source = "crashes.json"
 
-    failover_count = 0
+    if isinstance(entries, list):
+        total_crashes = len(entries)
+        for entry in entries:
+            if not isinstance(entry, dict):
+                continue
+            timestamp = parse_iso(entry.get("timestamp"))
+            message = str(entry.get("message") or entry.get("kind") or "unknown")
+            crash_messages[message[:120]] += 1
+            if timestamp is not None:
+                if last_crash is None or timestamp > last_crash:
+                    last_crash = timestamp
+                if timestamp >= cutoff:
+                    recent_crashes += 1
+    else:
+        crash_source = "pi-crash.log"
+        log_candidates = [
+            ACTIVE_AGENT / "pi-crash.log",
+            PI_RUNTIME / "pi-crash.log",
+        ]
+        for log_path in log_candidates:
+            if not log_path.is_file():
+                continue
+            try:
+                content = log_path.read_text(encoding="utf-8", errors="ignore")
+            except OSError:
+                continue
+            total_crashes = content.count("Crash at")
+            try:
+                mtime = log_path.stat().st_mtime
+                if mtime >= now - WINDOW_DAYS * 86400:
+                    recent_crashes = total_crashes
+            except OSError:
+                pass
+            if total_crashes:
+                crash_messages["Crash at (log)"] += total_crashes
+            break
+
     quota_events = 0
-    if FAILOVER_LOG.exists():
-        content = FAILOVER_LOG.read_text()
-        failover_count = content.count("quota-like error") + content.count("429")
-        quota_events = content.count("weekly usage limit")
+    failover_log = None
+    failover_log_age_days = None
+    candidates = [
+        ACTIVE_AGENT / "opencode-go-failover.log",
+        PI_RUNTIME / "opencode-go-failover.log",
+        SOURCE_AGENT / "opencode-go-failover.log",
+    ]
+    existing_logs = []
+    for candidate in candidates:
+        try:
+            if candidate.is_file():
+                existing_logs.append(candidate)
+        except OSError:
+            continue
+    if existing_logs:
+        failover_log = max(existing_logs, key=lambda p: p.stat().st_size)
+        try:
+            content = failover_log.read_text(encoding="utf-8", errors="ignore")
+            failover_log_age_days = round1(
+                max(0.0, (now - failover_log.stat().st_mtime) / 86400)
+            )
+        except OSError:
+            content = ""
+        for line in content.splitlines():
+            lowered = line.lower()
+            if (
+                "quota-like error" in lowered
+                or "weekly usage limit" in lowered
+                or "http 429" in lowered
+                or " 429" in lowered
+            ):
+                quota_events += 1
 
-    # Grade based on crash count and failover health
-    if crash_count == 0 and quota_events == 0:
-        grade = "A"
-        score = 95
-    elif crash_count == 0 and quota_events <= 3:
-        grade = "B"
-        score = 80
-    elif crash_count <= 2 and quota_events <= 5:
-        grade = "C"
-        score = 55
-    elif crash_count <= 5:
-        grade = "D"
-        score = 30
+    if recent_crashes == 0 and quota_events == 0:
+        grade, score = "A", 95
+    elif recent_crashes == 0 and quota_events <= 3:
+        grade, score = "B", 80
+    elif recent_crashes <= 1 and quota_events <= 5:
+        grade, score = "C", 55
+    elif recent_crashes <= 5:
+        grade, score = "D", 30
     else:
-        grade = "F"
-        score = 10
+        grade, score = "F", 10
 
-    return {"grade": grade, "score": score,
-            "crash_count": crash_count, "crash_info": crash_info,
-            "quota_exhaustion_events": quota_events,
-            "failover_requests": failover_count,
-            "note": f"{crash_count} crash(es), {quota_events} quota events"}
+    note = (
+        f"{recent_crashes} {plural(recent_crashes, 'crash')} in "
+        f"{WINDOW_DAYS}d, {quota_events} quota events"
+    )
+    details = {
+        "crash_count": total_crashes,
+        "recent_crashes": recent_crashes,
+        "window_days": WINDOW_DAYS,
+        "crash_source": crash_source,
+        "crash_messages": dict(crash_messages.most_common(5)),
+        "last_crash": last_crash.isoformat() if last_crash else None,
+        "quota_exhaustion_events": quota_events,
+        "failover_log": str(failover_log) if failover_log else None,
+        "failover_log_age_days": failover_log_age_days,
+    }
+    if crash_error:
+        details["crash_registry_error"] = crash_error
+    return {
+        "grade": grade,
+        "score": score,
+        "note": note,
+        **details,
+    }
 
 
-def count_session_files(path):
-    """Count actual session files (not subagent run files)."""
-    count = 0
-    session_size_mb = 0.0
-    if path.exists():
-        for f in path.rglob("*.jsonl"):
-            if "run-" not in str(f):
-                count += 1
-                session_size_mb += f.stat().st_size / (1024 * 1024)
-    return count, round(session_size_mb, 0)
+def assess_observability(inventory, usage, now: float):
+    settings_path = ACTIVE_AGENT / "observability" / "settings.json"
+    settings, settings_error = load_json(settings_path)
+    settings_valid = isinstance(settings, dict) and settings_error is None
+    segments = settings.get("segments") if settings_valid else None
+    cost_segment = bool(isinstance(segments, dict) and segments.get("cost") is True)
+    tps_segment = bool(isinstance(segments, dict) and segments.get("tps") is True)
 
+    footer_version = None
+    for candidate in (
+        ACTIVE_AGENT / "npm" / "node_modules" / "@juanbenjumea" / "pi-dynamic-footer" / "package.json",
+        SOURCE_AGENT / "npm" / "node_modules" / "@juanbenjumea" / "pi-dynamic-footer" / "package.json",
+    ):
+        pkg, pkg_error = load_json(candidate)
+        if isinstance(pkg, dict) and pkg_error is None:
+            version = pkg.get("version")
+            if isinstance(version, str):
+                footer_version = version
+                break
+    footer_installed = footer_version is not None
 
-def assess_observability():
-    """Assess observability pipeline health."""
-    history_lines = 0
-    if HISTORY.exists():
-        history_lines = len([l for l in HISTORY.read_text().splitlines() if l.strip()])
+    history_path = ACTIVE_AGENT / "observability" / "history.jsonl"
+    history_rows = read_json_lines(history_path)
+    history_entries = len(history_rows)
+    history_age_days = None
+    history_status = "missing"
+    if history_rows:
+        latest_ms = None
+        for row in history_rows:
+            ended = row.get("endedAt")
+            if isinstance(ended, (int, float)):
+                if latest_ms is None or ended > latest_ms:
+                    latest_ms = ended
+        if latest_ms is not None:
+            history_age_days = round1(
+                max(0.0, (now * 1000 - latest_ms) / 86400000)
+            )
+            if history_age_days <= FRESH_HISTORY_DAYS:
+                history_status = "fresh"
+            elif history_age_days <= HISTORY_STALE_DAYS:
+                history_status = "aging"
+            else:
+                history_status = "stale"
 
-    # Count actual session files (the real data store)
-    dot_sessions, dot_size = count_session_files(SESSION_DOTFILES)
-    run_sessions, run_size = count_session_files(SESSION_RUNTIME)
-    total_sessions = dot_sessions + run_sessions
+    recent_sessions = len(inventory["recent_paths"])
+    checked_sessions = min(recent_sessions, MAX_COST_SESSIONS)
+    usage_sessions = usage["sessions_with_usage"]
+    coverage = usage_sessions / checked_sessions if checked_sessions else 0.0
+    latest_age_days = None
+    if inventory["latest_session_mtime"] is not None:
+        latest_age_days = round1(
+            max(0.0, (now - inventory["latest_session_mtime"]) / 86400)
+        )
 
-    # Check if dynamic-footer is configured
-    obs_config = safe_read_json(PI_RUNTIME / "observability" / "settings.json")
+    config_ok = footer_installed and settings_valid and cost_segment and tps_segment
+    telemetry_ok = (
+        checked_sessions > 0
+        and usage_sessions > 0
+        and latest_age_days is not None
+        and latest_age_days <= FRESH_HISTORY_DAYS
+    )
 
-    # Grade based on actual session file count (rich data) + history coverage
-    if total_sessions >= 500:
-        grade = "A"
-        score = 95
-    elif total_sessions >= 200:
-        grade = "B"
-        score = 80
-    elif total_sessions >= 75:
-        grade = "C"
-        score = 60
-    elif total_sessions >= 25:
-        grade = "D"
-        score = 35
+    if config_ok and telemetry_ok and coverage >= 0.8:
+        grade, score = "A", 95
+    elif config_ok and telemetry_ok:
+        grade, score = "B", 80
+    elif config_ok and checked_sessions > 0 and usage_sessions > 0 and latest_age_days is not None and latest_age_days <= HISTORY_STALE_DAYS:
+        grade, score = "C", 55
+    elif checked_sessions > 0 and usage_sessions > 0:
+        grade, score = "C", 55
+    elif checked_sessions > 0:
+        grade, score = "D", 30
     else:
-        grade = "F"
-        score = 10
+        grade, score = "F", 10
 
-    return {"grade": grade, "score": score,
-            "history_entries": history_lines,
-            "total_session_files": total_sessions,
-            "dotfiles_sessions": dot_sessions,
-            "runtime_sessions": run_sessions,
-            "session_data_mb": dot_size + run_size,
-            "observability_configured": obs_config is not None,
-            "note": f"{total_sessions} session files ({history_lines} history entries)"}
+    if not footer_installed:
+        note = "dynamic-footer package not installed"
+    elif not settings_valid:
+        note = "observability settings missing or invalid"
+    elif not cost_segment or not tps_segment:
+        note = "cost/tps footer segments disabled"
+    elif checked_sessions == 0:
+        note = "no recent sessions"
+    elif usage_sessions == 0:
+        note = "no usage telemetry in recent sessions"
+    else:
+        note = (
+            f"{checked_sessions} recent sessions, "
+            f"{coverage * 100:.0f}% usage coverage"
+        )
+
+    details = {
+        "observability_settings_valid": settings_valid,
+        "observability_settings_error": settings_error,
+        "footer_installed": footer_installed,
+        "footer_version": footer_version,
+        "segments_cost": cost_segment,
+        "segments_tps": tps_segment,
+        "recent_sessions": recent_sessions,
+        "sessions_checked": checked_sessions,
+        "sessions_with_usage": usage_sessions,
+        "usage_coverage": round(coverage, 3),
+        "latest_session_age_days": latest_age_days,
+        "history_entries": history_entries,
+        "history_age_days": history_age_days,
+        "history_status": history_status,
+    }
+    return {
+        "grade": grade,
+        "score": score,
+        "note": note,
+        **details,
+    }
 
 
-# ── Report ───────────────────────────────────────────────
+# Report ----------------------------------------------------------------
+
+def build_recommendations(categories, usage):
+    recommendations = []
+    cost = categories["cost_performance"]["data"]
+    config = categories["config_hygiene"]["data"]
+    storage = categories["session_storage"]["data"]
+    reliability = categories["reliability"]["data"]
+    observability = categories["observability"]["data"]
+
+    if cost["grade"] in ("D", "F") and cost.get("sessions", 0) > 0:
+        recommendations.append(
+            f"Inspect high-cost sessions (avg ${cost['avg_cost']:.2f} across "
+            f"{cost['sessions']} sessions in {WINDOW_DAYS}d)"
+        )
+
+    if config["critical_count"] > 0 or config["high_count"] > 0:
+        recommendations.append(
+            "Reconcile active config with dotfiles "
+            "(check PI_CODING_AGENT_DIR and run just pi-settings-merge)"
+        )
+    if config["stale_trust_count"] > 0:
+        recommendations.append(
+            f"Prune {config['stale_trust_count']} stale {TRUST_NAME} entries "
+            "(paths no longer exist)"
+        )
+
+    if storage["safe_to_prune_pct"] > 0:
+        recommendations.append(
+            f"Review session storage: {storage['safe_to_prune_pct']:.0f}% safe "
+            f"to prune ({storage['duplicate_gb']:.1f} GB duplicate tree, "
+            f"{storage['orphan_sessions']} orphan sessions); no automatic deletion"
+        )
+
+    if reliability["recent_crashes"] > 0:
+        messages = reliability.get("crash_messages") or {}
+        top = next(iter(messages), "unknown")
+        recommendations.append(
+            f"Investigate {reliability['recent_crashes']} recent "
+            f"{plural(reliability['recent_crashes'], 'crash')}; top: {top[:70]}"
+        )
+
+    if observability["footer_installed"] is False:
+        recommendations.append("Install @juanbenjumea/pi-dynamic-footer")
+    elif not observability["observability_settings_valid"]:
+        recommendations.append(
+            "Restore observability/settings.json (missing or invalid JSON)"
+        )
+    elif not (observability["segments_cost"] and observability["segments_tps"]):
+        recommendations.append(
+            "Enable cost and tps segments in observability/settings.json"
+        )
+    elif observability["sessions_checked"] == 0:
+        recommendations.append(
+            "Verify session storage path and recent pi usage"
+        )
+    elif observability["usage_coverage"] < 0.8:
+        recommendations.append(
+            "Check usage telemetry: some recent sessions have no usage data"
+        )
+
+    if observability["history_status"] == "stale":
+        recommendations.append(
+            f"Review stale observability/history.jsonl (last entry "
+            f"{observability['history_age_days']:.0f}d ago; current footer "
+            "does not write it)"
+        )
+
+    return recommendations
+
 
 def generate_report():
+    now_dt = utc_now()
+    now = now_dt.timestamp()
+    inventory = scan_session_inventory(now)
+    usage = parse_recent_usage(inventory["recent_paths"])
+
     categories = {
-        "cost_performance": {"label": "Cost & Performance", "data": assess_cost_performance()},
-        "config_hygiene": {"label": "Config Hygiene", "data": assess_config_hygiene()},
-        "session_storage": {"label": "Session Storage", "data": assess_session_storage()},
-        "reliability": {"label": "Reliability", "data": assess_reliability()},
-        "observability": {"label": "Observability", "data": assess_observability()},
+        "cost_performance": {
+            "label": "Cost & Performance",
+            "data": assess_cost_performance(inventory, usage, now),
+        },
+        "config_hygiene": {
+            "label": "Config Hygiene",
+            "data": assess_config_hygiene(),
+        },
+        "session_storage": {
+            "label": "Session Storage",
+            "data": assess_session_storage(inventory),
+        },
+        "reliability": {
+            "label": "Reliability",
+            "data": assess_reliability(now),
+        },
+        "observability": {
+            "label": "Observability",
+            "data": assess_observability(inventory, usage, now),
+        },
     }
 
-    # Critical issues
     critical = []
-    for key, cat in categories.items():
-        d = cat["data"]
-        if d.get("grade") in ("D", "F"):
-            critical.append(d.get("note", f"{cat['label']}: grade {d['grade']}"))
-        for drift in d.get("drifts", []):
+    for key, category in categories.items():
+        data = category["data"]
+        if data.get("grade") in ("D", "F"):
+            critical.append(f"{category['label']}: {data.get('note', 'grade ' + data['grade'])}")
+        for drift in data.get("drifts", []):
             if drift.get("severity") == "critical":
-                critical.append(f"Config drift: {drift['key']} differs ({drift['expected']} vs {drift['actual']})")
-
-    # Recommendations
-    using_dotfiles_directly = os.environ.get("PI_CODING_AGENT_DIR", "") == str(PI_DOTFILES)
-    recommendations = []
-    if categories["observability"]["data"]["history_entries"] < 50:
-        recommendations.append("Increase history.jsonl keepLast from 10 to 200+")
-    if categories["session_storage"]["data"]["score"] < 70:
-        recommendations.append("Review session storage and archive only with explicit approval; no automatic deletion")
-    if categories["config_hygiene"]["data"]["drift_count"] > 5 and not using_dotfiles_directly:
-        recommendations.append("Sync runtime config from dotfiles (PI_CODING_AGENT_DIR should point to dotfiles)")
+                critical.append(
+                    f"Config drift: {drift['file']} {drift['key']} differs "
+                    f"({drift.get('expected')} vs {drift.get('actual')})"
+                )
 
     report = {
-        "timestamp": datetime.now(timezone.utc).isoformat(),
+        "timestamp": now_dt.isoformat(),
         "repo": "huaxel/dotfiles",
         "grades": {},
+        "details": {},
         "critical_issues": critical[:10],
-        "recommendations": recommendations,
+        "recommendations": build_recommendations(categories, usage),
     }
 
-    for key, cat in categories.items():
-        d = cat["data"]
+    for key, category in categories.items():
+        data = dict(category["data"])
+        grade = data.pop("grade")
+        score = data.pop("score")
+        note = data.pop("note")
         report["grades"][key] = {
-            "grade": d["grade"],
-            "score": d["score"],
-            "label": cat["label"],
-            "note": d["note"],
+            "grade": grade,
+            "score": score,
+            "label": category["label"],
+            "note": note,
         }
-        # Include details in JSON mode
-        d_copy = dict(d)
-        d_copy.pop("grade", None)
-        d_copy.pop("score", None)
-        report.setdefault("details", {})[key] = d_copy
+        report["details"][key] = data
 
     return report
 
 
-def print_terminal(report):
-    """Print 1-page terminal summary."""
-    G = "\033[32m"  # Green
-    Y = "\033[93m"  # Yellow
-    R = "\033[31m"  # Red
-    B = "\033[1m"   # Bold
-    N = "\033[0m"   # Reset
+# Terminal output -------------------------------------------------------
 
-    print(f"{B}╔══════════════════════════════════════════════╗{N}")
-    print(f"{B}║      PI HEALTH CHECK                         ║{N}")
-    print(f"{B}║      huaxel/dotfiles                         ║{N}")
-    print(f"{B}║      {report['timestamp'][:19].replace('T', ' ')} UTC{' ' * 16}║{N}")
-    print(f"{B}╚══════════════════════════════════════════════╝{N}")
-    print()
+def colorize(text, code, enabled):
+    return f"\033[{code}m{text}\033[0m" if enabled else text
 
-    print(f"  {B}GRADE{N}  {'CATEGORY':<22} {'STATUS':<40}")
-    print(f"  {'─' * 68}")
-    for key, g in report["grades"].items():
-        letter = g["grade"]
-        color = {"A": G, "B": G, "C": Y, "D": Y, "F": R}.get(letter, "")
-        print(f"  {color}{B}{letter}{N}     {g['label']:<22} {g['note'][:50]:<50}")
-    print()
+
+def wrap_item(text, indent="    "):
+    lines = textwrap.wrap(str(text), width=76, subsequent_indent=indent)
+    if not lines:
+        return []
+    return [f"  - {lines[0]}", *lines[1:]]
+
+
+def print_terminal(report, stream=sys.stdout):
+    use_color = stream.isatty() and not os.environ.get("NO_COLOR")
+    timestamp = report["timestamp"][:19].replace("T", " ")
+    print("PI HEALTH CHECK - huaxel/dotfiles", file=stream)
+    print(f"{timestamp} UTC", file=stream)
+    print(file=stream)
+    print(f"  {'GRADE':<5}  {'CATEGORY':<22}  STATUS", file=stream)
+    print(f"  {'-' * 5}  {'-' * 22}  {'-' * 50}", file=stream)
+    grade_colors = {"A": "32", "B": "32", "C": "93", "D": "33", "F": "31"}
+    for grade_info in report["grades"].values():
+        letter = grade_info["grade"]
+        colored = colorize(f"{letter:<5}", grade_colors.get(letter, "0"), use_color)
+        note = grade_info["note"]
+        if len(note) > 56:
+            note = note[:53] + "..."
+        print(
+            f"  {colored}  {grade_info['label']:<22}  {note}",
+            file=stream,
+        )
+    print(file=stream)
 
     if report["critical_issues"]:
-        print(f"  {R}⚠  Critical items:{N}")
+        heading = colorize("Critical items:", "31", use_color)
+        print(f"  {heading}", file=stream)
         for issue in report["critical_issues"][:5]:
-            print(f"     • {issue[:70]}")
-        print()
+            for line in wrap_item(issue):
+                print(f"  {line}", file=stream)
+        print(file=stream)
 
     if report["recommendations"]:
-        print(f"  {B}→ Recommendations:{N}")
-        for rec in report["recommendations"][:3]:
-            print(f"     • {rec[:70]}")
-        print()
+        print("  Recommendations:", file=stream)
+        for rec in report["recommendations"][:6]:
+            for line in wrap_item(rec):
+                print(f"  {line}", file=stream)
+        print(file=stream)
 
-    print(f"  ℹ  Run with --json for full machine-readable output.")
+    print("  Run with --json for full machine-readable output.", file=stream)
 
 
-# ── Main ─────────────────────────────────────────────────
-
-def main():
-    json_mode = "--json" in sys.argv
+def main(argv=None):
+    argv = sys.argv[1:] if argv is None else argv
+    if any(arg in ("-h", "--help") for arg in argv):
+        print(__doc__.strip())
+        return 0
     report = generate_report()
-
-    if json_mode:
+    if "--json" in argv:
         print(json.dumps(report, indent=2, default=str))
     else:
         print_terminal(report)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())
