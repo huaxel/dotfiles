@@ -50,9 +50,36 @@ if [[ "$remote_digest" != "$digest" ]]; then
 fi
 
 ssh "${ssh_opts[@]}" "$REMOTE" "bash -c 'mv ~/$REMOTE_DIR/$name.tmp ~/$REMOTE_DIR/$name'"
+# A sidecar next to the snapshot, so a later run can re-read the file on the
+# remote host and prove it still matches. `sha256sum -c` needs two spaces.
+ssh "${ssh_opts[@]}" "$REMOTE" "bash -c 'echo \"$digest  $name\" > ~/$REMOTE_DIR/$name.sha256'"
 
-# Keep the newest $KEEP snapshots and drop stale partials older than an hour.
-ssh "${ssh_opts[@]}" "$REMOTE" "bash -c 'cd ~/$REMOTE_DIR && ls -1 atuin-*.db.gz | sort -r | tail -n +$((KEEP + 1)) | xargs -r rm --; find . -maxdepth 1 -name \"*.tmp\" -mmin +60 -delete'"
+# Re-read the previous snapshot on the remote host: corruption of a file at rest
+# is invisible to a write-time check, and the sha256 is computed there, so this
+# costs no transfer. Snapshots written before the sidecar existed are skipped.
+verify=$(ssh "${ssh_opts[@]}" "$REMOTE" "bash -c 'cd ~/$REMOTE_DIR && newest=\$(ls -1 atuin-*.db.gz 2>/dev/null | sort -r | grep -v \"^$name\$\" | head -1); if [ -z \"\$newest\" ]; then echo none; elif [ ! -f \"\$newest.sha256\" ]; then echo nosidecar:\$newest; elif sha256sum -c \"\$newest.sha256\" >/dev/null 2>&1; then echo ok:\$newest; else echo bad:\$newest; fi'")
+case "$verify" in
+    ok:*)
+        echo "backup-atuin: re-verified ${verify#ok:} at rest"
+        ;;
+    none)
+        ;;
+    nosidecar:*)
+        echo "backup-atuin: no sha256 sidecar for ${verify#nosidecar:}, skipping the at-rest check" >&2
+        ;;
+    bad:*)
+        echo "backup-atuin: ${verify#bad:} no longer matches its recorded sha256; leaving retention untouched" >&2
+        exit 1
+        ;;
+    *)
+        echo "backup-atuin: unexpected at-rest check result: $verify" >&2
+        exit 1
+        ;;
+esac
+
+# Keep the newest $KEEP snapshots, drop their sidecars with them, and remove
+# stale partials older than an hour.
+ssh "${ssh_opts[@]}" "$REMOTE" "bash -c 'cd ~/$REMOTE_DIR && ls -1 atuin-*.db.gz | sort -r | tail -n +$((KEEP + 1)) | xargs -r rm --; for s in atuin-*.db.gz.sha256; do [ -e \"\$s\" ] || continue; [ -e \"\${s%.sha256}\" ] || rm -f -- \"\$s\"; done; find . -maxdepth 1 -name \"*.tmp\" -mmin +60 -delete'"
 
 echo "backup-atuin: wrote $REMOTE:$REMOTE_DIR/$name sha256 $digest (keeping $KEEP)"
 
