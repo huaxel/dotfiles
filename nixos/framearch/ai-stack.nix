@@ -113,9 +113,12 @@ in
       enable = lib.mkEnableOption "the external Halo Box router artifact";
       build = lib.mkOption {
         type = lib.types.str;
-        # The 2026-12-06 build. The older ee30b949e8bf9827 (2026-11-02) rejects
-        # the current catalog: `load-mode = mmap` is newer than that binary.
-        default = "/opt/halo-box/releases/b024f48bf283-pcache-20261206-185045";
+        # The 2026-12-17 slim build (upstream llama.cpp + umallama carries, built from
+        # umallama-slim 8d7601afd). It reads `cache-disk` keys, not the older
+        # `cache-dir`; the previous b024f48bf283 build aborted under concurrent MTP
+        # (fixed upstream in d35dc4d9e). Rollback: restore that path and
+        # /etc/halo-box/models.ini.pcache-backup.
+        default = "/opt/halo-box/releases/8d7601afda9f-slim-20261217-135822";
         description = "Release directory of the Halo Box build (external artifact).";
       };
       preset = lib.mkOption {
@@ -145,9 +148,9 @@ in
         # name the sandbox side; a preset whose cache-dir is not bound fails to
         # load.
         default = {
-          "/cache-27b" = "${aiMount}/cachy-kv-cache/halo-box-qwen38-27b";
-          "/cache-35b-aligned" = "${aiMount}/cachy-kv-cache/halo-box-qwen36-35b-a3b-mtp-131k";
-          "/cache-qwen4" = "${aiMount}/cachy-kv-cache/halo-box-qwen4-35b-a3b-131k";
+          "/cache-27b" = "${aiMount}/cachy-kv-cache/halo-box-qwen38-27b-cdisk";
+          "/cache-35b-aligned" = "${aiMount}/cachy-kv-cache/halo-box-qwen36-35b-a3b-mtp-cdisk";
+          "/cache-qwen4" = "${aiMount}/cachy-kv-cache/halo-box-qwen4-35b-a3b-cdisk";
         };
         description = "Writable disk prompt-cache binds for the preset's cache-dir entries.";
       };
