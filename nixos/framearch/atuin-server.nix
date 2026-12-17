@@ -164,6 +164,10 @@ in
     description = "Back up the Atuin server database to lenovo-lola";
     after = [ "atuin-server.service" "network-online.target" ];
     wants = [ "network-online.target" ];
+    # The script now fails loudly (failed verification, snapshot that stopped
+    # matching its recorded sha256). Without this, "loudly" means one journal
+    # line nobody reads, and the oldest snapshot quietly becomes the newest.
+    onFailure = [ "atuin-backup-notify@%n.service" ];
     serviceConfig = {
       Type = "oneshot";
       User = "juan";
@@ -178,6 +182,24 @@ in
       PrivateTmp = true;
       NoNewPrivileges = true;
       ReadOnlyPaths = [ dataDir ];
+    };
+  };
+
+  # System-level twin of the user notify template: the same ntfy URL from
+  # juan's home, but it reads the system journal, which is where atuin-backup
+  # logs. Runs as juan because the URL file is his, not root's.
+  systemd.services."atuin-backup-notify@" = {
+    description = "Failure notification for %i";
+    serviceConfig = {
+      Type = "oneshot";
+      User = "juan";
+      Environment = [ "HOME=${config.users.users.juan.home}" ];
+      ExecStart = "${pkgs.bash}/bin/bash ${../../scripts/notify-system-failure.sh} %i";
+      path = [ pkgs.curl pkgs.systemd ];
+      NoNewPrivileges = true;
+      ProtectSystem = "strict";
+      ProtectHome = "read-only";
+      PrivateTmp = true;
     };
   };
 
