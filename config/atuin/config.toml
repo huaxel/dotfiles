@@ -17,6 +17,10 @@ enabled = true
 autostart = true
 
 [pty_proxy]
+# Enabling this changes nothing until the shell integration is regenerated with
+# `just nushell-setup`: the cached init is what re-execs the shell through
+# `atuin pty-proxy`, and a stale one leaves `atuin output search` empty with no
+# error anywhere.
 enabled = true
 
 [output]
