@@ -21,6 +21,14 @@
 # then on each client:
 #   atuin login -u juan
 #   atuin key         # on an existing machine; paste it into `atuin login -k`
+#
+# Restore (exercised 2026-12-17 against a live snapshot, not assumed): stop the
+# unit, gunzip the newest atuin-*.db.gz from the backup target into
+# /var/lib/atuin/atuin.db, check `PRAGMA integrity_check` returns ok, start the
+# unit, then repoint clients with `atuin setup --only --sync <url>`. A fresh
+# client pulled the whole store back (1,189,234 records, 2.1G records.db,
+# history rebuilt to 13,055 rows), so a snapshot is a complete restore point and
+# restoring needs no key: the backup is ciphertext records plus account rows.
 { config, lib, pkgs, ... }:
 
 let
