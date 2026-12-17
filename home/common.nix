@@ -207,6 +207,27 @@ in
     TMPDIR = "${config.home.homeDirectory}/.cache/tmpdir";
   };
 
+  # Atuin's shell integration starts the daemon on the first shell and never
+  # restarts a crashed one, so capture dies silently until a terminal opens. On
+  # Linux systemd owns it instead. The socket is $TMPDIR/atuin-<uid>/atuin.sock,
+  # so TMPDIR is pinned here: a unit without it would serve /tmp/atuin-<uid> and
+  # the shell-started daemon would become a second instance writing the same
+  # SQLite files. ExecStartPre retires a daemon a shell started earlier, which
+  # also keeps the takeover idempotent. macOS keeps `[daemon] autostart` (no
+  # systemd there), and the startup lock makes that overlap harmless.
+  systemd.user.services.atuin-daemon = lib.mkIf pkgs.stdenv.hostPlatform.isLinux {
+    Unit.Description = "Atuin daemon (sync, output capture, Atuin Threads)";
+    Service = {
+      Type = "simple";
+      ExecStart = "${atuin}/bin/atuin daemon start";
+      ExecStartPre = "-${atuin}/bin/atuin daemon stop";
+      Environment = [ "TMPDIR=${config.home.homeDirectory}/.cache/tmpdir" ];
+      Restart = "always";
+      RestartSec = 10;
+    };
+    Install.WantedBy = [ "default.target" ];
+  };
+
   programs.home-manager.enable = true;
 
   # Bash is the login shell on the Linux hosts (and the shell sshd runs for
