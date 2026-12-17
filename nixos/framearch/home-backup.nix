@@ -37,6 +37,16 @@ let
     "${home}/.ssh"
     "${home}/.pi"
     "${home}/.bashrc"
+    # The Atuin encryption key. It is the only thing that can decrypt the local
+    # history/threads store and the server snapshots shipped to lenovo-lola, and
+    # nothing else in this list reaches it (~/.local is otherwise excluded).
+    # A file named explicitly as a backup target is not filtered by the
+    # `/home/juan/.local` line in the exclude file, checked with
+    # `restic backup --dry-run` against the live repository.
+    # Only the key is listed: the 5.7 GB store is rebuilt by syncing from the
+    # server, which snapshots it separately, so backing it up here would only
+    # add large nightly deltas.
+    "${home}/.local/share/atuin/key"
   ];
 in
 {
