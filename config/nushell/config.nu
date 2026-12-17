@@ -108,6 +108,23 @@ source $zoxide_source
 source $fzf_source
 source $atuin_source
 
+# A missing or stale atuin integration fails silently: history stops being
+# recorded and `atuin output search` returns nothing, with no error anywhere.
+# framearch lost output capture for weeks that way, through an init generated
+# before pty-proxy existed. Only warn in an interactive shell, so `nu -c` output
+# stays clean for scripts and hooks.
+if $nu.is-interactive {
+    let atuin_missing = ($atuin_source == null)
+    let atuin_stale = (if $atuin_source == null { false } else {
+        try { not (open $atuin_init --raw | str contains 'pty-proxy') } catch { true }
+    })
+    if $atuin_missing {
+        print -e 'atuin: shell integration missing - run `just nushell-setup`; history and output capture stay off until then'
+    } else if $atuin_stale {
+        print -e 'atuin: shell integration is stale - run `just nushell-setup`; output capture needs a regenerated init'
+    }
+}
+
 # Orphan reaper: an interactive REPL whose terminal died (closed Ghostty
 # window, dead multiplexer pane) is reparented to launchd with stdio revoked,
 # and reedline then spins `loop_iteration` forever. A live interactive shell
