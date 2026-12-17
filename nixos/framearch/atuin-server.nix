@@ -188,14 +188,20 @@ in
   # System-level twin of the user notify template: the same ntfy URL from
   # juan's home, but it reads the system journal, which is where atuin-backup
   # logs. Runs as juan because the URL file is his, not root's.
+  #
+  # `path` must sit next to serviceConfig, not inside it: systemd has no `path`
+  # service option, so a nested one is emitted as an ignored `path=` key and the
+  # unit keeps the default PATH, which has no curl. That is how the notifier
+  # ended up unable to send anything, failing exactly the way it was meant to
+  # catch.
   systemd.services."atuin-backup-notify@" = {
     description = "Failure notification for %i";
+    path = [ pkgs.curl pkgs.systemd ];
     serviceConfig = {
       Type = "oneshot";
       User = "juan";
       Environment = [ "HOME=${config.users.users.juan.home}" ];
       ExecStart = "${pkgs.bash}/bin/bash ${../../scripts/notify-system-failure.sh} %i";
-      path = [ pkgs.curl pkgs.systemd ];
       NoNewPrivileges = true;
       ProtectSystem = "strict";
       ProtectHome = "read-only";
@@ -211,6 +217,53 @@ in
       RandomizedDelaySec = "30m";
       Persistent = true;
       Unit = "atuin-backup.service";
+    };
+  };
+
+  # Polled watchdog. Unit state alone is not evidence the stack works: a dead
+  # proxy keeps `active` after a tailnet re-number, a disabled backup timer leaves
+  # a plausible-looking snapshot directory, and a capture daemon can exit under
+  # the user manager with no system unit involved. `OnFailure` does not cover
+  # those, and on a unit with Restart=on-failure it pages once per failed start
+  # (measured: three alerts from one crash loop), so the check asks the questions
+  # a client would and deduplicates its own findings.
+  #
+  # Exit 1 means "degraded and reported", which the script handles, so only a
+  # broken watchdog lands in `systemctl --failed`.
+  systemd.services.atuin-health = {
+    description = "Health check for the Atuin sync stack";
+    onFailure = [ "atuin-backup-notify@%n.service" ];
+    # Same trap as the notifier above: this must be the unit-level option, or
+    # curl, ssh and tailscale are all missing from the unit's PATH.
+    path = [ pkgs.curl pkgs.systemd pkgs.openssh pkgs.coreutils pkgs.tailscale ];
+    serviceConfig = {
+      Type = "oneshot";
+      User = "juan";
+      StateDirectory = "atuin-health";
+      StateDirectoryMode = "0750";
+      # systemctl --user talks to juan's manager, which needs his runtime dir;
+      # juan has linger enabled, so the manager exists without a login session.
+      Environment = [
+        "HOME=${config.users.users.juan.home}"
+        "XDG_RUNTIME_DIR=/run/user/${toString config.users.users.juan.uid}"
+      ];
+      ExecStart = "${pkgs.bash}/bin/bash ${../../scripts/check-atuin-health.sh}";
+      SuccessExitStatus = [ 1 ];
+      TimeoutStartSec = 90;
+      ProtectSystem = "strict";
+      ProtectHome = "read-only";
+      PrivateTmp = true;
+      NoNewPrivileges = true;
+    };
+  };
+
+  systemd.timers.atuin-health = {
+    description = "Poll the Atuin sync stack every 15 minutes";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "*:0/15";
+      RandomizedDelaySec = "30s";
+      Unit = "atuin-health.service";
     };
   };
 }

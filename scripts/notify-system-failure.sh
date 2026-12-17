@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Failure notifier for system-level backup units on framearch.
+# Failure notifier for the system-level Atuin units on framearch.
 # Called from systemd as: notify-system-failure.sh <unit>
 #
 # The user-level twin (~/.config/backup/notify-failure.sh, deliberately not
@@ -19,5 +19,7 @@ url="$(cat "$url_file")"
 [[ -n "$url" ]] || exit 0
 
 log="$(journalctl -u "$unit" -n 10 --no-pager 2>&1 | tail -c 3000)"
-curl -sf -m 10 -H 'Title: Backup FAILED' --data-binary "Backup FAILED: $unit
+# Generic title on purpose: this template now serves atuin-backup and the
+# atuin-health watchdog, and a title naming one of them would mislabel the other.
+curl -sf -m 10 -H 'Title: Systemd unit FAILED' --data-binary "$unit failed on framearch
 $log" "$url" >/dev/null 2>&1 || true
