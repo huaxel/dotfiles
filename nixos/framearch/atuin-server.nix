@@ -130,6 +130,11 @@ in
     after = [ "atuin-server.service" "tailscaled.service" ];
     requires = [ "atuin-server.service" ];
     wants = [ "tailscaled.service" ];
+    # The ExecStart resolves the tailnet address once. Without partOf, a
+    # tailscaled restart (every nixos-switch) or a re-enrolled node leaves Caddy
+    # bound to an address the interface no longer owns: clients fail to connect
+    # while the unit still reports active.
+    partOf = [ "tailscaled.service" ];
     serviceConfig = {
       DynamicUser = true;
       StateDirectory = "atuin-proxy";
