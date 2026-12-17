@@ -27,6 +27,10 @@ let
   dataDir = "/var/lib/atuin";
   tailnetPort = 18443;
 
+  # Same patched Atuin the clients use; the max_request_size fix is what lets a
+  # page of large session records through (see pkgs/atuin.nix).
+  atuin = pkgs.callPackage ../../pkgs/atuin.nix { };
+
   caddyfile = pkgs.writeText "atuin-Caddyfile" ''
     {
     	auto_https off
@@ -85,7 +89,7 @@ in
         "ATUIN_DB_URI=sqlite://${dataDir}/atuin.db"
         "ATUIN_OPEN_REGISTRATION=false"
       ];
-      ExecStart = "${pkgs.atuin}/bin/atuin-server start";
+      ExecStart = "${atuin}/bin/atuin-server start";
       Restart = "on-failure";
       RestartSec = 5;
       # Hardening from the upstream systemd unit.

@@ -13,14 +13,9 @@ let
   funes = pkgs.callPackage ../pkgs/funes.nix { };
   trufflehog-funes = pkgs.callPackage ../pkgs/trufflehog.nix { };
 
-  # atuin 18.28 daemon capture wedges its sidecar sqlite pool when many agent
-  # sessions already exist (atuinsh/atuin#4917), so every `atuin threads`
-  # command times out. pkgs/atuin-4917-threads-pool.patch is upstream PR #4932,
-  # which applies cleanly to the 18.28.0 tag. Drop the override once a release
-  # carries the fix.
-  atuin = pkgs.atuin.overrideAttrs (old: {
-    patches = (old.patches or [ ]) ++ [ ../pkgs/atuin-4917-threads-pool.patch ];
-  });
+  # atuin patched for the thread-capture pool wedge and the server's request
+  # body limit; pkgs/atuin.nix explains both.
+  atuin = pkgs.callPackage ../pkgs/atuin.nix { };
 in
 {
   # Home Manager is the sole Unix user-configuration owner.

@@ -1,0 +1,86 @@
+diff -ruN a/crates/atuin-server/server.toml b/crates/atuin-server/server.toml
+--- a/crates/atuin-server/server.toml	2026-12-17 12:00:28.279399832 +0100
++++ b/crates/atuin-server/server.toml	2026-12-17 12:00:36.037475971 +0100
+@@ -19,6 +19,10 @@
+ ## 1024 * 1024 * 1024
+ # max_record_size = 1073741824
+ 
++## Maximum size for one sync request body, a page of up to 100 records
++## 64 * 1024 * 1024
++# max_request_size = 67108864
++
+ ## Webhook to be called when user registers on the servers
+ # register_webhook_username = ""
+ 
+diff -ruN a/crates/atuin-server/src/router.rs b/crates/atuin-server/src/router.rs
+--- a/crates/atuin-server/src/router.rs	2026-12-17 12:00:28.267399923 +0100
++++ b/crates/atuin-server/src/router.rs	2026-12-17 12:00:36.037309368 +0100
+@@ -4,7 +4,7 @@
+ use atuin_domain::caps::axum::{CapabilitiesRouterExt, get as capabilities_endpoint};
+ use atuin_domain::caps::{CapServer, CapabilitiesCap, PageSizeCap};
+ use axum::Router;
+-use axum::extract::{FromRequestParts, Request};
++use axum::extract::{DefaultBodyLimit, FromRequestParts, Request};
+ use axum::http::request::Parts;
+ use axum::http::{self};
+ use axum::middleware::Next;
+@@ -162,10 +162,17 @@
+         Router::new().nest(path, routes)
+     };
+ 
+-    routes.fallback(teapot).with_state(AppState { database, settings }).layer(
+-        ServiceBuilder::new()
+-            .layer(axum::middleware::from_fn(clacks_overhead))
+-            .layer(axum::middleware::from_fn(metrics::track_metrics))
+-            .layer(axum::middleware::from_fn(semver)),
+-    )
++    let max_request_size = usize::try_from(settings.max_request_size.as_u64())
++        .expect("max_request_size exceeds the addressable payload size");
++
++    routes
++        .fallback(teapot)
++        .with_state(AppState { database, settings })
++        .layer(DefaultBodyLimit::max(max_request_size))
++        .layer(
++            ServiceBuilder::new()
++                .layer(axum::middleware::from_fn(clacks_overhead))
++                .layer(axum::middleware::from_fn(metrics::track_metrics))
++                .layer(axum::middleware::from_fn(semver)),
++        )
+ }
+diff -ruN a/crates/atuin-server/src/settings.rs b/crates/atuin-server/src/settings.rs
+--- a/crates/atuin-server/src/settings.rs	2026-12-17 12:00:28.273399877 +0100
++++ b/crates/atuin-server/src/settings.rs	2026-12-17 12:00:36.036606906 +0100
+@@ -28,6 +28,10 @@
+     pub port: u16,
+ }
+ 
++fn default_max_request_size() -> ByteSize {
++    ByteSize::mib(64)
++}
++
+ impl Default for Metrics {
+     fn default() -> Self {
+         Self {
+@@ -46,6 +50,13 @@
+     pub open_registration: bool,
+     #[schemars(with = "String")]
+     pub max_record_size: ByteSize,
++
++    /// Largest sync request body accepted, such as one page of encrypted
++    /// records. A page holds up to 100 records and a single session record can
++    /// be hundreds of KiB, so axum's 2 MiB default rejects legitimate uploads.
++    #[serde(default = "default_max_request_size")]
++    #[schemars(with = "String")]
++    pub max_request_size: ByteSize,
+     pub register_webhook_url: Option<url::Url>,
+     pub register_webhook_username: String,
+     pub metrics: Metrics,
+@@ -122,6 +133,7 @@
+             .set_default("port", 8888)?
+             .set_default("open_registration", false)?
+             .set_default("max_record_size", "1GiB")?
++            .set_default("max_request_size", "64MiB")?
+             .set_default("path", "")?
+             .set_default("register_webhook_username", "")?
+             .set_default("metrics.enable", false)?
