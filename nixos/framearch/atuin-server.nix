@@ -29,6 +29,15 @@
 # client pulled the whole store back (1,189,234 records, 2.1G records.db,
 # history rebuilt to 13,055 rows), so a snapshot is a complete restore point and
 # restoring needs no key: the backup is ciphertext records plus account rows.
+#
+# Scale note (measured 2026-12-17 at 1.9M records): every sync calls
+#   SELECT host, tag, MAX(idx) AS idx FROM store WHERE user_id = ? GROUP BY host, tag
+# which scans the whole (user_id, host, tag, idx) index in SQLite: 1.6-1.8s per
+# call, one sqlx slow-statement warning per sync. It returns two rows and the
+# cost grows linearly with the store, so ~10M records is ~10s. Upstream tried a
+# store_idx_cache table for exactly this and dropped it again (migration
+# 20260827000000_drop-store-idx-cache). Revisit before the store grows ~5x; the
+# client's per-request timeout is the ceiling that matters.
 { config, lib, pkgs, ... }:
 
 let
