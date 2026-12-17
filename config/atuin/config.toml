@@ -1,0 +1,33 @@
+# Atuin client configuration shared by workstations (managed by dotfiles).
+#
+# Sync server: framearch over the tailnet via Caddy (nixos/framearch/atuin-server.nix).
+# Plain HTTP is deliberate: Tailscale encrypts the transport hop and Atuin's
+# records are end-to-end encrypted before they reach the server.
+sync_address = "http://framearch-juan.bonobo-fort.ts.net:18443"
+auto_sync = true
+
+# Enter runs the selected command; Tab copies it to the prompt for editing.
+enter_accept = true
+
+# The daemon backs sync, captured command output and Atuin Threads.
+search_mode = "daemon-fuzzy"
+
+[daemon]
+enabled = true
+autostart = true
+
+[pty_proxy]
+enabled = true
+
+[output]
+enabled = true
+
+[threads]
+# Capture is safe on the 18.28 client built from home/common.nix: it carries
+# upstream PR #4932 (pkgs/atuin-4917-threads-pool.patch) for the sidecar pool
+# exhaustion in atuinsh/atuin#4917. Stock 18.28 wedges the pool at boot here.
+enabled = true
+capture_tools = true
+
+[sync]
+mode = "full"

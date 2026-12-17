@@ -1,0 +1,139 @@
+From 24e1f4f5339fa9f3a576fb68a7216c017891f8e0 Mon Sep 17 00:00:00 2001
+From: JROtto5 <222316562+JROtto5@users.noreply.github.com>
+Date: Wed, 9 Dec 2026 20:12:31 -0500
+Subject: [PATCH] fix(threads): don't hold a sidecar connection across another
+ session's capture
+
+A session with no stored checkpoint has it read again inside the
+listener's SelectAll, once it changes after `since`. That read only
+makes progress while capture polls the listener, so a read that has
+taken its pool connection keeps it while capture warms another session
+up. With ten or more such sessions at daemon start, they hold the whole
+pool and warm-up waits for a connection forever.
+
+Run that read on its own task so it finishes, and returns its
+connection, whether or not the stream is polled.
+
+Fixes #4917
+---
+ .../src/harnesstools/session/mod.rs           | 13 +++-
+ .../src/session_capture/engine/mod.rs         | 75 +++++++++++++++++++
+ 2 files changed, 85 insertions(+), 3 deletions(-)
+
+diff --git a/crates/atuin-common/src/harnesstools/session/mod.rs b/crates/atuin-common/src/harnesstools/session/mod.rs
+index b66e3fa8ad0..5d96c44d917 100644
+--- a/crates/atuin-common/src/harnesstools/session/mod.rs
++++ b/crates/atuin-common/src/harnesstools/session/mod.rs
+@@ -12,7 +12,7 @@ use std::time::{Duration, SystemTime};
+ pub use checkpoint::Checkpoint;
+ use enum_dispatch::enum_dispatch;
+ pub use error::{CaptureError, MessageError, RuntimeError, WatchError};
+-use futures::{Stream, StreamExt, TryStreamExt};
++use futures::{FutureExt, Stream, StreamExt, TryStreamExt};
+ use jiff::Timestamp;
+ pub use model::{
+     Content, MessageId, ParentKind, Role, SessionEvent, SessionId, StopReason, TitleChange,
+@@ -269,8 +269,15 @@ pub trait Listener {
+                                     Some(_) => Some((session, from)),
+                                     None => {
+                                         let session = session.changed_after(since).await?;
+-                                        // An import may have stored it meanwhile.
+-                                        let from = checkpoint(&session.id()).await;
++                                        // An import may have stored it meanwhile. The read runs
++                                        // on its own task because the consumer doesn't poll this
++                                        // stream while it handles another session's line. Polled
++                                        // here, the read would keep its pool connection all that
++                                        // time, and the consumer may be waiting for one (#4917).
++                                        let (read, from) =
++                                            checkpoint(&session.id()).remote_handle();
++                                        tokio::spawn(read);
++                                        let from = from.await;
+                                         Some((session, from))
+                                     }
+                                 }
+diff --git a/crates/atuin-daemon/src/session_capture/engine/mod.rs b/crates/atuin-daemon/src/session_capture/engine/mod.rs
+index 3f50e9955a5..cf234970b5c 100644
+--- a/crates/atuin-daemon/src/session_capture/engine/mod.rs
++++ b/crates/atuin-daemon/src/session_capture/engine/mod.rs
+@@ -1121,6 +1121,81 @@ mod tests {
+         }
+     }
+ 
++    /// More sessions with nothing stored than the sidecar pool has connections are all captured:
++    /// reading the checkpoint of one that has just changed doesn't keep a connection while
++    /// capture warms another up (#4917).
++    #[rstest]
++    #[tokio::test]
++    async fn more_new_sessions_than_pool_connections_are_all_captured() {
++        use atuin_common::harnesstools::ccode::session::CcodeSessions;
++        use atuin_common::harnesstools::session::{Listener, Sessions};
++
++        const SESSIONS: usize = 24;
++        let root = tempfile::tempdir().unwrap();
++        let project = root.path().join("-work-proj");
++        std::fs::create_dir(&project).unwrap();
++        let ids: Vec<SessionId> = (0..SESSIONS).map(|n| SessionId::from(format!("s{n}"))).collect();
++        for id in &ids {
++            let line = serde_json::json!({
++                "type": "user", "uuid": format!("{id}-u1"), "parentUuid": null,
++                "sessionId": id.to_string(), "timestamp": "2026-09-18T10:00:01Z",
++                "message": {"role": "user", "content": "hi"},
++            });
++            std::fs::write(project.join(format!("{id}.jsonl")), format!("{line}\n")).unwrap();
++        }
++
++        let sink = Arc::new(sink().await);
++        let sessions = CcodeSessions::builder()
++            .root(root.path().to_path_buf())
++            .pool(BlockingPool::new(std::num::NonZeroUsize::MIN))
++            .build();
++        let listener = Sessions::listener(&sessions).unwrap();
++        let opened: Opened = Arc::default();
++        let checkpoint = {
++            let (sink, opened) = (sink.clone(), opened.clone());
++            move |id: &SessionId| {
++                let (sink, opened, id) = (sink.clone(), opened.clone(), id.clone());
++                async move {
++                    let from = checkpoint_of(&sink, HarnessKind::ClaudeCode, &id).await;
++                    opened.lock().insert(id, from);
++                    from
++                }
++            }
++        };
++        let events = Listener::events(listener, SystemTime::UNIX_EPOCH, checkpoint).map(|ev| {
++            ev.map(|ev| SessionEvent {
++                session: ev.session,
++                checkpoint: ev.checkpoint,
++                message: AnyMessage::Ccode(ev.message),
++            })
++        });
++        let run = capture(HarnessKind::ClaudeCode, &sink, events, &opened, UNTIMED_GRACE);
++        let check = async {
++            tokio::time::timeout(Duration::from_secs(30), async {
++                loop {
++                    let mut stored = 0;
++                    for id in &ids {
++                        let handle = handle_of(HarnessKind::ClaudeCode, id);
++                        // Pool timeouts too, while it is wedged.
++                        if let Ok(Some(_)) = sink.sidecar.checkpoint(&handle).await {
++                            stored += 1;
++                        }
++                    }
++                    if stored == SESSIONS {
++                        return;
++                    }
++                    tokio::time::sleep(Duration::from_millis(50)).await;
++                }
++            })
++            .await
++            .expect("capture never stored every session");
++        };
++        tokio::select! {
++            () = run => panic!("capture ended"),
++            () = check => {}
++        }
++    }
++
+     /// Against a real transcript: a checkpoint that still names its line resumes; one the file
+     /// was rewritten under, whatever the length of its first line, reads from the beginning.
+     #[rstest]

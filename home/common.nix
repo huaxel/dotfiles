@@ -12,6 +12,15 @@ let
   # `funes update` drifts from the pin — remove such a copy, do not update it.
   funes = pkgs.callPackage ../pkgs/funes.nix { };
   trufflehog-funes = pkgs.callPackage ../pkgs/trufflehog.nix { };
+
+  # atuin 18.28 daemon capture wedges its sidecar sqlite pool when many agent
+  # sessions already exist (atuinsh/atuin#4917), so every `atuin threads`
+  # command times out. pkgs/atuin-4917-threads-pool.patch is upstream PR #4932,
+  # which applies cleanly to the 18.28.0 tag. Drop the override once a release
+  # carries the fix.
+  atuin = pkgs.atuin.overrideAttrs (old: {
+    patches = (old.patches or [ ]) ++ [ ../pkgs/atuin-4917-threads-pool.patch ];
+  });
 in
 {
   # Home Manager is the sole Unix user-configuration owner.
@@ -232,6 +241,10 @@ in
   };
 
   # Shared Unix configuration paths.
+  # Shared Atuin client config. The sync server lives on framearch
+  # (nixos/framearch/atuin-server.nix); the per-machine encryption key under
+  # ~/.local/share/atuin/key is machine state and is never managed here.
+  home.file.".config/atuin/config.toml".source = ../config/atuin/config.toml;
   home.file.".config/nushell/config.nu".source = ../config/nushell/config.nu;
   home.file.".config/nushell/env.nu".source = ../config/nushell/env.nu;
   home.file.".config/nushell/login.nu".source = ../config/nushell/login.nu;

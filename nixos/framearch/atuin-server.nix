@@ -1,0 +1,169 @@
+# Atuin sync server for the tailnet, plus the Caddy edge and off-host backup.
+#
+# Clients on framearch, nixos-wsl and macbook sync E2EE records (shell history,
+# captured output and Atuin Threads) to this server. The server only stores
+# ciphertext records and account metadata; clients mint and keep the encryption
+# key (~/.local/share/atuin/key).
+#
+# Why Caddy on a fixed tailnet address instead of port 80/443: 80 is forwarded
+# to the Pi ingress (ai-stack.nix), 8443 is already published by `tailscale
+# serve` (to 127.0.0.1:4173), and the proxy binds only the Tailscale IPv4
+# address, so the service fails closed while the tailnet is down and is never
+# reachable on the LAN. Plain HTTP is deliberate: Tailscale already encrypts the
+# tailnet hop, Atuin's payloads are E2EE, and only the login exchange relies on
+# the transport. Put Caddy TLS in front if the threat model changes.
+#
+# First run: create the server-side account once after the unit is up
+# (open_registration is off):
+#   sudo -u atuin env ATUIN_CONFIG_DIR=/var/lib/atuin \
+#     ATUIN_DB_URI=sqlite:///var/lib/atuin/atuin.db \
+#     atuin-server admin user create --email you@example.com juan
+# then on each client:
+#   atuin login -u juan
+#   atuin key         # on an existing machine; paste it into `atuin login -k`
+{ config, lib, pkgs, ... }:
+
+let
+  dataDir = "/var/lib/atuin";
+  tailnetPort = 18443;
+
+  caddyfile = pkgs.writeText "atuin-Caddyfile" ''
+    {
+    	auto_https off
+    	admin off
+    	persist_config off
+    }
+
+    http://:${toString tailnetPort} {
+    	bind {$ATUIN_TAILNET_IP}
+    	reverse_proxy 127.0.0.1:8888
+    }
+  '';
+
+  # Resolve the tailnet address at start instead of hardcoding a 100.x IP:
+  # a re-enrolled node gets a new address and a hardcoded bind then fails
+  # silently or, worse, binds somewhere reachable by the LAN.
+  proxy = pkgs.writeShellScript "atuin-proxy" ''
+    set -eu
+    attempts=0
+    while [ "$attempts" -lt 30 ]; do
+      ip="$(${pkgs.tailscale}/bin/tailscale ip -4 2>/dev/null | ${pkgs.coreutils}/bin/head -1 || true)"
+      if [ -n "$ip" ]; then
+        export ATUIN_TAILNET_IP="$ip"
+        exec ${pkgs.caddy}/bin/caddy run --config ${caddyfile} --adapter caddyfile
+      fi
+      attempts=$((attempts + 1))
+      sleep 2
+    done
+    echo "Tailscale IPv4 address did not become available; not binding anywhere else" >&2
+    exit 1
+  '';
+in
+{
+  users.users.atuin = {
+    isSystemUser = true;
+    group = "atuin";
+    home = dataDir;
+  };
+  users.groups.atuin = { };
+
+  systemd.services.atuin-server = {
+    description = "Atuin sync server (E2EE history, output and threads)";
+    documentation = [ "https://docs.atuin.sh/main/self-hosting/" ];
+    wantedBy = [ "multi-user.target" ];
+    after = [ "network.target" ];
+    serviceConfig = {
+      User = "atuin";
+      Group = "atuin";
+      StateDirectory = "atuin";
+      StateDirectoryMode = "0770";
+      UMask = "0027";
+      Environment = [
+        "ATUIN_CONFIG_DIR=${dataDir}"
+        "ATUIN_HOST=127.0.0.1"
+        "ATUIN_PORT=8888"
+        "ATUIN_DB_URI=sqlite://${dataDir}/atuin.db"
+        "ATUIN_OPEN_REGISTRATION=false"
+      ];
+      ExecStart = "${pkgs.atuin}/bin/atuin-server start";
+      Restart = "on-failure";
+      RestartSec = 5;
+      # Hardening from the upstream systemd unit.
+      CapabilityBoundingSet = "";
+      AmbientCapabilities = "";
+      NoNewPrivileges = true;
+      ProtectHome = true;
+      ProtectSystem = "strict";
+      ProtectKernelTunables = true;
+      ProtectKernelModules = true;
+      ProtectControlGroups = true;
+      PrivateTmp = true;
+      PrivateDevices = true;
+      LockPersonality = true;
+    };
+  };
+
+  systemd.services.atuin-proxy = {
+    description = "Caddy reverse proxy for the Atuin sync server on the tailnet";
+    wantedBy = [ "multi-user.target" ];
+    after = [ "atuin-server.service" "tailscaled.service" ];
+    requires = [ "atuin-server.service" ];
+    wants = [ "tailscaled.service" ];
+    serviceConfig = {
+      DynamicUser = true;
+      StateDirectory = "atuin-proxy";
+      Environment = [
+        "HOME=/var/lib/atuin-proxy"
+        "XDG_CONFIG_HOME=/var/lib/atuin-proxy"
+        "XDG_DATA_HOME=/var/lib/atuin-proxy"
+      ];
+      ExecStart = proxy;
+      Restart = "on-failure";
+      RestartSec = 5;
+      NoNewPrivileges = true;
+      ProtectHome = true;
+      ProtectSystem = "strict";
+      RestrictAddressFamilies = [ "AF_INET" "AF_INET6" "AF_UNIX" ];
+      CapabilityBoundingSet = "";
+      AmbientCapabilities = "";
+    };
+  };
+
+  # Snapshot the SQLite database with its online backup API and ship the gzipped
+  # copy to lenovo-lola (lenovo-lola is the reachable headless home server;
+  # acerpepe was the original target but its TCP/22 is timing out). The DB
+  # contains only E2EE records and account metadata, so the backup never needs
+  # the clients' encryption keys.
+  systemd.services.atuin-backup = {
+    description = "Back up the Atuin server database to lenovo-lola";
+    after = [ "atuin-server.service" "network-online.target" ];
+    wants = [ "network-online.target" ];
+    serviceConfig = {
+      Type = "oneshot";
+      User = "juan";
+      SupplementaryGroups = [ "atuin" ];
+      UMask = "0077";
+      ExecStart = "${pkgs.bash}/bin/bash ${../../scripts/backup-atuin.sh}";
+      Environment = [
+        "PATH=${lib.makeBinPath [ pkgs.sqlite pkgs.gzip pkgs.openssh pkgs.coreutils ]}"
+      ];
+      ProtectSystem = "strict";
+      ProtectHome = "read-only";
+      PrivateTmp = true;
+      NoNewPrivileges = true;
+      ReadOnlyPaths = [ dataDir ];
+    };
+  };
+
+  systemd.timers.atuin-backup = {
+    description = "Daily backup of the Atuin server database";
+    wantedBy = [ "timers.target" ];
+    timerConfig = {
+      OnCalendar = "daily";
+      RandomizedDelaySec = "30m";
+      Persistent = true;
+      Unit = "atuin-backup.service";
+    };
+  };
+}
+

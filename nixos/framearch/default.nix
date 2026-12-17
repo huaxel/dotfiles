@@ -21,6 +21,8 @@ in
     # The ephemeral CI runner controller that serves the `aanbestedingen-ephemeral`
     # label, which is the only capacity `tenderpad`'s ci.yml accepts.
     ./runner-controller.nix
+    # Self-hosted Atuin sync server, Caddy tailnet edge, and off-host backup.
+    ./atuin-server.nix
   ];
 
   # Serving that label, i.e. restoring the CI capacity the Arch host had and the
