@@ -30,16 +30,29 @@ fi
 stamp="${ATUIN_BACKUP_STAMP:-$(date -u +%Y%m%dT%H%M%SZ)}"
 name="atuin-$stamp.db.gz"
 gzip -9 -c "$snapshot" > "$work/$name"
+digest=$(sha256sum "$work/$name" | awk '{print $1}')
 
 ssh_opts=(-o BatchMode=yes -o ConnectTimeout=10)
 # Remote login shells differ (acerpepe is Nushell, lenovo-lola is bash); invoke
 # bash explicitly so the same POSIX quoting works on either target.
 ssh "${ssh_opts[@]}" "$REMOTE" "bash -c 'mkdir -p ~/$REMOTE_DIR'"
 ssh "${ssh_opts[@]}" "$REMOTE" "bash -c 'cat > ~/$REMOTE_DIR/$name.tmp'" < "$work/$name"
+
+# Read the checksum of the arrived file back before it replaces anything: a
+# truncated or garbled upload must fail loudly, must never overwrite a good
+# snapshot that happens to share the name, and must not bump an older snapshot
+# out of the retention window.
+remote_digest=$(ssh "${ssh_opts[@]}" "$REMOTE" "bash -c 'sha256sum ~/$REMOTE_DIR/$name.tmp'" | awk '{print $1}')
+if [[ "$remote_digest" != "$digest" ]]; then
+    echo "backup-atuin: $REMOTE:$REMOTE_DIR/$name failed verification (local $digest, remote ${remote_digest:-missing})" >&2
+    ssh "${ssh_opts[@]}" "$REMOTE" "bash -c 'rm -f ~/$REMOTE_DIR/$name.tmp'" || true
+    exit 1
+fi
+
 ssh "${ssh_opts[@]}" "$REMOTE" "bash -c 'mv ~/$REMOTE_DIR/$name.tmp ~/$REMOTE_DIR/$name'"
 
 # Keep the newest $KEEP snapshots and drop stale partials older than an hour.
 ssh "${ssh_opts[@]}" "$REMOTE" "bash -c 'cd ~/$REMOTE_DIR && ls -1 atuin-*.db.gz | sort -r | tail -n +$((KEEP + 1)) | xargs -r rm --; find . -maxdepth 1 -name \"*.tmp\" -mmin +60 -delete'"
 
-echo "backup-atuin: wrote $REMOTE:$REMOTE_DIR/$name (keeping $KEEP)"
+echo "backup-atuin: wrote $REMOTE:$REMOTE_DIR/$name sha256 $digest (keeping $KEEP)"
 
