@@ -64,6 +64,13 @@
     "belgian-open-data": {
       "url": "https://data.vecture.be/mcp",
       "description": "Belgian official open data: dataset search across federal, Flemish, Brussels, Walloon and local publishers; Statbel, IRCEL air, VMM water/flood, DOV subsurface, KMI weather, Infrabel trains, Elia grid"
+    },
+    "atuin": {
+      "command": "atuin",
+      "args": [
+        "mcp"
+      ],
+      "description": "Search my own shell history, captured terminal output, and AI coding-agent thread transcripts (pi, claude-code, codex, vibe, opencode) across machines"
     }
   }
 }
