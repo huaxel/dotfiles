@@ -142,6 +142,16 @@
         }
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
           codexbar-cli = pkgs.callPackage ./pkgs/codexbar-cli.nix { };
+        }
+        # termctrl and browse are prebuilt agent tools pulled from npm platform
+        # packages; each derivation throws for systems it has no binary for.
+        // nixpkgs.lib.optionalAttrs
+        (builtins.elem pkgs.stdenv.hostPlatform.system [
+          "aarch64-darwin"
+          "x86_64-linux"
+        ]) {
+          termctrl = pkgs.callPackage ./pkgs/termctrl.nix { };
+          browse = pkgs.callPackage ./pkgs/browse.nix { };
         });
 
       # Evaluation-only helper: `nix flake check` validates it without

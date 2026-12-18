@@ -16,6 +16,15 @@ let
   # atuin patched for the thread-capture pool wedge and the server's request
   # body limit; pkgs/atuin.nix explains both.
   atuin = pkgs.callPackage ../pkgs/atuin.nix { };
+
+  # browse (real-browser driver for agents) and termctrl (PTY capture and TUI
+  # driving) pin upstream prebuilt npm artifacts; pkgs/browse.nix and
+  # pkgs/termctrl.nix carry the version, hashes and wrapper. Both ship
+  # binaries only for darwin-arm64 and linux-x64, so other systems skip them
+  # instead of throwing, and both are linked into ~/.local/bin below rather
+  # than installed into the profile, because Pi and OpenCode name that path.
+  browse = pkgs.callPackage ../pkgs/browse.nix { };
+  termctrl = pkgs.callPackage ../pkgs/termctrl.nix { };
 in
 {
   # Home Manager is the sole Unix user-configuration owner.
@@ -356,6 +365,17 @@ in
     source = config.lib.file.mkOutOfStoreSymlink
       "${config.home.homeDirectory}/dotfiles/bin/codex-rex";
   };
+  # Agent browser and terminal drivers. Pi's mcp.json and OpenCode's config
+  # both name ~/.local/bin/browse, so both live there like the other agent
+  # launchers; an installer copy at the same path is backed up by nix-switch.
+  # Only darwin-arm64 and linux-x64 have prebuilt binaries (see the pkgs
+  # files), so other systems get neither.
+  home.file.".local/bin/browse" = lib.mkIf
+    (builtins.elem pkgs.stdenv.hostPlatform.system [ "aarch64-darwin" "x86_64-linux" ])
+    { source = "${browse}/bin/browse"; };
+  home.file.".local/bin/termctrl" = lib.mkIf
+    (builtins.elem pkgs.stdenv.hostPlatform.system [ "aarch64-darwin" "x86_64-linux" ])
+    { source = "${termctrl}/bin/termctrl"; };
 
   # The owned launcher selects the canonical profile when unset. Clients
   # bypassing it still get this settings alias, not a complete profile mirror.
