@@ -982,7 +982,7 @@ section "power, memory, and scheduling"):
 | Arch | Here | Note |
 |---|---|---|
 | `cpupower.service` | `powerManagement.cpuFreqGovernor = "performance"` → `cpufreq.service` | Verified in the built unit: `cpupower frequency-set --governor performance`. The governor value is CachyOS's default; the live Arch `/etc/default/cpupower` needs root, so it was not read back. |
-| `earlyoom.service` | `services.earlyoom.enable` | Generates `EARLYOOM_ARGS=-m10 -r3600 -s10`, nixpkgs' upstream defaults. Arch's own thresholds live in `/etc/default/earlyoom` on `@` and were likewise not read. |
+| `earlyoom.service` | `services.earlyoom.enable` with `freeSwapThreshold = freeSwapKillThreshold = 100` | Initially the nixpkgs upstream defaults (`-m10 -r3600 -s10`). On 2026-12-18 the swap leg never fired while GPU TTM held 47.6 GiB and swap stayed 47 GB free, so the kernel killed ten bystanders; the swap minimum is now 100% (always satisfied) so free memory alone triggers the kill. Arch's own thresholds live in `/etc/default/earlyoom` on `@` and were likewise not read. |
 | `ananicy-cpp.service` | `services.ananicy` + `pkgs.ananicy-cpp` + `pkgs.ananicy-rules-cachyos` | The rules package is the CachyOS set, not the generic one: `niri` is in the parsed output. |
 
 `systemd.oomd.enable = false` goes with earlyoom. Two OOM managers apply the

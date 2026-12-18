@@ -191,7 +191,22 @@ in
   # systemd-oomd does the same job against different thresholds, and two
   # managers kill different processes for the same pressure, so only one stays
   # enabled. Arch ran earlyoom.
-  services.earlyoom.enable = true;
+  #
+  # earlyoom acts only when free memory AND free swap are both below their
+  # minimums, and its -s/-S parsing keeps min() of the two, so no extraArgs can
+  # raise the swap leg. Here the large allocation is GPU memory from the amdgpu
+  # TTM pool: unreclaimable, not swappable, not charged to any process's RSS.
+  # On 2026-12-18 a Qwen4 load beside a llama-perplexity run held 47.6 GiB of
+  # TTM while zram swap was still 47 GB free, so earlyoom never fired and the
+  # kernel OOM killer killed ten bystander processes (llama-perplexity, nix,
+  # python3, ...). Setting the swap minimum to 100% makes
+  # `SwapFreePercent <= threshold` always true, so the memory leg alone decides:
+  # SIGTERM at 10% MemAvailable, SIGKILL at 5%, highest oom_score first.
+  services.earlyoom = {
+    enable = true;
+    freeSwapThreshold = 100;
+    freeSwapKillThreshold = 100;
+  };
   systemd.oomd.enable = false;
 
   # ananicy-cpp with the CachyOS rule set, which is the pair Arch ran: the
@@ -344,6 +359,9 @@ in
 
   security.polkit.enable = true;
   security.rtkit.enable = true;
+
+  # Passwordless sudo for the wheel group on this personal workstation.
+  security.sudo.wheelNeedsPassword = false;
 
   # Root's own shell history is not part of the Home Manager profile.
   programs.bash.completion.enable = true;
