@@ -1,6 +1,6 @@
 # Interactive browser handoff in Rex
 
-Use an available backend on the intended host and load its `terminal-browser` or `rex-ladybird` skill. Honor a browser named by the user. Plain document fetches and tests that specifically require a headless browser don't need a Rex pane.
+Use an available backend on the intended host and load its `terminal-browser` skill. Honor a browser named by the user. Ladybird in a Rex pane has no skill: the module is `~/projects/rex-extensions/extensions/rex-ladybird` and its CLI is `ladyctl`. Plain document fetches and tests that specifically require a headless browser don't need a Rex pane.
 
 ## Headless Linux
 

@@ -32,7 +32,6 @@ Auto-routed (the model may load these on its own):
 - **prove-it:** replace assurances with reproducible empirical or formal checks, stating assumptions, scope, and remaining gaps.
 - **state-machine-audit:** reconstruct hidden lifecycles, transitions, and invalid states from code; audit before proposing structural changes.
 - **dream:** maintain Pi memory; correct entries against logs and refresh the wiki.
-- **rex-ladybird:** open, switch, and inspect pages in the Ladybird pane, by hand (`ctrl+b`) or from an agent (`ladyctl`, `rex do`).
 - **worktrees:** isolate tasks with Worktrunk and optionally launch a program or agent in a Rex tab or pane at the verified checkout. Use the existing Rex skill for terminal-only tasks.
 - **socratic-tutor:** run a real tutoring session (diagnostic, skill map at levels 0-5, spaced review, final assessment) when the user asks to be taught, quizzed, or drilled to mastery. One-off "explain X" questions are answered directly.
 
@@ -87,6 +86,7 @@ Removed for redundancy with the current model or a missing capability, judged on
 
 - `adversarial-review`, `simplify-diff`, `blast-radius`: folded into `code-review` modes. `benchmark-checklist`: folded into `prove-it` ([evidence design](prove-it/references/evidence.md)). Both pilots above found no advantage over the no-skill baseline; their fixtures and receipts stay as historical records.
 - `systematic-debugging`: default model behavior; its one distinctive rule (test the assumption two failed fixes share) moved to the shared `AGENTS.md`.
+- `rex-ladybird`: duplicated `terminal-browser`, which `AGENTS.md` already names as the interactive browser, and half its content was human keybindings that belong to the module. Ladybird is still available through `ladyctl` and the `rex-extensions` module; it just has no agent skill.
 - `knap`, `defuddle`, `obsidian-headless`: their CLIs are not installed. `web-perf`: its `chrome-devtools` MCP server is no longer configured. `json-canvas`, `obsidian-markdown`, `obsidian-bases`: public format specs the model already knows, and the vault has no `.base` or `.canvas` files.
 
 Pi’s `pi/agent/settings.json` excludes the synced docs connector, Claude browser/computer-use connectors, Google Workspace connector, Claude memory import, and morning-brief workflow. They depend on capabilities not present in the current Pi setup. Their vendor files remain available to other harnesses. It also excludes the synced research, internal-comms, teaching, and artifact-theming skills, plus `pptx`: these either need a subagent or artifact capability Pi lacks, or never routed in 90 days of recorded Pi sessions while costing the most description budget. These exclusions are a capability and routing profile, not dynamic tool detection; revisit them if Pi gains the required integrations or the work recurs. The exclusion of the synced `web-artifacts-builder` path is retained for older hydrated checkouts; fresh hydration omits that copy, and the top-level adaptation is explicit-only (`/skill:web-artifacts-builder`). A project can explicitly enable an exact skill path with Pi’s `+path` resource override when appropriate.
