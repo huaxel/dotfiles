@@ -1,15 +1,5 @@
 [
   {
-    "timestamp": "2026-11-02T20:30:28.405Z",
-    "version": "1.5.0",
-    "kind": "uncaught_exception",
-    "message": "ENOSPC: no space left on device, write",
-    "stack": "Error: ENOSPC: no space left on device, write",
-    "sessionFile": "/home/juan/dotfiles/pi/agent/sessions/2026-11-02T20-02-31-634Z_01a19ddb-3650-7425-8d9a-bb5afa14ee62.jsonl",
-    "cwd": "/home/juan/project-atom",
-    "notified": true
-  },
-  {
     "timestamp": "2026-11-02T20:30:39.881Z",
     "version": "1.4.0",
     "kind": "uncaught_exception",
@@ -47,6 +37,16 @@
     "stack": "TimeoutError: The operation was aborted due to timeout\n    at new DOMException (node:internal/per_context/domexception:76:18)\n    at Timeout._onTimeout (node:internal/abort_controller:210:9)\n    at listOnTimeout (node:internal/timers:685:17)\n    at process.processTimers (node:internal/timers:618:7)",
     "sessionFile": "/home/juan/dotfiles/pi/agent/sessions/2026-12-02T17-15-11-781Z_01a237c0-cc24-73d9-b26e-5ff9676f0b5e.jsonl",
     "cwd": "/home/juan/dotfiles",
+    "notified": true
+  },
+  {
+    "timestamp": "2026-12-18T06:57:14.988Z",
+    "version": "1.10.0",
+    "kind": "terminal_lost",
+    "message": "write EIO",
+    "stack": "Error: write EIO\n    at WriteWrap.onWriteComplete [as oncomplete] (node:internal/stream_base_commons:51:19)",
+    "sessionFile": "/Users/juanbenjumea/dotfiles/pi/agent/sessions/2026-12-18T06-57-03-012Z_01a287f0-9e24-749a-bafa-bc1310fbc5d0.jsonl",
+    "cwd": "/Users/juanbenjumea",
     "notified": true
   }
 ]
