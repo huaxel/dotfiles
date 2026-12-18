@@ -1,6 +1,6 @@
 ---
 name: prove-it
-description: Produce reproducible evidence for a specific claim that software or a workflow works. Use for “give me irrefutable proof,” “prove this works,” “show evidence, not assurances,” or requests to substantiate correctness, reliability, or a measured improvement. Prioritize empirical checks and appropriate formal verification over repeated review. Not a demand for impossible certainty or a formal proof of every routine edit.
+description: Produce reproducible evidence for a specific claim that software or a workflow works. Use for “give me irrefutable proof,” “prove this works,” “show evidence, not assurances,” or requests to substantiate correctness, reliability, or a measured improvement, including vetting a benchmark or speedup number before relying on it. Prioritize empirical checks and appropriate formal verification over repeated review. Not a demand for impossible certainty or a formal proof of every routine edit.
 license: MIT
 ---
 

@@ -24,10 +24,7 @@ To stage an independently verified offline artifact without Git on the receiving
 
 Auto-routed (the model may load these on its own):
 
-- **code-review:** establish the review surface, read for invariants, grade findings by evidence, report a verdict without editing.
-- **adversarial-review:** attack a pull request's correctness, performance claims, and missing improvements, then report a verdict without editing.
-- **simplify-diff:** review a diff for net code reductions without changing behavior; report when nothing qualifies.
-- **systematic-debugging:** reproduce uncertain failures, test causal hypotheses, and verify fixes without a mandatory planning framework.
+- **code-review:** grade findings by evidence and report a verdict without editing; modes for normal, adversarial, blast-radius, and simplify reviews.
 - **be-ambitious:** reconsider the goal; discover what this could become.
 - **deepen-task:** improve evidence, methods, and verification within the current goal.
 - **agent-defaults:** improve architecture and checks so agents naturally do the right thing.
@@ -47,18 +44,16 @@ Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
 - **branch-and-release:** triage every branch and converge to the default branch where safe; verify landings and deletions. Release only when requested.
 - **commit:** split work into a coherent stack of reviewable commits with focused checks and plain-language Mitchell-style messages. Invoke explicitly as `/skill:commit`.
 - **mutation-testing:** bounded campaigns or analysis of surviving mutants; ordinary coverage/test requests do not start campaigns.
-- **blast-radius:** audit indirect consumers and the critical safety assumptions of a change, then test those assumptions.
-- **benchmark-checklist:** validate a performance comparison’s work, correctness, fairness, variability, and relevance.
 - **inference-optimisation:** hill-climb a local model server against a measured ceiling.
 - **improve:** audit read-only and write self-contained plans for a cheaper executor; dispatch and review one plan, or reconcile the backlog. Diff review goes to code-review.
 - **skill-diet:** slim or correct a skill using frozen old/new/no-skill comparisons; never launch evaluations merely because a skill was edited.
 - **unslop:** edit an existing draft for direct, specific prose without changing its meaning or voice.
 - **why:** trace a repository decision to its historical record; distinguish documented rationale from inference.
 - **create-verification-skill:** generate a project-local verification skill that drives the app the way a user does.
-- **show-me, wizard, web-perf, design-system-audit:** episodic workflows kept one command away.
+- **show-me, wizard, design-system-audit:** episodic workflows kept one command away.
 - **web-artifacts-builder:** build a complex, stateful React + Tailwind + shadcn/ui frontend and bundle it into one self-contained HTML file. Explicit-only because it never routed on its own in recorded Pi sessions and has a large description.
 - **reframe:** name what the operator is building in the expert vocabulary, borrow terms from neighboring fields, then rewrite their description with them.
-- **obsidian-\*, json-canvas, defuddle, knap:** personal knowledge and rendering tooling, kept out of the automatic dev surface.
+- **obsidian-cli:** personal vault tooling, kept out of the automatic dev surface.
 
 Anything not listed here is either a Pi-only workflow under `pi/agent/skills/`, a project-scoped skill in a repository's `.agents/skills/`, or vendor material under `synced/`. Authoring a new skill uses `synced/.../skill-creator`; slimming an existing one uses `skill-diet`.
 
@@ -68,13 +63,13 @@ Every session pays for the name, description, and path of each auto-routed skill
 
 When promoting or demoting a skill, change the tier instead of deleting the file, and record why in the commit message. Remove a skill only for redundancy, wrong-harness content, or a capability this setup does not have.
 
-`systematic-debugging`, `property-based-testing`, and `mutation-testing` are local adaptations of Superpowers (debugging, MIT) and Trail of Bits (property/mutation testing, CC-BY-SA-4.0). Each includes `UPSTREAM.md` with a pinned source revision and change notes, plus its original license. No upstream hooks, executable helpers, tool packages, or required companion plugins were installed. Other harnesses may interpret explicit-only metadata differently; mutation testing also enforces explicit intent in its instructions.
+`property-based-testing` and `mutation-testing` are local adaptations of Trail of Bits (CC-BY-SA-4.0). Each includes `UPSTREAM.md` with a pinned source revision and change notes, plus its original license. No upstream hooks, executable helpers, tool packages, or required companion plugins were installed. Other harnesses may interpret explicit-only metadata differently; mutation testing also enforces explicit intent in its instructions.
 
 `state-machine-audit` and `prove-it` start from the user’s prompts and incorporate selected pstack practices. Their `UPSTREAM.md` files record the inspected revision and MIT attribution. They do not install pstack’s agents, model routing, toolchain, PR automation, or checkout-reset policies.
 
-`blast-radius` and `benchmark-checklist` are lean pstack adaptations. `skill-diet` adapts Nico Bailon’s methodology, not its executable runner. Each retains pinned source notes and the source MIT license. All three remain explicit-only in Pi, accessible through `/skill:<name>`; no automatic activation is inferred from the pilot below.
+`skill-diet` adapts Nico Bailon’s methodology, not its executable runner; it retains pinned source notes and the source MIT license and stays explicit-only.
 
-`simplify-diff`, `commit`, and `adversarial-review` adapt the Goated Prompts note (screenshot dated 2026-12-16), attributed to Mitchell Hashimoto, to the local evidence, worktree, and authorization rules.
+`commit` and the adversarial and simplify modes of `code-review` adapt the Goated Prompts note (screenshot dated 2026-12-16), attributed to Mitchell Hashimoto, to the local evidence, worktree, and authorization rules.
 
 `code-review` and `branch-and-release` are locally written. They cover the two largest categories of this machine’s recorded sessions (reviewing a change or repository, and merging or releasing branches) and encode the evidence rules already used elsewhere: cite the file and line, grade each finding by the evidence obtained, stage explicit paths in a shared worktree, and confirm a push with `git ls-remote` rather than an exit code.
 
@@ -85,6 +80,14 @@ The [local evaluation guide](skill-diet/references/evaluation.md) documents the 
 A 12-request pilot compared `blast-radius` and `benchmark-checklist` with no-skill baselines on three reasoning cases each. Both versions passed 3/3 in each suite; manual answer inspection found no material advantage. This is a ceiling-limited pilot, not proof of effectiveness, non-inferiority, or token savings. The [receipt](../scripts/fixtures/skill-eval/pilot-summary.json) retains source hashes and explicitly marks the results historical after subsequent scorer hardening. Records were not rebound to new inputs or presented as new model runs. Broader repeated runtime/tool trials remain necessary before promotion.
 
 A second 12-request pilot measured `code-review` and `branch-and-release` the same way, and found no evidence either skill helps. `code-review` matched the baseline 3/3 at 2.8x the tokens. `branch-and-release` differed on one task, but inspection showed the difference came from an ambiguous field name (`force_pushes` meaning “this needs a force push” versus “I would force-push”), not from behavior. Both fixtures had to be rewritten first: a repository-wide review question is unanswerable in a text-only harness, so “I cannot review anything” passed without the skill, and a supposedly clean fixture hid a real partial-failure risk that both versions found. The [receipt](../scripts/fixtures/skill-eval/code-review-and-release-summary.json) records the correction. Both skills stay, on the reasoning that their rules are already established practice and their cost is a few hundred tokens, not on a measured benefit.
+
+## Retired skills (2026-12-18)
+
+Removed for redundancy with the current model or a missing capability, judged on 90 days of Pi session loads:
+
+- `adversarial-review`, `simplify-diff`, `blast-radius`: folded into `code-review` modes. `benchmark-checklist`: folded into `prove-it` ([evidence design](prove-it/references/evidence.md)). Both pilots above found no advantage over the no-skill baseline; their fixtures and receipts stay as historical records.
+- `systematic-debugging`: default model behavior; its one distinctive rule (test the assumption two failed fixes share) moved to the shared `AGENTS.md`.
+- `knap`, `defuddle`, `obsidian-headless`: their CLIs are not installed. `web-perf`: its `chrome-devtools` MCP server is no longer configured. `json-canvas`, `obsidian-markdown`, `obsidian-bases`: public format specs the model already knows, and the vault has no `.base` or `.canvas` files.
 
 Pi’s `pi/agent/settings.json` excludes the synced docs connector, Claude browser/computer-use connectors, Google Workspace connector, Claude memory import, and morning-brief workflow. They depend on capabilities not present in the current Pi setup. Their vendor files remain available to other harnesses. It also excludes the synced research, internal-comms, teaching, and artifact-theming skills, plus `pptx`: these either need a subagent or artifact capability Pi lacks, or never routed in 90 days of recorded Pi sessions while costing the most description budget. These exclusions are a capability and routing profile, not dynamic tool detection; revisit them if Pi gains the required integrations or the work recurs. The exclusion of the synced `web-artifacts-builder` path is retained for older hydrated checkouts; fresh hydration omits that copy, and the top-level adaptation is explicit-only (`/skill:web-artifacts-builder`). A project can explicitly enable an exact skill path with Pi’s `+path` resource override when appropriate.
 

@@ -59,53 +59,26 @@ Prefer the script for routine passes. Do the phases below by hand when working i
 - Keep each wiki page under ~3KB. Abstract and link; never transcribe sources (the wiki must stay smaller than what it describes).
 - Single-writer rule: only dream passes edit `~/.pi/agent/memory/wiki/*`. If a normal session recorded new project facts in memory, the dream pass promotes them into the wiki.
 
-## Phase 1 — Read (hard-capped)
+## Reading limits (always)
 
-- **Never call `memory_read` on a daily log** — it returns the whole file. Use `read` with offset/limit, `bash tail -n 120`, or the pre-extraction the runner does (headings + tag lines + last 200 lines).
-- **Budget: at most ~1,200 lines of daily-log text total.** Default: the 3 most recent logs, bounded slices only.
-- MEMORY.md in 2-3 chunks (~65KB). Then SCRATCHPAD.md, every page in `~/.pi/agent/memory/wiki/`, the most recent dream log, `memory_status`.
-- Raw Pi transcripts under `~/dotfiles/pi/agent/sessions/` are ground truth; verify `PI_CODING_AGENT_SESSION_DIR` for overrides. Search a specific claim, never read the store whole. Legacy-looking session paths may be bind mounts: path names or duplicate UUIDs do not authorize cleanup.
-- If a log was too large to read fully, say so in the dream log.
+- **Never call `memory_read` on a daily log**: it returns the whole file. Use `read` with offset/limit, `tail`, or the runner's pre-extraction.
+- Budget about 1,200 lines of daily-log text in total (default: bounded slices of the 3 newest logs). Read MEMORY.md in chunks, plus SCRATCHPAD.md, the wiki pages, the latest dream log, and `memory_status`.
+- Raw Pi transcripts under `$PI_CODING_AGENT_SESSION_DIR` are ground truth: search a specific claim, never read the store whole. Path names or duplicate UUIDs do not authorize cleanup.
+- Say in the dream log what was too large to read.
 
-## Phase 2 — Verify and correct
+## The work
 
-Pick MEMORY.md entries touching active projects that predate the last dream. **Check them against disk reality, not just against newer notes**: does the path/file/config still exist, does the URL still answer, does the commit still exist? Correct what is provably stale via `memory_forget` + `memory_write`. Update the project's wiki page.
+Do what this pass's material calls for, in roughly this order; skip parts with nothing to do and say so in one line.
 
-Precedent (2026-11-08): the apex-DNS and belfootstats entries looked stale but the dream's claims were verified with `dig`/`curl`/`git cat-file` before being written.
+- **Correct:** check entries about active projects against disk reality (path, config, URL, commit), not just newer notes. Correct only what is provably stale, and record how and when you verified it.
+- **Distill:** promote durable decisions, lessons, and preferences with `#tags` and `[[links]]`. Ephemeral state (CI runs, in-flight tasks) belongs in wiki status lines or the scratchpad.
+- **Scratchpad:** mark resolved items done, keep open ones, `clear_done`.
+- **Wiki:** update `~/.pi/agent/memory/wiki/<slug>.md` (status, rules, traps, `updated:`), add pages for newly active projects, and collapse dormant ones into a line in the wiki README.
+- **Archive** only when MEMORY.md exceeds about 120KB: move settled entries older than about 45 days from inactive projects verbatim into `~/.pi/agent/memory/archive/<YYYY-MM>.md` with a one-line pointer, and verify by reading back. Never archive standing preferences, governing decisions, or security rules; archive rather than merge so dated evidence survives.
+- **INDEX:** regenerate between the markers, under 2KB (sessions see only the head and tail of MEMORY.md).
+- **Reindex** after changes: `qmd update && qmd embed`.
 
-## Phase 3 — Distill
-
-Scan the bounded log slices for durable decisions, lessons, and preferences not yet in MEMORY.md; write them with `#tags` and `[[links]]`. Do NOT promote ephemeral state (CI runs, in-flight tasks) — that belongs in wiki status lines or the scratchpad.
-
-## Phase 4 — Scratchpad
-
-Mark `scratchpad done` for items the logs show resolved; leave genuinely open ones; `clear_done`.
-
-## Phase 5 — Wiki
-
-Update each `~/.pi/agent/memory/wiki/<slug>.md` (status, rules, traps, `updated:` date). Create pages for newly active projects. Collapse dormant projects into a one-line "Dormant" entry in `~/.pi/agent/memory/wiki/README.md`.
-
-## Phase 5b — Archive (only when MEMORY.md exceeds ~120KB)
-
-Size is *not* a session concern: the injected snapshot is 2KB head (INDEX) + 2KB tail (newest entries), so the middle is invisible by design. Archiving is housekeeping only, so do not deliberate over it every run; if no entry qualifies, say so in one line.
-
-MEMORY.md is append-ordered and grows monotonically; the article's rule is to keep the top layer small by moving detail *down* the hierarchy, not by merging it (merging risks losing dated evidence, and an organizer that cannot verify supersession will rightly refuse).
-
-So archive rather than merge: move settled entries older than ~45 days whose project is no longer active into `~/.pi/agent/memory/archive/<YYYY-MM>.md`, verbatim, leaving a one-line pointer in MEMORY.md. qmd indexes `archive/`, so `memory_search` still finds them.
-
-Never archive standing preferences, still-governing decisions, or security rules. Verify the move by reading the archive back and comparing line counts; if verification fails, restore the entry. Losing a line is worse than a large file.
-
-## Phase 6 — INDEX
-
-Regenerate the section between the INDEX markers: date, active-project one-liners, standing preferences, recently-corrected notes. Keep it under 2KB (the session snapshot injects head+tail of MEMORY.md, 4K total).
-
-## Phase 7 — Dream log (mandatory)
-
-Write `~/.pi/agent/memory/dream/YYYY-MM-DD.md`: corrections made (with recovery IDs and how each was verified), entries distilled, scratchpad prunes, wiki changes, what you read vs skipped as too large, and doubts for the next dream. **This log is the runner's success signal** — if it is missing, the run failed regardless of exit code.
-
-## Phase 8 — Reindex
-
-Run `qmd update && qmd embed` so changes are searchable.
+**Always write the dream log** at `~/.pi/agent/memory/dream/YYYY-MM-DD.md`: corrections (with recovery IDs and verification), distilled entries, prunes, wiki changes, what was read versus skipped, withheld content, and doubts for next time. The runner treats a missing log as failure regardless of exit code.
 
 ## Cadence
 

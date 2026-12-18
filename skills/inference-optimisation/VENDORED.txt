@@ -10,5 +10,7 @@ local_changes:
   unquoted variable into the bench.py argument list (SC2086). An empty BENCH_FLAGS
   still passes no arguments.
   Both keep the repository shellcheck gate green without suppressing a finding.
+  SKILL.md (2026-12-18): ground rule 2 and the plateau rule state principles and
+  defer numeric defaults to references/methodology.md instead of fixed thresholds.
   Re-apply after any re-sync from upstream, then delete this note once upstream
   carries the same fix.

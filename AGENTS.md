@@ -18,6 +18,7 @@ Shared defaults across projects and harnesses. Follow project instructions for l
 ## Engineering
 
 - Verify assumptions against code, tests, or primary sources; label uncertainty.
+- Debug by reproducing first and testing one hypothesis at a time. When two failed fixes share an assumption, test that assumption directly before trying a third.
 - In experimental systems, prefer clean forward design—skip compatibility layers, deprecated paths, or migration shims unless required by project instructions or known consumers.
 - In private experiments, note data provenance and unresolved redistribution rights without blocking work; enforce privacy/access limits and resolve before publishing.
 - Prefer invariants and safe APIs, then deterministic checks, then concise guidance; reserve human review for residual judgment.

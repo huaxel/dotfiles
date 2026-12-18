@@ -36,6 +36,8 @@ Before rerunning a formal check, confirm its actions, guards, and atomic boundar
 
 For performance or reliability claims, identify the real workload, baseline, metric, and limiting resource. Compare like with like; repeat runs, disclose variability, and account for caches, warmup, errors, load, and omitted work. A faster isolated function may not improve the end-to-end path. Hold out evaluation data when selection or tuning could bias the result.
 
+Before trusting a number, check that the work happened (requests reached the target, async work was awaited, results were consumed), that failures were counted separately rather than as fast throughput, and that the number is plausible against hardware limits and Amdahl's law. Alternate A/B order and keep per-run observations; a gap inside the noise is inconclusive, not a win, and no significant difference does not prove equivalence. Do not average percentiles. Conclude faster, slower, no measurable difference, or inconclusive for the specific workload.
+
 Use the least elaborate evidence record that preserves the claim, exact check, observed result, and limitations. Scale the method to the consequence of being wrong.
 
 Model correspondence, broken-variant checks, and rerunnable verification are informed by pstack; see [source notes](../UPSTREAM.md).

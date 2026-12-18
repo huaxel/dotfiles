@@ -16,8 +16,8 @@ Each task has an `id`, `prompt`, and nonempty `expected` JSON fields. The grader
 
 ```bash
 python3 skills/skill-diet/scripts/skill_eval.py freeze \
-  scripts/fixtures/skill-eval/blast-radius.json \
-  /tmp/blast-radius-pilot \
+  scripts/fixtures/skill-eval/code-review.json \
+  /tmp/code-review-pilot \
   --provider "$PI_PROVIDER" --model "$PI_MODEL"
 ```
 
@@ -26,9 +26,9 @@ Freeze performs no inference. It captures the task spec, model identifier, all s
 ## Explicit execution budget
 
 ```bash
-python3 skills/skill-diet/scripts/skill_eval.py run /tmp/blast-radius-pilot \
+python3 skills/skill-diet/scripts/skill_eval.py run /tmp/code-review-pilot \
   --allow-model-calls --max-calls 6 --timeout 90
-python3 skills/skill-diet/scripts/skill_eval.py score /tmp/blast-radius-pilot
+python3 skills/skill-diet/scripts/skill_eval.py score /tmp/code-review-pilot
 ```
 
 The sample pilot is three tasks × two versions × one repetition. These calls consume the selected account’s normal inference quota. Execution is serial, alternates versions within cases, and has a per-call timeout and output bound. A failed request stops the run and retains partial evidence. The scorer then fails closed; no automatic retry or resume occurs.

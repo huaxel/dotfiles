@@ -79,11 +79,7 @@ Report progress as a percentage of the practical ceiling. If the user's target i
 ## 2. Ground rules (non-negotiable)
 
 1. **One change per experiment.** Give each its own config file. Derive new configs from the current best.
-2. **Control for noise.** Run-to-run noise is typically ±5–10%.
-   - Take ≥6 decode samples per run and use the median.
-   - Run controls on both sides of each candidate: control, candidate, control.
-   - Accept only if the candidate beats both neighbouring controls on its target metric and regresses nothing by more than ~3%.
-   - Repeat any single surprising win.
+2. **Control for noise.** Run-to-run noise is often larger than the effect you are chasing. Use repeated samples, a fixed prompt panel, and controls on both sides of each candidate; accept a candidate only if it beats its neighbouring controls without regressing other metrics beyond noise, and repeat any surprising win. Default sample counts and thresholds are in `references/methodology.md`; adjust them to the measured noise on this machine and say so.
 3. **Keep the environment fixed.** Stay on AC power, on a fixed performance profile, with an idle host and no other GPU jobs.
    - Make the harness refuse to run otherwise.
    - Record the state at the end of each run, and void the run if it changed.
@@ -142,7 +138,7 @@ Cheapest first; see `references/levers.md` for evidence.
 
 ### Plateau
 
-Declare a plateau when three consecutive levers land inside noise. Write a STATUS section in `PLAN.md` with:
+Declare a plateau when successive levers keep landing inside noise (three in a row is a reasonable default). Write a STATUS section in `PLAN.md` with:
 
 - best numbers vs baseline vs ceiling;
 - what limits further gains, with evidence;
