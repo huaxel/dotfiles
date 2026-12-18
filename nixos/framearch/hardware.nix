@@ -70,13 +70,17 @@ in
 
   # Strix Halo exposes system memory to the iGPU as GTT. The default guard band
   # (~50% of RAM) silently caps usable VRAM, which shows up as model-load
-  # failures rather than an error. These are the values CachyOS booted with:
-  # no GTT cap and 52 GiB of TTM pages (13631488 * 4 KiB).
+  # failures rather than an error. These are the values CachyOS booted with,
+  # except TTM pages: 52 GiB of 62 GiB left the OS almost nothing, and on
+  # 2026-12-18 the driver first returned -ENOMEM from amdgpu_gem_va_update_vm
+  # and then hung every VM update in amdgpu_sa_bo_new until a reboot.
+  # 44 GiB (11534336 * 4 KiB) keeps a 30.6 GiB peak model plus draft context
+  # comfortably inside GTT and leaves ~18 GiB for the OS.
   boot.kernelParams = [
     "amdgpu.gttsize=-1"
     "amdgpu.noretry=0"
-    "ttm.pages_limit=13631488"
-    "ttm.page_pool_size=13631488"
+    "ttm.pages_limit=11534336"
+    "ttm.page_pool_size=11534336"
     "iommu=pt"
     "nowatchdog"
   ];
