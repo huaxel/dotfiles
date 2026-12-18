@@ -17,6 +17,8 @@ description: Use Worktrunk (wt) to create and manage isolated Git checkouts for 
 
 Moving a checkout breaks absolute paths in virtualenvs and similar; see [relocating checkouts](references/relocation.md).
 
+Rift snapshot workspaces are an experimental, opt-in alternative for a Rift-initialized repo; they are not Git worktrees and have no shared refs or branch protection. Use them only when the user asks or the repo is already using Rift, follow [Rift snapshot workspaces](references/rift.md) for safety checks, and keep `wt` as the default. Never mix Rift and `wt` checkouts in one repo without the user's decision.
+
 ## Launch or hand off in Rex
 
 Use the `rex` skill. Both CLIs must act on the same host's filesystem. Launch with the argument vector after `--` (`rex window new … -c "$checkout" -- PROGRAM ARG` or `rex split …`) instead of typing into a shell, record the returned block ID, and confirm startup with `rex capture`. If Rex is unavailable, report the checkout path.

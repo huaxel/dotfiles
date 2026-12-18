@@ -64,6 +64,9 @@ check-rex:
     for test in config/rex/dotfiles-worktrunk/test/*_test.lua; do
         luajit "$test"
     done
+    for test in config/rex/dotfiles-rift/test/*_test.lua; do
+        luajit "$test"
+    done
     bash scripts/tests/rex-worktrunk.test.sh
 
 # Public/fork-safe variant: full gate, but validate only encrypted metadata.

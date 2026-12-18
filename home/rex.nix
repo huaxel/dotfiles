@@ -17,5 +17,7 @@
       (builtins.readFile ../config/rex/dotfiles-worktree-config.lua);
     ".config/rex/dotfiles-worktrunk/init.lua".source = ../config/rex/dotfiles-worktrunk/init.lua;
     ".config/rex/dotfiles-worktrunk/LICENSE".source = ../config/rex/dotfiles-worktrunk/LICENSE;
+    ".config/rex/dotfiles-rift-config.lua".source = ../config/rex/dotfiles-rift-config.lua;
+    ".config/rex/dotfiles-rift/init.lua".source = ../config/rex/dotfiles-rift/init.lua;
   };
 }

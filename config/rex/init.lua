@@ -1,5 +1,6 @@
 -- Shared worktree actions; Mac-only extensions are loaded by the Mac config.
 require("dotfiles-worktree-config").setup()
+require("dotfiles-rift-config").setup()
 
 -- Pi reports its non-default directories before the session UUID. Keep the
 -- built-in rule for default installations; trust only our two fixed paths here.

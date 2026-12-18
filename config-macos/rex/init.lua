@@ -1,4 +1,5 @@
 require("dotfiles-worktree-config").setup()
+require("dotfiles-rift-config").setup()
 
 local function terminal_cwd(block_id)
   local creator = "com.superlogical.terminal"

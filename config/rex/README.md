@@ -12,6 +12,17 @@ Home Manager installs the same native Worktrunk picker on Macbook, Framearch, Ar
 
 The remove picker never runs project hooks or passes force flags. Worktrunk refuses dirty checkouts. It can remove a **clean** unmerged checkout, but keeps its branch. For operations that need project hooks, use interactive `wt remove` in the terminal and review the hook prompts. Removing a worktree from the terminal does not automatically close its Rex session.
 
+## Rift snapshot workspaces (prototype)
+
+`dotfiles-rift/` adds an experimental, unbound set of Rex actions backed by [Rift](https://github.com/anomalyco/rift) (`rift-snapshot`, installed separately on your `PATH`). Rift snapshots a working tree into a copy-on-write workspace with its own `.git`; it is not a Git worktree manager. The Worktrunk bindings above stay unchanged.
+
+- `rift` (`Rift: switch / create…`): pick a workspace of the focused Rift-initialized repo, or type a new name to snapshot the current working state and create a branch with that name inside the copy. A typed title is slugified; hooks are skipped with `--no-hooks`.
+- `rift_project`: pick an initialized repo under the configured roots, then pick or create its workspace.
+- `rift_remove`: pick a non-source workspace and confirm. It audits the selected workspace and all descendant workspaces before moving the subtree to Rift trash, refusing dirty checkouts or commits/branches absent from the source repository. It never calls `rift gc`; removed sessions are closed like Worktrunk's.
+- `rift_go` / `rift_close`: CLI/script entry points (`rex do rift_go path=...`), matching `worktree_go` / `worktree_close`.
+
+Rift workspaces live beside the source repo under `<parent>/.rifts/<repo>/<name>`. Because each copy has an independent `.git`, a branch or commit created inside a workspace is invisible to the source repo until pushed and fetched there; `git-sweep` and `wt` still operate on the shared Git refs of worktrees, not Rift copies. Rift also rejects creating from a linked Git worktree, and existing linked worktrees' metadata is copied into new Rift workspaces, so remove `wt` checkouts before migrating a repo. To try the prototype, switch the Home Manager profile, run `rex config reload`, and invoke the actions from the palette or `rex do rift`; add a key binding only after checking `rex keymap`.
+
 ## Session restore
 
 Rex restores panes and layouts on its own, but a program inside a pane comes back
