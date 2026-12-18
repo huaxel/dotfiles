@@ -71,6 +71,22 @@
         "mcp"
       ],
       "description": "Search my own shell history, captured terminal output, and AI coding-agent thread transcripts (pi, claude-code, codex, vibe, opencode) across machines"
+    },
+    "browse": {
+      "command": "~/.local/bin/browse",
+      "args": [
+        "mcp",
+        "--tools",
+        "plain"
+      ],
+      "description": "Drive my real Chrome profile through the browse extension: background tabs, snapshots, clicks, typing, screenshots, network capture; hand off login/2FA to me."
+    },
+    "terminal-control": {
+      "command": "~/.local/bin/termctrl",
+      "args": [
+        "mcp"
+      ],
+      "description": "Drive and inspect real terminal apps in PTYs: named sessions, visible-screen reads, typed and mouse input, PNG/JSON artifacts, recordings. Use for TUI testing and demo evidence."
     }
   }
 }
