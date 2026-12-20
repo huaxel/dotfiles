@@ -20,13 +20,16 @@
 
 let
   home = config.home.homeDirectory;
-  repo = "sftp:liedelpi:/mnt/wd-blue/backups/framearch-restic";
+  # On liedelpi's NVMe root, not the USB SSD: the 2026-12-19 media restaging
+  # gave /mnt/wd-blue to movies/series plus the liedelpi rollback copy, which
+  # left no room for a 238 GiB repository there. The NVMe root holds 1.7 TiB.
+  repo = "sftp:liedelpi:/home/juan/backups/framearch-restic";
   restic = "${pkgs.restic}/bin/restic";
   ssh = "${pkgs.openssh}/bin/ssh";
 
   # Second copy after every run: liedelpi's repository is rsynced to acerpepe,
   # so a dead Pi does not take the backups with it.
-  mirrorRepository = "${ssh} -o BatchMode=yes liedelpi rsync -a --delete /mnt/wd-blue/backups/framearch-restic/ acerpepe:/data/backups/framearch-restic/";
+  mirrorRepository = "${ssh} -o BatchMode=yes liedelpi rsync -a --delete /home/juan/backups/framearch-restic/ acerpepe:/data/backups/framearch-restic/";
 
   backupPaths = [
     "${home}/dotfiles"

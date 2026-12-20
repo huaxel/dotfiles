@@ -38,14 +38,16 @@
     "npm:@juanbenjumea/pi-vibe-acp",
     "npm:@mobrienv/pi-tidy-tools",
     "git:github.com/huaxel/pi-llama-servers",
-    "git:github.com/huaxel/pi-graphs"
+    "git:github.com/huaxel/pi-graphs",
+    "git:github.com/huaxel/pi-provider-opendesign"
   ],
   "defaultTools": [
     "+codemode"
   ],
   "extensions": [
     "./extensions/git-interceptor.ts",
-    "./extensions/skills-drift.ts"
+    "./extensions/skills-drift.ts",
+    "./extensions/cache-guard.ts"
   ],
   "doubleEscapeAction": "tree",
   "treeFilterMode": "default",
