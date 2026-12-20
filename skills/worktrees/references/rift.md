@@ -27,8 +27,14 @@ worktree. Use Rift only in a repository the user has explicitly initialized with
   `<parent>/.rifts/<repo>/<name>` (for example `~/projects/.rifts/app/fix`). Derive
   paths from `rift create` stdout or `rift list`, never by guessing. `rift list`
   prints direct child workspaces; `rift ancestors` prints parents ending at the
-  source root. Every source root and workspace has a `.rift` marker file, which is
-  untracked unless ignored.
+  source root. Every source root and workspace has a `.rift` marker file, and
+  `rift init` writes `/.rift` into `.git/info/exclude` in the source and in each
+  copy, so the marker does not appear in `git status`.
+- **Removal is not deletion.** `rift remove` moves the subtree to
+  `<parent>/.rifts/<repo>/.trash/<ulid>-<name>`, where it keeps occupying disk;
+  only `rift gc` frees it, and the Rex actions never run `gc`. Deleting a parent
+  tree with `rm -rf` instead leaves its entry in the registry at
+  `$XDG_DATA_HOME/rift/rift.sqlite`, which the next `rift gc` reports and clears.
 - **Filtered copies.** Rift omits regenerable artifacts such as `node_modules`,
   `target`, virtualenvs and build caches while keeping manifests and lockfiles;
   plan setup (`--no-hooks` unattended, reviewed post-create commands explicitly).
