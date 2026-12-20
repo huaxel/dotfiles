@@ -111,6 +111,34 @@ class PiSessionSyncTests(unittest.TestCase):
         self.assertEqual((self.hub / "active.jsonl").read_bytes(), b"base\n")
         self.assertIn("skipped_active=1", result.stdout)
 
+    def test_case_insensitive_local_pairs_case_variant_paths(self):
+        local_file = self.local / "-projects-demo" / "s.jsonl"
+        hub_file = self.hub / "-Projects-demo" / "s.jsonl"
+        write(local_file, b"same\n")
+        write(hub_file, b"same\n")
+        result = self.sync("--case-insensitive-local")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("pull=0 push=0", result.stdout)
+        self.assertFalse((self.hub / "-projects-demo").exists())
+
+        # Remote appends: pull into the existing local spelling.
+        write(hub_file, b"same\nextra\n")
+        result = self.sync("--case-insensitive-local")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(local_file.read_bytes(), b"same\nextra\n")
+        self.assertFalse((self.local / "-Projects-demo").exists())
+
+        # Local appends: push to the existing hub spelling without duplicating.
+        write(local_file, b"same\nextra\nlocal\n")
+        result = self.sync("--case-insensitive-local")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(hub_file.read_bytes(), b"same\nextra\nlocal\n")
+        self.assertFalse((self.hub / "-projects-demo").exists())
+
+        again = self.sync("--case-insensitive-local", "--dry-run")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn("pull=0 push=0", again.stdout)
+
     def test_remote_hub_protocol_through_fake_ssh(self):
         write(self.local / "a.jsonl", b"base\nlocal\n")
         write(self.hub / "b.jsonl", b"remote b\n")
