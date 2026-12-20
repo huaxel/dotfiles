@@ -29,8 +29,10 @@ case $real_git in /*) ;; *) fail "fixture needs an absolute git path, got $real_
 # GIT_CONFIG, GIT_CONFIG_COUNT/KEY_n/VALUE_n and GIT_CONFIG_PARAMETERS inject
 # configuration, and GIT_TEMPLATE_DIR installs template hooks into every
 # repository created here. Clearing by name covers all of those and any future
-# GIT_* override; only the fixture's own values are set afterwards.
-for inherited in $(compgen -v GIT_ || true); do unset "$inherited" || true; done
+# GIT_* override; only the fixture's own values are set afterwards. The prefix
+# expansion replaces `compgen -v`, which nixpkgs' bash is built without: inside
+# `nix develop .#ci` it listed nothing and an inherited GIT_DIR broke the fixture.
+for inherited in ${!GIT_*}; do unset "$inherited" || true; done
 
 work=$(mktemp -d)
 trap 'rm -rf -- "$work"' EXIT
@@ -45,6 +47,31 @@ cd "$work"
 export HOME="$work/home" XDG_CONFIG_HOME="$work/config" GIT_CONFIG_NOSYSTEM=1
 export GIT_ALLOW_PROTOCOL=file GIT_TERMINAL_PROMPT=0
 mkdir -p "$HOME" "$XDG_CONFIG_HOME"
+
+# The fixture's own git shim goes on PATH below, so a "real" git that resolves
+# its implementation through PATH calls straight back into that shim and the run
+# never ends. macOS's /usr/bin/git is exactly that shape: an xcselect stub that
+# execs `xcrun git`, and xcrun resolves git through PATH — which is why the
+# devShell pins a real git. Probe the behaviour instead of guessing at paths,
+# and stop with a diagnosis rather than hanging.
+probe=$work/real-git-probe
+mkdir -p "$probe"
+cat >"$probe/git" <<'PROBE'
+#!/usr/bin/env bash
+count=$(cat "$GIT_SWEEP_PROBE_COUNT" 2>/dev/null || echo 0)
+count=$((count + 1))
+printf '%s\n' "$count" >"$GIT_SWEEP_PROBE_COUNT"
+if ((count > 3)); then exit 1; fi
+exec "$GIT_SWEEP_PROBE_REAL" "$@"
+PROBE
+chmod +x "$probe/git"
+GIT_SWEEP_PROBE_COUNT=$work/probe.count GIT_SWEEP_PROBE_REAL=$real_git \
+  PATH=$probe:$PATH "$real_git" --version >/dev/null 2>&1 || true
+if [[ -s $work/probe.count ]]; then
+  fail "fixture git re-resolves through PATH: $real_git (install a git that runs its own binary)"
+fi
+rm -rf -- "$probe" "$work/probe.count"
+
 git config --global user.name Fixture
 git config --global user.email fixture@example.com
 git config --global init.defaultBranch main

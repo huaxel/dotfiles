@@ -186,6 +186,12 @@
             age # disposable keys for the secret-update fixture
             bun
             deno
+            # A real Git binary, not the system one. On Darwin `/usr/bin/git` is
+            # an xcselect shim that honours this shell's DEVELOPER_DIR, execs the
+            # shell's `xcrun`, and lets xcrun re-resolve `git` through PATH. The
+            # git-sweep fixture prepends its own `git` shim to PATH, so that
+            # indirection loops the fixture into itself and the suite never ends.
+            git
             # Provides the full-history secret scan (`just check-secret-history`);
             # without it the gate silently skips that step.
             gitleaks

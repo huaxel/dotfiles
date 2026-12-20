@@ -97,6 +97,11 @@ in
     (python313.withPackages (ps: [
       ps.duckdb
       ps.defusedxml
+      # PyYAML: `just check-skills` and `just check-secrets-structure` refuse to
+      # run without it, so the gate could only pass inside `nix develop .#ci`.
+      # Both are static YAML checks, so the profile copy makes `just ci` work
+      # from an ordinary shell too; the devShell stays the pinned reference.
+      ps.pyyaml
     ]))
     go
     # rustc/cargo: home/nix-rust.nix (off where rustup owns the toolchain).
