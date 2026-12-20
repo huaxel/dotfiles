@@ -38,7 +38,8 @@
     "npm:@juanbenjumea/pi-vibe-acp",
     "npm:@mobrienv/pi-tidy-tools",
     "git:github.com/huaxel/pi-llama-servers",
-    "git:github.com/huaxel/pi-graphs"
+    "git:github.com/huaxel/pi-graphs",
+    "git:github.com/huaxel/pi-provider-opendesign"
   ],
   "defaultTools": [
     "+codemode"
