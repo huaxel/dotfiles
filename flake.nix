@@ -152,6 +152,13 @@
         ]) {
           termctrl = pkgs.callPackage ./pkgs/termctrl.nix { };
           browse = pkgs.callPackage ./pkgs/browse.nix { };
+        }
+        # rift covers one more system than those two, so ask its own meta instead
+        # of repeating the list: home/common.nix gates the profile the same way.
+        // nixpkgs.lib.optionalAttrs
+        (nixpkgs.lib.meta.availableOn pkgs.stdenv.hostPlatform
+          (pkgs.callPackage ./pkgs/rift.nix { })) {
+          rift = pkgs.callPackage ./pkgs/rift.nix { };
         });
 
       # Evaluation-only helper: `nix flake check` validates it without
