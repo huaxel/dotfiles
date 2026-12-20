@@ -46,7 +46,8 @@
   ],
   "extensions": [
     "./extensions/git-interceptor.ts",
-    "./extensions/skills-drift.ts"
+    "./extensions/skills-drift.ts",
+    "./extensions/cache-guard.ts"
   ],
   "doubleEscapeAction": "tree",
   "treeFilterMode": "default",

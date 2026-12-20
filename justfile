@@ -303,6 +303,7 @@ test-pi-extensions:
     node --test pi/agent/extensions/context-file-dedup.test.mjs
     node pi/agent/extensions/git-interceptor.test.mjs
     node pi/agent/extensions/skills-drift.test.mjs
+    node pi/agent/extensions/cache-guard.test.mjs
     node pi/agent/extensions/harness.test.mjs
     # The todo tool ships from the GitHub-managed Pi package; run its suite when synced.
     if [ -f "pi/agent/git/github.com/huaxel/pi-todos/todos.test.mjs" ]; then node --import ./scripts/tests/register-pi-resolver.mjs "pi/agent/git/github.com/huaxel/pi-todos/todos.test.mjs"; else echo "  ⚠️  pi-todos package not synced — skipping its tests (run pi update --extensions)"; fi
