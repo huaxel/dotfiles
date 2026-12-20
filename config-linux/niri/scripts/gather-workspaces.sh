@@ -11,17 +11,20 @@
 set -euo pipefail
 
 # workspace -> output, keep in sync with `workspace "..." { open-on-output }`.
-declare -A WORKSPACE_OUTPUTS=(
-  [1]="DP-4"
-  [2]="HDMI-A-1"
-  [3]="DP-1"
-  [4]="DP-4"
-  [5]="DP-4"
-  [6]="DP-4"
-  [7]="DP-4"
-  [8]="DP-4"
-  [9]="DP-4"
-)
+# A `case` rather than an associative array: macOS ships Bash 3.2, which rejects
+# `declare -A`, and scripts/tests/gather-workspaces.test.py runs this script
+# wherever the gate runs.
+workspace_output() {
+  case $1 in
+    2) printf '%s\n' "HDMI-A-1" ;;
+    3) printf '%s\n' "DP-1" ;;
+    1|4|5|6|7|8|9) printf '%s\n' "DP-4" ;;
+    *)
+      printf 'gather-workspaces: no home output for workspace %s\n' "$1" >&2
+      return 1
+      ;;
+  esac
+}
 
 ws_json() { niri msg -j workspaces; }
 
@@ -58,7 +61,7 @@ trap 'exit 130' INT
 trap 'exit 143' TERM
 
 for ws in 1 2 3 4 5 6 7 8 9; do
-  home=${WORKSPACE_OUTPUTS[$ws]}
+  home=$(workspace_output "$ws")
   if ! output_connected "$home"; then
     printf 'Skipping workspace %s: output %s is disconnected or disabled\n' "$ws" "$home" >&2
     continue
