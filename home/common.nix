@@ -223,6 +223,12 @@ in
     # that honor it. The user janitor reports old scratch candidates without
     # deleting them; directory age does not establish that a run is finished.
     TMPDIR = "${config.home.homeDirectory}/.cache/tmpdir";
+    # The OpenDesign router's /v1/models under-reports vision: measured 2026-12-20
+    # with a two-colour image, four models it labels text-only read it correctly
+    # while two answered "cannot-see" with and without one. Pi drops image blocks
+    # for a model declared text-only, so these four are named explicitly; add an id
+    # only after checking it yourself.
+    OPENDESIGN_VISION_MODELS = "glm-5.4 deepseek-v4-flash deepseek-v4.1-flash-eco deepseek-v4.1-flash-eco-1214";
   };
 
   # TMPDIR must exist before the first tool that honours it writes there.
