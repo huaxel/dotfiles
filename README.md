@@ -37,6 +37,9 @@ just nix-switch <host>  # activate a Home Manager profile
 just windows-deploy     # deploy Windows configuration
 just nu-health          # check Nushell configuration
 just pi-healthcheck     # check Pi setup (--json supported)
+just pi-sessions-sync --dry-run  # preview merging Pi sessions with framearch hub
+just pi-sessions-sync   # pull/push sessions; conflicts kept as .conflict-<host>
+just pi-sessions-link-legacy  # preview symlinks for legacy per-cwd sessions
 just check-windows      # static Windows/WSL checks
 ```
 

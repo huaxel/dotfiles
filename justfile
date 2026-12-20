@@ -101,7 +101,7 @@ ci-public: ci-core
 
 [private]
 [parallel]
-ci-core: check-agents check-pi-settings check-pi-health check-qmd check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-nu check-env-parity check-nix check-nix-contract
+ci-core: check-agents check-pi-settings check-pi-health check-pi-sessions check-qmd check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-nu check-env-parity check-nix check-nix-contract
 
 # Alias: `just check` = `just ci`
 check: ci
@@ -269,6 +269,18 @@ check-pi-settings:
 # Exercise pi-healthcheck against isolated temp fixtures.
 check-pi-health:
     python3 scripts/tests/pi-healthcheck.test.py
+
+# Exercise Pi session sync and legacy link behavior against temp fixtures.
+check-pi-sessions:
+    python3 scripts/tests/pi-sessions.test.py
+
+# Merge Pi sessions with the canonical hub over SSH (append-only; try --dry-run first).
+pi-sessions-sync *ARGS:
+    python3 scripts/pi-sessions-sync.py {{ARGS}}
+
+# Expose legacy per-cwd Pi sessions in the flat session directory (dry-run by default).
+pi-sessions-link-legacy *ARGS:
+    python3 scripts/pi-sessions-link-legacy.py {{ARGS}}
 
 # Sync pi extensions from the dotfiles repo to the auto-discovery dir
 # (~/.pi/agent/extensions). Run after changing pi/agent/extensions/*.ts,
