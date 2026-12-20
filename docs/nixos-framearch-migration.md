@@ -1010,3 +1010,44 @@ plus the chainload entry, then simplify the leftovers — the NixOS refusal bran
 in `nix-switch`, the `/usr/lib/systemd/user` default for `rexSystemUnit`, the
 `enableMemoryfieldEmbed = true` default, and the heal instructions in
 `docs/hosts.md`, `docs/nix-migration.md` and this file.
+
+## 2026-12-20: cleanup pass, rollback kept
+
+Removed, all outside the boot path:
+
+- `/opt/cachy-llama` (1.7 GiB): the root-owned Arch llama.cpp build tree. It has
+  no source in this repository, and no process, unit, `PATH` entry or config
+  referenced it. The only surviving mention is the `chmod` in step 2 above.
+- `~/.config/cachyos/`, `~/.config/cachyos-hello.json`, the old CachyLLama CLI
+  cache, and `models.ini.bak-7.1.0-rc7-1-cachyos-rc`.
+- the dead `source /usr/share/cachyos-fish-config/cachyos-config.fish` line in
+  `~/.config/fish/local.fish`; that path does not exist on NixOS.
+
+Kept deliberately, because `@` is still a bootable CachyOS root: subvolume `@`,
+`/EFI/cachyos/grubx64.efi`, the `CachyOS (chainload)` entry in
+`nixos/framearch/default.nix`, and a firmware entry labelled `cachyos`. An
+initial pass deleted those three boot items on the assumption that `@` was
+gone. It is not: `@` still carries `etc/arch-release`, the pacman database and
+`/@/boot/vmlinuz-linux-cachyos`, and `/@/boot/grub/grub.cfg` still parses, so
+the deletion would have removed the only in-band rollback on a machine reached
+only over Tailscale. All three were restored the same day and the config was
+re-applied (`just nixos-switch framearch`).
+
+The firmware entry is now `Boot0004`, not `Boot0005`, because it was re-created
+with `efibootmgr -c`. Nothing hardcodes the number: `framearchRemoteTrial`
+resolves the label from the live table at run time, and the lookup was re-run
+against it (`resolved=0004`). `BootOrder` is `0000,0004,0001,2001,2002,2003`,
+NixOS first.
+
+One deliberate difference from the pre-migration ESP: `/EFI/boot/bootx64.efi`,
+the removable fallback path, is now the NixOS GRUB image rather than a copy of
+the CachyOS stub. A firmware that ignores `BootOrder` therefore lands in NixOS,
+whose menu still lists the chainload entry. The CachyOS stub is unchanged at
+`/EFI/cachyos/grubx64.efi` (sha256 `6c65a20a…`).
+
+Checked statically, no reboot: `grub-script-check` passes on both
+`/boot/grub/grub.cfg` and `/@/boot/grub/grub.cfg`, the chainload entry is
+present, and both EFI binaries are intact PE images. Pre-change copies of the ESP
+directories, `grub.cfg` and the firmware variables are in
+`/root/cachyos-boot-backup-20261220`; delete it after a reboot confirms the new
+setup.
