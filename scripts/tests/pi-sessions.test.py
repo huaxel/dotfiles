@@ -43,7 +43,7 @@ class PiSessionSyncTests(unittest.TestCase):
         write(self.hub / ".last-cleanup", b"stamp\n")
         os.symlink("a.jsonl", self.local / "link.jsonl")
 
-        result = self.sync()
+        result = self.sync("--jobs", "2")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual((self.hub / "a.jsonl").read_bytes(), b"local a\n")
         self.assertEqual((self.hub / "nested/b.jsonl").read_bytes(), b"local b\n")

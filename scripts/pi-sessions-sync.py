@@ -22,6 +22,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+from concurrent.futures import ThreadPoolExecutor
 import fnmatch
 import hashlib
 import json
@@ -213,25 +214,39 @@ def unique_conflict_path(local_root: Path, rel: str, host_label: str) -> str:
     return candidate
 
 
-def rsync_files(source: str, destination: str, relpaths: list[str], remote: bool, dry_run: bool) -> None:
+def rsync_files(source: str, destination: str, relpaths: list[str], remote: bool, dry_run: bool, jobs: int = 1) -> None:
     if not relpaths:
         return
-    args = ["rsync", "-a", "--append-verify", "--partial", "--compress", "--files-from=-"]
-    if remote:
-        args.extend(["-e", "ssh " + " ".join(shlex.quote(item) for item in SSH_OPTIONS)])
-    if dry_run:
-        args.append("--dry-run")
-    args.extend([source, destination])
-    completed = subprocess.run(
-        args,
-        input="".join(f"{rel}\n" for rel in relpaths),
-        text=True,
-        capture_output=True,
-        check=False,
-    )
-    if completed.returncode != 0:
-        detail = completed.stderr.strip() or completed.stdout.strip()
-        raise SystemExit(f"rsync failed: {detail}")
+
+    def run_chunk(chunk: list[str]) -> None:
+        if not chunk:
+            return
+        args = ["rsync", "-a", "--append-verify", "--partial", "--compress", "--files-from=-"]
+        if remote:
+            args.extend(["-e", "ssh " + " ".join(shlex.quote(item) for item in SSH_OPTIONS)])
+        if dry_run:
+            args.append("--dry-run")
+        args.extend([source, destination])
+        completed = subprocess.run(
+            args,
+            input="".join(f"{rel}\n" for rel in chunk),
+            text=True,
+            capture_output=True,
+            check=False,
+        )
+        if completed.returncode != 0:
+            detail = completed.stderr.strip() or completed.stdout.strip()
+            raise SystemExit(f"rsync failed: {detail}")
+
+    workers = max(1, min(jobs, len(relpaths)))
+    if workers == 1:
+        run_chunk(relpaths)
+        return
+    shards = [relpaths[index::workers] for index in range(workers)]
+    with ThreadPoolExecutor(max_workers=workers) as pool:
+        futures = [pool.submit(run_chunk, shard) for shard in shards]
+        for future in futures:
+            future.result()
 
 
 def parse_hub(value: str) -> tuple[bool, str, str]:
@@ -250,8 +265,11 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--hub", default=DEFAULT_HUB,
                         help=f"HOST:/path or local path for canonical sessions (default: {DEFAULT_HUB})")
     parser.add_argument("--host-label", default=None, help="label used for conflict copies (default: hostname)")
+    parser.add_argument("--jobs", type=int, default=1, help="parallel rsync transfers per direction (default: 1)")
     parser.add_argument("--dry-run", action="store_true", help="report the plan without changing files")
     args = parser.parse_args(argv)
+    if args.jobs < 1 or args.jobs > 16:
+        raise SystemExit("--jobs must be between 1 and 16")
 
     local_root = Path(os.path.expanduser(args.local)).resolve()
     if not local_root.is_dir():
@@ -405,13 +423,13 @@ def main(argv: list[str]) -> int:
     if remote:
         hub_spec = f"{hub_host}:{hub_path}/"
         local_spec = str(local_root) + "/"
-        rsync_files(hub_spec, local_spec, to_pull, remote=True, dry_run=False)
-        rsync_files(local_spec, hub_spec, to_push, remote=True, dry_run=False)
+        rsync_files(hub_spec, local_spec, to_pull, remote=True, dry_run=False, jobs=args.jobs)
+        rsync_files(local_spec, hub_spec, to_push, remote=True, dry_run=False, jobs=args.jobs)
     else:
         hub_spec = str(Path(hub_path).resolve()) + "/"
         local_spec = str(local_root) + "/"
-        rsync_files(hub_spec, local_spec, to_pull, remote=False, dry_run=False)
-        rsync_files(local_spec, hub_spec, to_push, remote=False, dry_run=False)
+        rsync_files(hub_spec, local_spec, to_pull, remote=False, dry_run=False, jobs=args.jobs)
+        rsync_files(local_spec, hub_spec, to_push, remote=False, dry_run=False, jobs=args.jobs)
     return 0
 
 
