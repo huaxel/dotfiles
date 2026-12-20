@@ -55,17 +55,39 @@ check-eventlog:
 check-rex:
     #!/usr/bin/env bash
     set -euo pipefail
-    for tool in luajit wt jq; do
+    # luajit comes from the CI shell; nvim embeds LuaJIT, so hosts that have the
+    # editor but not the standalone interpreter still run every picker test.
+    lua_runner=""
+    for candidate in luajit nvim; do
+        if command -v "$candidate" >/dev/null 2>&1; then
+            lua_runner="$candidate"
+            break
+        fi
+    done
+    if [ -z "$lua_runner" ]; then
+        echo "Skipping Rex picker tests: no Lua runner (luajit or nvim; use nix develop .#ci)"
+        exit 0
+    fi
+    run_lua() {
+        if [ "$lua_runner" = luajit ]; then
+            luajit "$1"
+        else
+            nvim --headless -l "$1"
+        fi
+    }
+    # The Rift suite needs only a Lua runner, so it runs before the wt/jq gate
+    # that the Worktrunk suites genuinely require.
+    for test in config/rex/dotfiles-rift/test/*_test.lua; do
+        run_lua "$test"
+    done
+    for tool in wt jq; do
         if ! command -v "$tool" >/dev/null 2>&1; then
-            echo "Skipping Rex picker tests: $tool missing (use nix develop .#ci)"
+            echo "Skipping Rex worktrunk tests: $tool missing (use nix develop .#ci)"
             exit 0
         fi
     done
     for test in config/rex/dotfiles-worktrunk/test/*_test.lua; do
-        luajit "$test"
-    done
-    for test in config/rex/dotfiles-rift/test/*_test.lua; do
-        luajit "$test"
+        run_lua "$test"
     done
     bash scripts/tests/rex-worktrunk.test.sh
 

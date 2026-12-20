@@ -34,6 +34,14 @@ local function setup_model(opts)
   fake.refs = opts.refs or {}
   fake.known_commits = opts.known_commits or { abc123 = true }
   fake.existing_branches = opts.existing_branches or {}
+  fake.branches = opts.branches or { [SOURCE] = "main", [FIX] = "fix" }
+  fake.source_branches = opts.source_branches or {}
+  fake.worktrees = opts.worktrees or {}
+  fake.pushes = {}
+  fake.is_ancestor = opts.is_ancestor or false
+  fake.push_fails = opts.push_fails or false
+  fake.push_nonff = opts.push_nonff or false
+  fake.push_noop = opts.push_noop or false
   fake.dir_missing = {}
   fake.files = {}
   fake.dirs = {}
@@ -106,6 +114,56 @@ local function make_git_handler()
       return { ok = false, code = 1, stdout = "", stderr = "" }
     end
     if command[2] == "-C" and sub == "switch" then
+      return { ok = true, code = 0, stdout = "", stderr = "" }
+    end
+    if command[2] == "-C" and sub == "worktree" and command[5] == "list" then
+      -- git lists the main worktree first, then every linked one; a linked
+      -- worktree whose directory is gone carries a `prunable` line.
+      local head = fake.heads[path] or "abc123"
+      local own = fake.branches[path]
+      local blocks = { "worktree " .. path .. "\nHEAD " .. head .. "\n"
+        .. (own and ("branch refs/heads/" .. own .. "\n") or "detached\n") }
+      for _, block in ipairs(fake.worktrees[path] or {}) do blocks[#blocks + 1] = block end
+      return { ok = true, code = 0, stdout = table.concat(blocks, "\n"), stderr = "" }
+    end
+    if command[2] == "-C" and sub == "symbolic-ref" then
+      local branch = fake.branches[path]
+      if branch == nil then return { ok = false, code = 1, stdout = "", stderr = "" } end
+      return { ok = true, code = 0, stdout = branch .. "\n", stderr = "" }
+    end
+    if command[2] == "-C" and sub == "check-ref-format" then
+      local name = command[#command] or ""
+      local ok = name ~= "" and name:sub(1, 1) ~= "-"
+        and not name:find("[%s~%^:?%*%[]") and not name:find("..", 1, true)
+        and not name:find("@{", 1, true) and name:sub(-1) ~= "/"
+        and not name:find("//", 1, true)
+      return { ok = ok, code = ok and 0 or 128, stdout = ok and (name .. "\n") or "",
+        stderr = ok and "" or "fatal: invalid branch name" }
+    end
+    if command[2] == "-C" and sub == "rev-parse" and command[5] == "--verify"
+      and command[6] == "--quiet" then
+      local branch = (command[7] or ""):match("^refs/heads/(.+)$")
+      local tip = branch and fake.source_branches[branch]
+      if tip then return { ok = true, code = 0, stdout = tip .. "\n", stderr = "" } end
+      return { ok = false, code = 1, stdout = "", stderr = "" }
+    end
+    if command[2] == "-C" and sub == "merge-base" then
+      return { ok = fake.is_ancestor, code = fake.is_ancestor and 0 or 1, stdout = "", stderr = "" }
+    end
+    if command[2] == "-C" and sub == "push" then
+      local branch = (command[#command] or ""):match("^HEAD:refs/heads/(.+)$")
+      fake.pushes[#fake.pushes + 1] = { path = path, source = command[5], branch = branch }
+      if fake.push_fails then
+        return { ok = false, code = 1, stdout = "",
+          stderr = "! [remote rejected] HEAD -> " .. tostring(branch) .. " (pre-receive hook declined)" }
+      end
+      if fake.push_nonff then
+        return { ok = false, code = 1, stdout = "",
+          stderr = "! [rejected]        HEAD -> " .. tostring(branch) .. " (non-fast-forward)" }
+      end
+      if branch and not fake.push_noop then
+        fake.source_branches[branch] = fake.heads[path] or "abc123"
+      end
       return { ok = true, code = 0, stdout = "", stderr = "" }
     end
     return { ok = true, code = 0, stdout = "", stderr = "" }
@@ -215,7 +273,10 @@ do
   t.check("registers the prototype actions",
     fake.actions.rift ~= nil and fake.actions.rift_project ~= nil
       and fake.actions.rift_remove ~= nil and fake.actions.rift_go ~= nil
-      and fake.actions.rift_close ~= nil)
+      and fake.actions.rift_close ~= nil and fake.actions.rift_export ~= nil)
+  t.check("rift_export exposes path and an optional branch",
+    fake.actions.rift_export.args.path == "string"
+      and fake.actions.rift_export.args.branch == "string?")
   t.check("actions are categorized under Rift",
     fake.actions.rift.category == "Rift" and fake.actions.rift_remove.category == "Rift")
   t.check("rift_go exposes path/from/branch/main args",
@@ -438,6 +499,9 @@ do
   t.check("HEAD commit absent from the source repo is refused",
     err ~= nil and err:find("HEAD commit deadbeef is not in", 1, true) ~= nil
       and err:find(SOURCE, 1, true) ~= nil and #fake.removed == 0)
+  t.check("the reachability refusal names the action that fixes it",
+    err ~= nil and err:find("rex do rift_export path=" .. FIX, 1, true) ~= nil
+      and err:find("push and fetch", 1, true) == nil)
 end
 
 do
@@ -447,6 +511,8 @@ do
   t.check("branch tip absent from the source repo is refused",
     err ~= nil and err:find("branch tip cafe123 is not in", 1, true) ~= nil
       and #fake.removed == 0)
+  t.check("a missing branch tip is refused with the same export advice",
+    err ~= nil and err:find("rex do rift_export path=" .. FIX, 1, true) ~= nil)
 end
 
 do
@@ -489,6 +555,328 @@ do
   local result = M.open_remove(ctx)
   t.check("cancelled confirmation removes nothing",
     result == nil and #fake.removed == 0 and fake.dirs[FIX] == true)
+end
+
+do
+  -- Rift's copy filter omits dist/, target/, build/ … even when tracked, so the
+  -- copy shows deletions the user never made. Committing them would record the
+  -- removal, so the refusal must point at restoring instead.
+  local M = fresh()
+  fake.statuses[FIX] = " D dist/bundle.js\n D target/debug/app\n"
+  fake.pick_answers = { FIX, "remove" }
+  local err = t.error_of(M.open_remove, ctx)
+  t.check("files omitted by the copy filter refuse removal with a restore hint",
+    err ~= nil and err:find("copy filter", 1, true) ~= nil
+      and err:find("checkout -- .", 1, true) ~= nil
+      and err:find("stash", 1, true) == nil and #fake.removed == 0)
+  t.check("the filter refusal leaves a deliberate deletion a way forward",
+    err ~= nil and err:find("deleted them yourself", 1, true) ~= nil)
+  t.check("the filter refusal names the missing file",
+    err ~= nil and err:find("dist/bundle.js", 1, true) ~= nil)
+end
+
+do
+  local M = fresh()
+  fake.statuses[FIX] = " M src/app.ts\n"
+  fake.pick_answers = { FIX, "remove" }
+  local err = t.error_of(M.open_remove, ctx)
+  t.check("real edits refuse removal with a stash hint",
+    err ~= nil and err:find("uncommitted changes", 1, true) ~= nil
+      and err:find("stash", 1, true) ~= nil and #fake.removed == 0)
+end
+
+do
+  local M = fresh()
+  fake.statuses[FIX] = " D dist/bundle.js\n M src/app.ts\n"
+  fake.pick_answers = { FIX, "remove" }
+  local err = t.error_of(M.open_remove, ctx)
+  t.check("a deletion mixed with an edit keeps the stash advice",
+    err ~= nil and err:find("uncommitted changes", 1, true) ~= nil
+      and err:find("copy filter", 1, true) == nil and #fake.removed == 0)
+end
+
+do
+  -- A staged deletion is the user's own action; restoring would not undo it.
+  local M = fresh()
+  fake.statuses[FIX] = "D  dist/bundle.js\n"
+  fake.pick_answers = { FIX, "remove" }
+  local err = t.error_of(M.open_remove, ctx)
+  t.check("a staged deletion keeps the stash advice",
+    err ~= nil and err:find("stash", 1, true) ~= nil
+      and err:find("copy filter", 1, true) == nil and #fake.removed == 0)
+end
+
+do
+  -- A child line this plugin cannot track would drop its whole subtree from the
+  -- audit while `rift remove` still trashed it, so it has to fail loudly.
+  local M = fresh()
+  local base = fake.rift_handler
+  fake.rift_handler = function(command, opts)
+    if command[2] == "list" and (opts and opts.cwd) == SOURCE then
+      return { ok = true, code = 0, stdout = "relative/child\n", stderr = "" }
+    end
+    return base(command, opts)
+  end
+  fake.pick_answers = { FIX, "remove" }
+  local err = t.error_of(M.open_remove, ctx)
+  t.check("rift list output this plugin cannot track is an error, not a skip",
+    err ~= nil and err:find("cannot track", 1, true) ~= nil and #fake.removed == 0)
+end
+
+do
+  -- Rift trashes the real subtree, so an audit that could not see all of it
+  -- must refuse: the chain below is cut at level 16, and the chosen workspace
+  -- contains that cut.
+  local M = fresh()
+  local parent = SOURCE
+  local chosen
+  for level = 1, 17 do
+    local path = "/src/.rifts/app/level" .. level
+    add_workspace(path, parent)
+    if level == 1 then chosen = path end
+    parent = path
+  end
+  fake.pick_answers = { chosen, "remove" }
+  local err = t.error_of(M.open_remove, ctx)
+  t.check("a subtree deeper than the audit refuses removal",
+    err ~= nil and err:find("deeper than 16", 1, true) ~= nil and #fake.removed == 0)
+end
+
+do
+  -- A deep branch elsewhere in the source says nothing about this workspace;
+  -- refusing here would make every sibling unremovable from Rex.
+  local M = fresh()
+  local parent = SOURCE
+  for level = 1, 17 do
+    local path = "/src/.rifts/app/level" .. level
+    add_workspace(path, parent)
+    parent = path
+  end
+  fake.pick_answers = { FIX, "remove" }
+  local ok, result = pcall(M.open_remove, ctx)
+  t.check("a deep branch outside the chosen workspace does not block removal",
+    ok and result ~= nil and result.removed == true and #fake.removed == 1
+      and fake.removed[1].path == FIX,
+    not ok and tostring(result) or nil)
+end
+
+do
+  local M = fresh()
+  local deepest = SOURCE
+  for level = 1, 16 do
+    local path = "/src/.rifts/app/level" .. level
+    add_workspace(path, deepest)
+    deepest = path
+  end
+  fake.pick_answers = { deepest, "remove" }
+  local ok, result = pcall(M.open_remove, ctx)
+  t.check("a sixteen-deep tree still removes its leaf",
+    ok and result ~= nil and result.removed == true and #fake.removed == 1
+      and fake.removed[1].path == deepest,
+    not ok and tostring(result) or nil)
+end
+
+--------------------------------------------------------------------------------
+t.section("export to the source repository")
+--------------------------------------------------------------------------------
+
+do
+  local M = fresh(nil, { heads = { [FIX] = "deadbeef" } })
+  local ok, result = pcall(M.export, ctx, FIX)
+  local detail = (not ok) and tostring(result) or nil
+  if not ok then result = nil end
+  local push = fake.pushes[1] or {}
+  t.check("a branch the source does not have is pushed there as a branch",
+    result ~= nil and result.exported == true and result.branch == "fix"
+      and result.commit == "deadbeef" and result.source == SOURCE, detail)
+  t.check("the push names the source repository, not a remote",
+    #fake.pushes == 1 and push.source == SOURCE and push.branch == "fix"
+      and push.path == FIX, detail)
+  t.check("the source really ends up with the branch at that commit",
+    fake.source_branches.fix == "deadbeef", detail)
+end
+
+do
+  local M = fresh(nil, { heads = { [FIX] = "deadbeef" },
+    source_branches = { fix = "deadbeef" } })
+  local ok, result = pcall(M.export, ctx, FIX)
+  local detail = (not ok) and tostring(result) or nil
+  if not ok then result = nil end
+  t.check("an already-exported branch is reported as unchanged and not pushed again",
+    result ~= nil and result.exported == false and result.reason == "unchanged"
+      and #fake.pushes == 0, detail)
+end
+
+do
+  local M = fresh(nil, { heads = { [FIX] = "deadbeef" },
+    known_commits = { abc123 = true, aaa111 = true },
+    source_branches = { fix = "aaa111" }, is_ancestor = true })
+  local ok, result = pcall(M.export, ctx, FIX)
+  local detail = (not ok) and tostring(result) or nil
+  if not ok then result = nil end
+  t.check("a second export after more commits fast-forwards the source branch",
+    result ~= nil and result.exported == true and #fake.pushes == 1
+      and fake.source_branches.fix == "deadbeef", detail)
+end
+
+do
+  local M = fresh(nil, { heads = { [FIX] = "deadbeef" },
+    known_commits = { abc123 = true, aaa111 = true },
+    source_branches = { fix = "aaa111" }, is_ancestor = false })
+  local err = t.error_of(M.export, ctx, FIX)
+  t.check("a diverged source branch is refused instead of force-pushed",
+    err ~= nil and err:find("not an ancestor", 1, true) ~= nil
+      and err:find("aaa111", 1, true) ~= nil and #fake.pushes == 0)
+end
+
+do
+  local M = fresh()
+  fake.statuses[FIX] = " M app.txt\n"
+  local err = t.error_of(M.export, ctx, FIX)
+  t.check("uncommitted work refuses export with a commit hint",
+    err ~= nil and err:find("uncommitted changes", 1, true) ~= nil
+      and err:find("Commit it first", 1, true) ~= nil and #fake.pushes == 0)
+end
+
+do
+  local M = fresh()
+  fake.statuses[FIX] = " D dist/bundle.js\n"
+  local err = t.error_of(M.export, ctx, FIX)
+  t.check("files omitted by the copy filter refuse export with the restore hint",
+    err ~= nil and err:find("checkout -- .", 1, true) ~= nil
+      and err:find("dist/bundle.js", 1, true) ~= nil and #fake.pushes == 0)
+end
+
+do
+  local M = fresh(nil, { branches = { [SOURCE] = "main" } })
+  local err = t.error_of(M.export, ctx, FIX)
+  t.check("a detached copy is refused with the command that names a branch",
+    err ~= nil and err:find("detached", 1, true) ~= nil
+      and err:find("switch -c", 1, true) ~= nil and #fake.pushes == 0)
+end
+
+do
+  local M = fresh(nil, { branches = { [SOURCE] = "main" }, heads = { [FIX] = "deadbeef" } })
+  local ok, result = pcall(M.export, ctx, FIX, { branch = "task/one" })
+  local detail = (not ok) and tostring(result) or nil
+  if not ok then result = nil end
+  t.check("an explicit branch name exports a detached copy",
+    result ~= nil and result.exported == true and result.branch == "task/one"
+      and fake.source_branches["task/one"] == "deadbeef", detail)
+end
+
+do
+  local M = fresh()
+  local err = t.error_of(M.export, ctx, FIX, { branch = "bad name" })
+  t.check("an unusable branch name is refused before any push",
+    err ~= nil and err:find("not a usable branch name", 1, true) ~= nil and #fake.pushes == 0)
+end
+
+do
+  local M = fresh()
+  local err = t.error_of(M.export, ctx, SOURCE)
+  t.check("the source repository itself is refused with a git hint",
+    err ~= nil and err:find("is the source repository", 1, true) ~= nil)
+  local plain = t.error_of(function()
+    fake.dirs["/src/plain"] = true
+    return M.export(ctx, "/src/plain")
+  end)
+  t.check("a directory without a Rift marker is refused",
+    plain ~= nil and plain:find("no .rift marker", 1, true) ~= nil)
+end
+
+do
+  local M = fresh(nil, { heads = { [FIX] = "deadbeef" } })
+  local err = t.error_of(M.export, ctx, FIX, { branch = "main" })
+  t.check("exporting onto the branch checked out in the source is refused",
+    err ~= nil and err:find("checked out", 1, true) ~= nil and #fake.pushes == 0)
+end
+
+-- `git worktree list --porcelain` shapes, as the real binary prints them.
+local function linked_worktree(path, branch)
+  return "worktree " .. path .. "\nHEAD deadbeef\nbranch refs/heads/" .. branch .. "\n"
+end
+local function stale_worktree(path, branch)
+  return "worktree " .. path .. "\nHEAD deadbeef\nbranch refs/heads/" .. branch
+    .. "\nprunable gitdir file points to non-existent location\n"
+end
+
+do
+  -- A `wt` checkout is a linked worktree, so the branch an export targets may be
+  -- held somewhere other than the source's own HEAD. Git refuses the push there
+  -- too, and the refusal has to name where the branch actually is.
+  local M = fresh(nil, { heads = { [FIX] = "deadbeef" },
+    branches = { [SOURCE] = "main", [FIX] = "task" },
+    worktrees = { [SOURCE] = { linked_worktree("/src/.worktrees/task", "task") } } })
+  local err = t.error_of(M.export, ctx, FIX)
+  t.check("a branch held by a linked worktree is refused and the worktree is named",
+    err ~= nil and err:find("refusing to export", 1, true) ~= nil
+      and err:find("/src/.worktrees/task", 1, true) ~= nil
+      and err:find("another branch name", 1, true) ~= nil and #fake.pushes == 0)
+end
+
+do
+  -- Git keeps refusing pushes into a worktree whose directory is gone until the
+  -- entry is pruned, so that case needs the prune command rather than a switch.
+  local M = fresh(nil, { heads = { [FIX] = "deadbeef" },
+    branches = { [SOURCE] = "main", [FIX] = "task" },
+    worktrees = { [SOURCE] = { stale_worktree("/src/.worktrees/gone", "task") } } })
+  local err = t.error_of(M.export, ctx, FIX)
+  t.check("a stale worktree entry is refused with the prune command",
+    err ~= nil and err:find("worktree prune", 1, true) ~= nil
+      and err:find("/src/.worktrees/gone", 1, true) ~= nil and #fake.pushes == 0)
+end
+
+do
+  -- The repair the previous refusal recommends has to be sufficient on its own.
+  local M = fresh(nil, { heads = { [FIX] = "deadbeef" },
+    branches = { [SOURCE] = "main", [FIX] = "task" } })
+  local ok, result = pcall(M.export, ctx, FIX)
+  if not ok then result = nil end
+  t.check("the same branch exports once no worktree holds it",
+    result ~= nil and result.exported == true and result.branch == "task"
+      and #fake.pushes == 1)
+end
+
+do
+  -- The copy cannot see the source's newest commit, so ancestry is unknowable
+  -- here; the push is the authority and its rejection must still be explained.
+  local M = fresh(nil, { heads = { [FIX] = "deadbeef" },
+    source_branches = { fix = "aaa111" }, push_nonff = true })
+  local err = t.error_of(M.export, ctx, FIX)
+  t.check("a source branch newer than the copy is refused with the non-fast-forward reason",
+    err ~= nil and err:find("non%-fast%-forward") ~= nil
+      and err:find("another branch name", 1, true) ~= nil and #fake.pushes == 1)
+end
+
+do
+  -- A workspace created from another workspace still belongs to the top-level
+  -- source, so its work has to land there rather than in its parent copy.
+  local M = fresh(nil, { nested = true, heads = { [NESTED] = "beef42" },
+    branches = { [SOURCE] = "main", [FIX] = "fix", [NESTED] = "nested-task" } })
+  local ok, result = pcall(M.export, ctx, NESTED)
+  local detail = (not ok) and tostring(result) or nil
+  if not ok then result = nil end
+  t.check("a nested workspace exports into the top-level source, not its parent",
+    result ~= nil and result.exported == true and result.source == SOURCE
+      and result.branch == "nested-task" and fake.source_branches["nested-task"] == "beef42",
+    detail)
+end
+
+do
+  local M = fresh(nil, { heads = { [FIX] = "deadbeef" }, push_fails = true })
+  local err = t.error_of(M.export, ctx, FIX)
+  t.check("a rejected push is reported, not swallowed",
+    err ~= nil and err:find("git push", 1, true) ~= nil
+      and err:find("remote rejected", 1, true) ~= nil)
+end
+
+do
+  local M = fresh(nil, { heads = { [FIX] = "deadbeef" }, push_noop = true })
+  local err = t.error_of(M.export, ctx, FIX)
+  t.check("a push that reports success without moving the ref is an error",
+    err ~= nil and err:find("reported success but", 1, true) ~= nil
+      and err:find("deadbeef", 1, true) ~= nil)
 end
 
 --------------------------------------------------------------------------------
@@ -545,6 +933,18 @@ do
   local closed = M.close(ctx, FIX, SOURCE)
   t.check("closing an adopted workspace session forgets it without destroying it",
     closed.closed == false and fake:session(adopted_id) ~= nil)
+end
+
+do
+  local M = fresh()
+  fake.dirs["/src/app/src"] = true
+  local err = t.error_of(M.go, ctx, "/src/app/src", {})
+  t.check("rift_go refuses a directory without a Rift marker",
+    err ~= nil and err:find("not a Rift workspace", 1, true) ~= nil
+      and #fake.sessions == 1)
+  local source = M.go(ctx, SOURCE, {})
+  t.check("rift_go still opens the source root, which carries a marker",
+    source ~= nil and source.created == true and source.path == SOURCE)
 end
 
 t.done(function() fake:cleanup() end)

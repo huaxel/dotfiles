@@ -264,22 +264,38 @@ local function workspace_children(path)
   local children = {}
   for line in (result.stdout or ""):gmatch("[^\r\n]+") do
     local child = normalize_path(line)
-    if child ~= "" and is_trackable(child) then children[#children + 1] = child end
+    if child ~= "" then
+      -- Dropping a line here would leave its subtree out of every audit while
+      -- `rift remove` still trashed it, so an unusable line is an error, not
+      -- something to skip.
+      if not is_trackable(child) then
+        raise("rift list returned a path this plugin cannot track: " .. trim(line))
+      end
+      children[#children + 1] = child
+    end
   end
   return children
 end
 
 -- Depth-first tree of a source root: the source itself first, then direct
 -- child workspaces, then their children. `rift list` only lists direct children.
+-- The second result is the set of nodes whose children the depth limit kept out
+-- of the walk, so a caller can tell whether the part of the tree it cares about
+-- was actually audited.
 local function workspace_tree(source)
   local items = { { path = source, source = source, main = true, depth = 0 } }
   local seen = { [source] = true }
+  local truncated = {}
   local function walk(path, depth)
-    if depth > MAX_TREE_DEPTH then
+    local children = workspace_children(path)
+    -- Only a node that still has children loses something to the limit; a leaf
+    -- at the last level is fully audited.
+    if #children > 0 and depth > MAX_TREE_DEPTH then
       warn("workspace tree is deeper than " .. MAX_TREE_DEPTH .. " levels; stopping at " .. path)
+      truncated[path] = true
       return
     end
-    for _, child in ipairs(workspace_children(path)) do
+    for _, child in ipairs(children) do
       if not seen[child] then
         seen[child] = true
         items[#items + 1] = { path = child, source = source, depth = depth, parent = path }
@@ -288,7 +304,7 @@ local function workspace_tree(source)
     end
   end
   walk(source, 1)
-  return items
+  return items, truncated
 end
 
 local function subtree_paths(path, items)
@@ -490,6 +506,11 @@ function M.go(ctx, path, request)
   path = normalize_path(path)
   if not is_trackable(path) then raise("not an absolute path: " .. path) end
   if not is_directory(path) then raise("not a directory: " .. path) end
+  -- A workspace or source root always carries Rift's marker; without it a
+  -- session would be registered for a directory no removal ever revisits.
+  if not is_file(path .. "/.rift") then
+    raise("not a Rift workspace: " .. path .. " (no .rift marker); run `rift init` in the repository root")
+  end
 
   local entries, live = Registry.load_live()
   local here = live[ctx.session_id] and ctx.session_id or nil
@@ -730,22 +751,64 @@ end
 -- Removal safety
 --------------------------------------------------------------------------------
 
-local function status_is_clean(stdout)
+-- Status entries a removal must weigh, as { code, path } pairs. Rift's marker is
+-- normally excluded through .git/info/exclude, but a plain-directory root keeps
+-- it untracked, and it is not user work either way.
+local function status_entries(stdout)
+  local entries = {}
   for line in (stdout or ""):gmatch("[^\r\n]+") do
-    -- Rift's own marker is untracked unless gitignored; it is not user work.
-    if line ~= "?? .rift" then return false, line end
+    if line ~= "?? .rift" and line ~= "?? .rift/" then
+      entries[#entries + 1] = {
+        code = line:sub(1, 2),
+        path = line:sub(4),
+      }
+    end
   end
-  return true
+  return entries
+end
+
+-- Rift's copy filter omits regenerable directories (dist, build, target,
+-- coverage, caches), so a tracked file under one of them is absent from the
+-- copy and shows as a deletion. Restoring it is safe; committing it is not,
+-- because the commit records its removal.
+local function describe_dirty(entries)
+  local shown = {}
+  for i = 1, math.min(#entries, 3) do
+    local entry = entries[i]
+    shown[#shown + 1] = trim(entry.code) .. " " .. entry.path
+  end
+  local detail = table.concat(shown, ", ")
+  if #entries > 3 then detail = detail .. ", and " .. (#entries - 3) .. " more" end
+  return detail
 end
 
 local function verify_removable(source, path)
   local status, status_err = run_git({ "-C", path, "status", "--porcelain" }, { timeout = 15 })
   local status_msg = command_error("git status in " .. path, status, status_err)
   if status_msg then raise(status_msg) end
-  local clean, line = status_is_clean(status.stdout)
-  if not clean then
-    raise("refusing to remove " .. path .. ": uncommitted changes (" .. trim(line)
-      .. "); commit, stash or remove it with the rift CLI")
+  local entries = status_entries(status.stdout)
+  if #entries > 0 then
+    -- Rift's filter leaves the file missing from the working tree only; a staged
+    -- deletion ("D ") is someone's own doing and restoring would not undo it.
+    local deletions_only = true
+    for _, entry in ipairs(entries) do
+      if entry.code ~= " D" then deletions_only = false end
+    end
+    local detail = describe_dirty(entries)
+    if deletions_only then
+      -- Files missing from the working tree but still in the index are almost
+      -- always Rift's copy filter, which omits dist/, build/, target/ and other
+      -- regenerable directories even when tracked. Committing them records the
+      -- removal, so offer the non-destructive repair first; a deletion the user
+      -- made on purpose is the one case where committing is right.
+      raise("refusing to remove " .. path .. ": tracked files are missing from the"
+        .. " working tree (" .. detail .. "). Rift's copy filter omits regenerable"
+        .. " directories, which usually causes this, and `git -C " .. path
+        .. " checkout -- .` restores them. Commit the deletion instead only if you"
+        .. " deleted them yourself, or remove the workspace with the rift CLI")
+    end
+    raise("refusing to remove " .. path .. ": uncommitted changes (" .. detail
+      .. "); stash them or remove it with the rift CLI")
   end
 
   local function require_known(sha, what)
@@ -753,8 +816,11 @@ local function verify_removable(source, path)
     local known, known_err = run_git({ "-C", source, "cat-file", "-e", sha .. "^{commit}" },
       { timeout = 15 })
     if known == nil or not known.ok then
+      -- "push and fetch" was a dead end here: a Rift copy usually has no remote,
+      -- so the only way to make this commit reachable is the export action.
       raise("refusing to remove " .. path .. ": " .. what .. " " .. sha
-        .. " is not in " .. source .. "; push and fetch in the source repo first")
+        .. " is not in " .. source .. "; copy it there with `rex do rift_export path="
+        .. path .. "` (add `branch=<name>` for a detached copy) first")
     end
   end
 
@@ -825,7 +891,7 @@ function M.open_remove(ctx)
 
   -- The tree may have changed while the picker was open; re-list before
   -- acting and refuse if the selected subtree no longer matches.
-  local fresh_items = workspace_tree(source)
+  local fresh_items, truncated = workspace_tree(source)
   local fresh_subtree = subtree_paths(target.path, fresh_items)
   local fresh_target
   for _, item in ipairs(fresh_items) do
@@ -833,6 +899,18 @@ function M.open_remove(ctx)
   end
   if not fresh_target or fresh_target.main or not same_list(subtree, fresh_subtree) then
     raise("the selected workspace changed; reopen the removal picker")
+  end
+  if truncated then
+    -- Rift trashes the real subtree, which may be deeper than this audit could
+    -- see. A deep branch elsewhere in the source does not affect this removal,
+    -- so only refuse when the part that was cut off lies inside the target.
+    for _, path in ipairs(fresh_subtree) do
+      if truncated[path] then
+        raise("refusing to remove " .. target.path .. ": its subtree is deeper than "
+          .. MAX_TREE_DEPTH .. " levels, so some descendants could not be audited; check and"
+          .. " remove it with the rift CLI")
+      end
+    end
   end
 
   -- Audit every workspace in the subtree: moving the parent to Rift trash also
@@ -863,6 +941,200 @@ function M.open_remove(ctx)
     if closed and closed.closed then any_closed = true end
   end
   return { removed = true, path = target.path, session_closed = any_closed, workspaces = subtree }
+end
+
+--------------------------------------------------------------------------------
+-- Export
+--------------------------------------------------------------------------------
+
+-- The branch HEAD is on, or nil when the copy is on Rift's detached HEAD.
+local function current_branch(path)
+  local result, err = run_git({ "-C", path, "symbolic-ref", "--short", "--quiet", "HEAD" },
+    { timeout = 15 })
+  if result == nil then return nil, "could not run git symbolic-ref: " .. tostring(err) end
+  if not result.ok then return nil end
+  local name = trim(result.stdout or "")
+  if name == "" then return nil end
+  return name
+end
+
+-- Every branch the source has checked out, mapped to the worktree holding it.
+-- Git refuses a push into any of them, not only into the source's own HEAD, so
+-- this reads what git reports instead of assuming a single checkout. An entry
+-- whose directory is gone (not yet pruned) refuses too, but its repair is
+-- `git worktree prune` rather than switching a branch, so the two are told apart.
+local function checked_out_branches(source)
+  local result, err = run_git({ "-C", source, "worktree", "list", "--porcelain" }, { timeout = 30 })
+  if result == nil then
+    return nil, "could not run git worktree list in " .. source .. ": " .. tostring(err)
+  end
+  if not result.ok then
+    return nil, "git worktree list failed in " .. source .. ": " .. trim(result.stderr or "")
+  end
+  local held, current = {}, nil
+  for line in (result.stdout or ""):gmatch("[^\r\n]+") do
+    local path = line:match("^worktree (.*)$")
+    if path ~= nil then
+      current = { path = path, prunable = false }
+    elseif current ~= nil then
+      local name = line:match("^branch refs/heads/(.*)$")
+      if name ~= nil then
+        held[name] = current
+      elseif line:match("^prunable") ~= nil then
+        current.prunable = true
+      end
+    end
+  end
+  return held
+end
+
+-- Rift copies keep their own object store, so a commit made in a workspace is
+-- invisible to the source repository: it cannot be reviewed, fetched or merged
+-- from anywhere else, and `rift_remove` rightly refuses to trash it. This action
+-- is that missing direction, and it only ever adds commits the source does not
+-- have or fast-forwards a branch it already has. It never force-pushes.
+function M.export(_ctx, path, request)
+  request = request or {}
+  path = normalize_path(path)
+  if not is_trackable(path) then raise("not an absolute path: " .. path) end
+  if not is_directory(path) then raise("not a directory: " .. path) end
+  if not is_file(path .. "/.rift") then
+    raise("not a Rift root: " .. path .. " (no .rift marker)")
+  end
+
+  local source = source_root(path)
+  if source == nil then raise("could not find the source repository of " .. path) end
+  source = normalize_path(source)
+  if source == path then
+    raise(path .. " is the source repository, not a workspace; push it with git as usual")
+  end
+
+  local branch
+  if request.branch ~= nil then
+    branch = trim(tostring(request.branch))
+    local checked, check_err = run_git({ "-C", path, "check-ref-format", "--branch", branch },
+      { timeout = 15 })
+    if checked == nil then
+      raise("could not run git check-ref-format: " .. tostring(check_err))
+    end
+    if not checked.ok then raise("not a usable branch name: " .. branch) end
+  else
+    local found, branch_err = current_branch(path)
+    if branch_err then raise(branch_err) end
+    if found == nil then
+      raise("refusing to export " .. path .. ": its HEAD is detached, so there is no branch"
+        .. " name to export it as; name one with `git -C " .. path .. " switch -c <name>` first")
+    end
+    branch = found
+  end
+
+  -- Export moves commits, not working-tree state, so anything uncommitted would
+  -- silently stay behind while the action reported success.
+  local status, status_err = run_git({ "-C", path, "status", "--porcelain" }, { timeout = 30 })
+  local status_msg = command_error("git status in " .. path, status, status_err)
+  if status_msg then raise(status_msg) end
+  local entries = status_entries(status.stdout)
+  if #entries > 0 then
+    local detail = describe_dirty(entries)
+    local deletions_only = true
+    for _, entry in ipairs(entries) do
+      if entry.code ~= " D" then deletions_only = false end
+    end
+    if deletions_only then
+      raise("refusing to export " .. path .. ": tracked files are missing from the working tree ("
+        .. detail .. "), which Rift's copy filter causes by omitting regenerable directories;"
+        .. " `git -C " .. path .. " checkout -- .` restores them, then export again")
+    end
+    raise("refusing to export " .. path .. ": uncommitted changes (" .. detail
+      .. "); export pushes commits, so this work would stay behind. Commit it first")
+  end
+
+  local head, head_err = run_git({ "-C", path, "rev-parse", "--verify", "HEAD" }, { timeout = 15 })
+  local head_msg = command_error("git rev-parse in " .. path, head, head_err)
+  if head_msg then raise(head_msg) end
+  local sha = trim(head.stdout or "")
+  if sha == "" then raise("git rev-parse in " .. path .. " printed nothing") end
+
+  local existing, existing_err = run_git({ "-C", source, "rev-parse", "--verify", "--quiet",
+    "refs/heads/" .. branch }, { timeout = 15 })
+  if existing == nil then
+    raise("could not run git rev-parse in " .. source .. ": " .. tostring(existing_err))
+  end
+  local tip = existing.ok and trim(existing.stdout or "") or ""
+
+  if tip == sha then
+    return { exported = false, reason = "unchanged", branch = branch, commit = sha, source = source }
+  end
+
+  if tip ~= "" then
+    -- A second export after more work is a fast-forward, but proving that needs
+    -- both commits in one object store. The copy never has the source branch's
+    -- newest commits and the source never has the copy's, so this check runs only
+    -- when the copy happens to know the source tip; everything else is left to
+    -- the push, which rejects a non-fast-forward because nothing here is forced.
+    local known, known_err = run_git({ "-C", path, "cat-file", "-e", tip .. "^{commit}" },
+      { timeout = 15 })
+    if known == nil then
+      raise("could not run git cat-file in " .. path .. ": " .. tostring(known_err))
+    end
+    if known.ok then
+      local ancestor, ancestor_err = run_git({ "-C", path, "merge-base", "--is-ancestor", tip, sha },
+        { timeout = 30 })
+      if ancestor == nil then
+        raise("could not run git merge-base in " .. path .. ": " .. tostring(ancestor_err))
+      end
+      if ancestor.code ~= 1 and not ancestor.ok then
+        raise("git merge-base --is-ancestor failed in " .. path .. ": "
+          .. trim(ancestor.stderr or ""))
+      end
+      if not ancestor.ok then
+        raise("refusing to export " .. branch .. ": " .. source .. " already has it at " .. tip
+          .. ", which is not an ancestor of " .. sha
+          .. ", so exporting would rewrite it; export under another branch name")
+      end
+    end
+  end
+
+  local held, held_err = checked_out_branches(source)
+  if held == nil then raise(held_err) end
+  local holder = held[branch]
+  if holder ~= nil then
+    if holder.prunable then
+      raise("refusing to export " .. branch .. ": " .. source .. " still lists it in a worktree"
+        .. " that no longer exists (" .. holder.path .. "), and git refuses pushes into it;"
+        .. " `git -C " .. source .. " worktree prune` clears the stale entry, then export again")
+    end
+    local holder_of = holder.path == source and source or ("the worktree " .. holder.path)
+    raise("refusing to export " .. branch .. ": " .. holder_of .. " has it checked out,"
+      .. " and git will not update a branch that is checked out; switch that worktree to"
+      .. " another branch, or export under another branch name")
+  end
+
+  local push, push_err = run_git({ "-C", path, "push", source, "HEAD:refs/heads/" .. branch },
+    { timeout = 120 })
+  local push_stderr = (push and push.stderr) or ""
+  local push_msg = command_error("git push from " .. path .. " to " .. source, push, push_err)
+  if push_msg then
+    if push_stderr:find("non%-fast%-forward") or push_stderr:find("fetch first") then
+      raise("refusing to export " .. branch .. ": git rejected the push into " .. source
+        .. " as non-fast-forward, so that branch has commits this copy does not;"
+        .. " fetch and merge them in the copy, or export under another branch name ("
+        .. trim(push_stderr) .. ")")
+    end
+    raise(push_msg)
+  end
+
+  local after, after_err = run_git({ "-C", source, "rev-parse", "--verify", "--quiet",
+    "refs/heads/" .. branch }, { timeout = 15 })
+  if after == nil then
+    raise("could not verify the export in " .. source .. ": " .. tostring(after_err))
+  end
+  if not after.ok or trim(after.stdout or "") ~= sha then
+    raise("git push reported success but " .. source .. " does not have " .. branch .. " at "
+      .. sha .. "; check the source repository before relying on it")
+  end
+
+  return { exported = true, branch = branch, commit = sha, source = source }
 end
 
 --------------------------------------------------------------------------------
@@ -909,6 +1181,16 @@ function M.setup(opts)
     category    = "Rift",
     keywords    = "rift workspace delete remove trash snapshot",
     run         = function(ctx) return M.open_remove(ctx) end,
+  }
+
+  rex.action{
+    name        = "rift_export",
+    title       = "Rift: export workspace branch",
+    description = "Push a workspace's committed branch into its source repository, so a worktree, review or merge can see it. Refuses uncommitted changes and never force-pushes.",
+    category    = "Rift",
+    keywords    = "rift export push branch source review merge worktree",
+    args        = { path = "string", branch = "string?" },
+    run         = function(ctx, args) return M.export(ctx, args.path, args) end,
   }
 
   rex.action{

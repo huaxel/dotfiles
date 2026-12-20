@@ -32,16 +32,68 @@ worktree. Use Rift only in a repository the user has explicitly initialized with
 - **Filtered copies.** Rift omits regenerable artifacts such as `node_modules`,
   `target`, virtualenvs and build caches while keeping manifests and lockfiles;
   plan setup (`--no-hooks` unattended, reviewed post-create commands explicitly).
-  Tracked files inside those filtered paths appear deleted in the copy.
+  A **tracked** file under an omitted directory (`dist/`, `build/`, `target/`,
+  `coverage/`, caches) is missing from the copy and from its index, so
+  `git status` shows a deletion even though the user changed nothing: committing
+  records that removal, and merging the branch deletes the file in the source
+  repository. Restore it first (`git -C <workspace> checkout -- <path>`), or
+  create the workspace with `--copy-all` when the repo tracks those paths.
+
+## Platform support
+
+- **Installation.** `rift` is packaged in this repository as `pkgs/rift.nix`
+  (pinned `rift-snapshot` version and npm integrity hash) and installed through
+  `home.packages`, so it is on PATH on macbook, framearch and nixos-wsl. That
+  derivation maps darwin-arm64, darwin-x64 and linux-x64; the tarball also
+  carries a Windows prebuild this repository does not use. Profiles on other
+  systems (liedelpi, aarch64-linux) do not get it rather than failing to
+  evaluate. Do not install it with `bun install -g` alongside the package: two
+  copies on PATH is how a stale `rift` gets invoked.
+- **macOS (APFS)** works. **Linux needs btrfs, or a filesystem with working
+  reflinks (XFS).** On ext4, initialisation refuses with `copy-on-write cloning
+  unavailable` and leaves the repository untouched, because Rift has no
+  plain-copy fallback (verified on the ext4 NixOS WSL2 sidecar). Windows has no
+  copy strategy at all. Check the filesystem before promising a workspace:
+  `rift` commands otherwise fail at `init`, not later.
+- **`rift init` rewrites the source directory.** On btrfs the repository
+  directory becomes a subvolume (staging subvolume, reflink copy, rename, delete
+  of the original), so a snapshot or backup of the parent filesystem no longer
+  holds the repository as ordinary files. Decide this per repository and keep it
+  off shared trees such as `~/dotfiles`.
+- **`rift init` swaps the directory under the caller.** A shell that stood
+  inside the repository reports `Unable to read current working directory` for
+  every later command, so run `rift init` from the parent directory.
+
+## CLI details
+
+- `create` takes the source repository as a positional argument; there is no
+  `--from` flag.
+- There is no `--version` subcommand. Use `rift --help` for the command list.
+- A workspace branch reaches the source repository without any remote:
+  `git -C <workspace> push <path-to-source> HEAD:refs/heads/<branch>`, after
+  which `git worktree add`, `wt` and `git-sweep` can see it. The Rex action
+  `rift_export` (`rex do rift_export path=… [branch=…]`) runs exactly that push and
+  verifies the source now has the ref. It refuses rather than guesses: uncommitted
+  work (commits move, not the working tree), tracked files the copy filter left out
+  (restore with `checkout -- .`), a source branch that is not an ancestor of the
+  commit (fast-forward yes, rewrite never), any branch a worktree of the source has
+  checked out — git refuses to update those, so the refusal names the worktree to
+  switch away or, when its directory is gone, `git worktree prune` — and a push that
+  reports success without moving the ref. A copy on Rift's detached
+  HEAD has no branch name to export as, so pass `branch=`, or run
+  `git -C <workspace> switch -c <name>` first.
 
 ## Safe operations
 
 - Inspect the source root and workspace tree first (`rift list`, and `rift ancestors`
   from a workspace). Prefer the Rex actions `rift`, `rift_project`, `rift_remove`,
-  and `rift_go` when available; they use `--no-hooks`, attach branches inside newly
-  created copies, and track sessions in `$XDG_STATE_HOME/rex-rift/sessions`.
+  `rift_export`, and `rift_go` when available; they use `--no-hooks`, attach branches
+  inside newly created copies, and track sessions in
+  `$XDG_STATE_HOME/rex-rift/sessions`.
 - In delegated work, commit on the task branch inside the workspace, then push it to
-  the remote from that workspace and tell the user/source repo to fetch it. Do not
+  the remote from that workspace and tell the user/source repo to fetch it; the
+  local variant is `rift_export`, which pushes into the source repo and needs no
+  remote. Do not
   claim work landed in the source repository until the commit is reachable there.
 - Removing a workspace is `rift remove --no-hooks <path>` (moves the selected subtree
   to Rift trash; `rift gc` permanently deletes trash and is never run
@@ -49,7 +101,15 @@ worktree. Use Rift only in a repository the user has explicitly initialized with
   workspace in the subtree has no uncommitted changes (ignoring only an untracked
   `.rift` marker) and that its HEAD and every local branch tip commit exists in the
   source repository (`git -C <source> cat-file -e <sha>^{commit}`). Refuse when dirty
-  or when commits/branch tips are absent; report the refusal instead of bypassing it.
+  or when commits/branch tips are absent, and report the refusal instead of bypassing
+  it: the missing commits are fixed by `rift_export`, not by force-removal.
+  Distinguish the two kinds of dirtiness: files missing from the working tree are
+  usually Rift's copy filter (restore them with `git -C <workspace> checkout -- .`;
+  commit only a deletion you made on purpose), while a modification is real work
+  (stash it). The Rex action also refuses when the chosen workspace's own subtree is
+  deeper than its 16-level audit, because `rift remove` would trash descendants
+  nobody checked — a deep branch elsewhere in the source does not block removing a
+  different workspace.
 - Branch cleanup still belongs to Git. `git-sweep -C <source>` sees only refs in the
   source repository, so push/fetch first and reconcile branches there; never delete
   branches inside a Rift copy as a shortcut.
