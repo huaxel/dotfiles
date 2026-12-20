@@ -25,11 +25,16 @@ worktree. Use Rift only in a repository the user has explicitly initialized with
   checkouts first if migrating.
 - **Layout.** Workspaces live beside the source repo at
   `<parent>/.rifts/<repo>/<name>` (for example `~/projects/.rifts/app/fix`). Derive
-  paths from `rift create` stdout or `rift list`, never by guessing. `rift list`
-  prints direct child workspaces; `rift ancestors` prints parents ending at the
-  source root. Every source root and workspace has a `.rift` marker file, and
-  `rift init` writes `/.rift` into `.git/info/exclude` in the source and in each
-  copy, so the marker does not appear in `git status`.
+  paths from `rift create` stdout or `rift list`, never by guessing. Every copy of
+  a repo sits directly in `<parent>/.rifts/<repo>/` — copies are not nested on
+  disk — but Rift tracks creation lineage: `rift list` reports the copies created
+  from the current one, and `rift ancestors` walks that lineage to the source root
+  it ends with. `rift remove` therefore trashes the copies created from the chosen
+  workspace as well as the workspace itself, even though their directories are
+  siblings (verified: removing `outer` also removed `inner`, which
+  `create` had put beside it). Every source root and workspace has a `.rift`
+  marker file, and `rift init` writes `/.rift` into `.git/info/exclude` in the
+  source and in each copy, so the marker does not appear in `git status`.
 - **Removal is not deletion.** `rift remove` moves the subtree to
   `<parent>/.rifts/<repo>/.trash/<ulid>-<name>`, where it keeps occupying disk;
   only `rift gc` frees it, and the Rex actions never run `gc`. Deleting a parent
@@ -79,7 +84,9 @@ worktree. Use Rift only in a repository the user has explicitly initialized with
   `git -C <workspace> push <path-to-source> HEAD:refs/heads/<branch>`, after
   which `git worktree add`, `wt` and `git-sweep` can see it. The Rex action
   `rift_export` (`rex do rift_export path=… [branch=…]`) runs exactly that push and
-  verifies the source now has the ref. It refuses rather than guesses: uncommitted
+  verifies the source now has the ref. A copy created from another copy exports
+  into the top-level source — the last line of `rift ancestors`, never the copy it
+  was created from. It refuses rather than guesses: uncommitted
   work (commits move, not the working tree), tracked files the copy filter left out
   (restore with `checkout -- .`), a source branch that is not an ancestor of the
   commit (fast-forward yes, rewrite never), any branch a worktree of the source has
