@@ -75,10 +75,8 @@ if $nu.os-info.name == "macos" {
 # `hostname -s` is a Unix flag; Windows hostname.exe takes no args.
 if $nu.os-info.name != "windows" {
     let hostname_short = (hostname -s | str trim)
-    if $hostname_short == "arch-wsl" {
+    if $hostname_short == "nixos-wsl" {
         $env.ATOM_DATA_ROOT = "/mnt/c/Users/jbenjumeamoreno/atom-data"
-    } else if $hostname_short == "mac-juan" {
-        $env.ATOM_DATA_ROOT = "/Volumes/arch-wsl/mnt/c/Users/jbenjumeamoreno/atom-data"
     }
 }
 

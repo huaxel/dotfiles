@@ -14,10 +14,11 @@ Host liedelpi
     HostName liedelpi.bonobo-fort.ts.net
     User juan
 
-Host arch-wsl
-    HostName 100.81.226.52
+# The WSL sidecar has no sshd yet; Rex reaches it over its own connection. The
+# block stays so the identity is right the day sshd is enabled.
+Host nixos-wsl
+    HostName nixos-wsl.bonobo-fort.ts.net
     User juan
-    RequestTTY auto
 
 Host mac-juan
     HostName mac-juan.bonobo-fort.ts.net
