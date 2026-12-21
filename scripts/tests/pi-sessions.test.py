@@ -455,6 +455,20 @@ class PiSessionStatusTests(unittest.TestCase):
         self.assertRegex(host["size"], r"^\d+[KMGT]$")
         self.assertEqual(host["pending"], "hub (canonical)")
 
+    def test_a_foreign_hub_label_does_not_call_the_local_tree_the_hub(self):
+        # Every Linux replica has a tree at the hub's path, so a report run from
+        # another machine must not label its own counts canonical.
+        foreign = self.root.parent / "hubtree"
+        foreign.mkdir(exist_ok=True)
+        result = self.run_status("--json", "--hub", f"some-other-host:{foreign}")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual(json.loads(result.stdout)["hosts"][0]["pending"],
+                         "local tree (not the hub)")
+        self.assertIn("is not some-other-host", result.stderr)
+        # The same tree spelled without a host is the hub, as it is here.
+        local = self.run_status("--json", "--hub", str(foreign))
+        self.assertEqual(json.loads(local.stdout)["hosts"][0]["pending"], "hub (canonical)")
+
     def test_prints_a_table_without_json(self):
         result = self.run_status()
         self.assertEqual(result.returncode, 0, result.stderr)

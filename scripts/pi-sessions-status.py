@@ -21,9 +21,9 @@ from pathlib import Path
 import subprocess
 import sys
 
-from pi_sessions_lib import (DEFAULT_SETTLE_SECONDS, HOSTS, audit_tree, counts_for, human_size,
-                             local_manifest, needed_from_remote, parse_hub, pending_line,
-                             rex_manifest, rex_probe, settling_files, ssh_python)
+from pi_sessions_lib import (DEFAULT_SETTLE_SECONDS, HOSTS, audit_tree, counts_for, hub_is_local,
+                             human_size, local_manifest, needed_from_remote, parse_hub,
+                             pending_line, rex_manifest, rex_probe, settling_files, ssh_python)
 
 DEFAULT_HUB = "framearch-juan:/home/juan/dotfiles/pi/agent/sessions"
 DEFAULT_REPO = Path(__file__).resolve().parents[1]
@@ -50,8 +50,14 @@ def main(argv: list[str]) -> int:
     sync_script = Path(args.sync_script)
     if not sync_script.is_file():
         raise SystemExit(f"sync script not found: {sync_script}")
-    _, _, hub_path = parse_hub(args.hub)
-    hub_here = Path(hub_path).is_dir()
+    hub_is_remote, hub_host, hub_path = parse_hub(args.hub)
+    # A tree at the hub's path exists on every Linux replica, so existence is not
+    # identity: reporting the local tree as canonical from another machine would
+    # label the wrong machine's counts "hub".
+    hub_here = hub_is_local(hub_is_remote, hub_host, hub_path)
+    if hub_is_remote and not hub_here and Path(hub_path).is_dir():
+        print(f"note: {hub_path} exists here but this machine is not {hub_host}; "
+              f"the hub is treated as remote", file=sys.stderr)
     if args.only:
         unknown = sorted(set(args.only) - {host["name"] for host in HOSTS})
         if unknown:
@@ -97,7 +103,7 @@ def main(argv: list[str]) -> int:
                 path = os.environ.get("PI_CODING_AGENT_SESSION_DIR",
                                       os.path.expanduser("~/dotfiles/pi/agent/sessions"))
                 counts = counts_for("local", path)
-                row["pending"] = "hub (canonical)"
+                row["pending"] = "hub (canonical)" if hub_here else "local tree (not the hub)"
             row.update({k: v for k, v in counts.items() if k != "kbytes"})
             row["size"] = human_size(counts)
         except (SystemExit, subprocess.TimeoutExpired) as exc:
