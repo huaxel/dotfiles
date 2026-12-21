@@ -530,6 +530,31 @@ class LibManifestTests(unittest.TestCase):
         self.assertEqual(pi_sessions_lib.needed_from_remote(hub, remote), [])
 
 
+    def test_audit_tree_separates_content_and_finds_real_duplicates(self):
+        root = Path(self._tempdir()) / "audit"
+        uuid = "01a2956b-7244-718e-8a75-36b4e9e30b70"
+        flat = f"2026-01-01T00-00-00-000Z_{uuid}.jsonl"
+        write(root / flat, b"x" * 100)
+        write(root / "--demo--" / f"2026-01-02T00-00-00-000Z_{uuid}.jsonl", b"y" * 40)
+        write(root / "--demo--" / "artifacts" / "run" / "context" / "note.md", b"z" * 5)
+        write(root / f"{flat}.conflict-other", b"x" * 100)          # byte-identical
+        write(root / f"{flat}.shepherdr-abc.json", b"{}")            # machine-local
+        write(root / ".pi-sessions-sync.lock", b"pid=1")             # stale lock
+        write(root / ".hidden" / "ignored.jsonl", b"q" * 7)          # never synced
+
+        audit = pi_sessions_lib.audit_tree(root)
+        self.assertEqual(audit["stale_lock"], 1)
+        self.assertEqual(audit["files"], 4)                          # flat, legacy, artifact, conflict
+        self.assertEqual(audit["buckets"]["flat sessions"]["files"], 1)
+        self.assertEqual(audit["buckets"]["legacy cwd dirs"]["bytes"], 40)
+        self.assertEqual(audit["buckets"]["subagent artifacts"]["bytes"], 5)
+        self.assertEqual(audit["buckets"]["conflict copies"]["files"], 1)
+        # The conflict copy carries the same bytes as the flat session, so it is
+        # the one thing in this tree that could be reclaimed.
+        self.assertEqual(audit["duplicate_bytes"], 100)
+        self.assertEqual(len(audit["duplicate_groups"]), 1)
+        self.assertEqual(len(audit["largest"][0]["path"]), len(flat))
+
     def test_settle_seconds_holds_back_a_file_still_being_written(self):
         # A session another Pi process is appending to is a moving target: a
         # staged copy would send its full size and send it again next run.

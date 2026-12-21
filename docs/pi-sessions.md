@@ -25,6 +25,7 @@ by both tools. Add a machine there once, and every command picks it up.
 ```bash
 just pi-sessions-status          # per-host counts and pending work; --no-rex for a quick look
                                  # Rex hosts report fetch=/send= computed here from a manifest
+just pi-sessions-status --audit  # where the hub's bytes are, and duplicate content
 just pi-sessions-sync --dry-run  # plan for this machine against the hub
 just pi-sessions-sync            # merge this machine with the hub
 just pi-sessions-sync-all        # merge every machine, then relink
@@ -96,12 +97,44 @@ header id keeps the name and the other is linked as
   size overstates disk use.
 - A host short on space can stay a contributor (Windows today) or receive only a
   hot subset. It then loses `/resume` entries for the sessions it does not hold.
+- `just pi-sessions-status --audit` says where the bytes are and whether any of
+  them are wasted: content grouped by size, then only the colliding groups are
+  hashed, so a 12 GB tree is audited in seconds. On 2026-12-21 it measured
+  12.03 GB over 8,648 sync-visible files, made of 7.29 GB flat sessions, 4.73 GB
+  legacy per-cwd dirs, and 1.5 MB of subagent artifacts, with 14 byte-identical
+  duplicate groups worth 0.1 MB. Nothing worth reclaiming: the tree is real
+  content, not copies.
 
 ## Backups
 
 `scripts/backup-to-kingston.sh` includes the whole session tree, and the
 framearch restic set covers `~/dotfiles`. Because the tree is large and
 append-only, watch repository growth after each prune.
+
+The nightly `framearch-restic` user unit writes to
+`sftp:liedelpi:/home/juan/backups/framearch-restic` and then rsyncs that
+repository to acerpepe, so one dead machine does not take the backups with it.
+Retention is `--keep-daily 7 --keep-weekly 4 --keep-monthly 6` with a weekly
+prune. A measured full pass: 1,068,065 files and 306 GiB processed in 1m02s,
+6.9 GiB added, 2.3 GiB stored after deduplication and compression.
+
+The repository lives on another machine over Tailscale, which is the one
+failure mode worth knowing: a host that is asleep at 02:30 fails the run
+outright instead of partially. The unit retries (`Restart=on-failure`,
+`RestartSec=15min`, three attempts an hour), and the `OnFailure` template
+notifies, so a missed night shows up as a late backup rather than none.
+
+Checking it without a full run:
+
+```bash
+systemctl --user list-timers 'framearch-restic*'          # next and last run
+journalctl --user -u framearch-restic.service -n 20       # what the last run did
+restic -r sftp:liedelpi:/home/juan/backups/framearch-restic snapshots --compact
+```
+
+`systemctl --user start framearch-restic.service` blocks for the whole run
+(about two minutes), so trigger it in the background rather than inside a
+short command timeout.
 
 ## Platform notes
 

@@ -21,9 +21,9 @@ from pathlib import Path
 import subprocess
 import sys
 
-from pi_sessions_lib import (DEFAULT_SETTLE_SECONDS, HOSTS, counts_for, human_size, local_manifest,
-                             needed_from_remote, parse_hub, pending_line, rex_manifest,
-                             rex_probe, settling_files, ssh_python)
+from pi_sessions_lib import (DEFAULT_SETTLE_SECONDS, HOSTS, audit_tree, counts_for, human_size,
+                             local_manifest, needed_from_remote, parse_hub, pending_line,
+                             rex_manifest, rex_probe, settling_files, ssh_python)
 
 DEFAULT_HUB = "framearch-juan:/home/juan/dotfiles/pi/agent/sessions"
 DEFAULT_REPO = Path(__file__).resolve().parents[1]
@@ -42,6 +42,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--settle-seconds", type=int, default=DEFAULT_SETTLE_SECONDS, metavar="N",
                         help="count files written in the last N seconds as settling rather than "
                              f"pending (default: {DEFAULT_SETTLE_SECONDS})")
+    parser.add_argument("--audit", action="store_true",
+                        help="also break the hub down by content type and report duplicate content")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     args = parser.parse_args(argv)
 
@@ -106,8 +108,18 @@ def main(argv: list[str]) -> int:
             row["error"] = f"{type(exc).__name__}: {exc}"
         rows.append(row)
 
+    audit = None
+    if args.audit:
+        if not hub_here:
+            print("audit needs the hub on this machine", file=sys.stderr)
+            return 1
+        audit = audit_tree(Path(hub_path))
+
     if args.json:
-        print(json.dumps({"hub": args.hub, "hosts": rows}, indent=2))
+        payload = {"hub": args.hub, "hosts": rows}
+        if audit is not None:
+            payload["audit"] = audit
+        print(json.dumps(payload, indent=2))
         return 0
 
     print(f"hub: {args.hub}")
@@ -122,6 +134,20 @@ def main(argv: list[str]) -> int:
         )
     if not rows:
         print("no hosts selected")
+    if audit is not None:
+        print()
+        print(f"audit: {audit['root']}")
+        print(f"  {audit['bytes'] / 1e9:.2f} GB over {audit['files']} files"
+              " (sync-visible; machine-local sidecars excluded)")
+        for name, values in audit["buckets"].items():
+            print(f"  {name:<20} {values['files']:>6} files  {values['bytes'] / 1e9:>6.2f} GB")
+        groups = audit["duplicate_groups"]
+        print(f"  duplicate content    {len(groups)} group(s), "
+              f"{audit['duplicate_bytes'] / 1e6:.1f} MB reclaimable")
+        if audit["stale_lock"]:
+            print(f"  stale lock           {audit['stale_lock']} file(s)")
+        for item in audit["largest"]:
+            print(f"  largest              {item['bytes'] / 1e6:>7.1f} MB  {item['path']}")
     return 0
 
 

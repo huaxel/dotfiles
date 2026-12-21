@@ -13,9 +13,11 @@ from __future__ import annotations
 import base64
 from contextlib import contextmanager
 import fnmatch
+import hashlib
 import json
 import os
 from pathlib import Path
+import re
 import shlex
 import shutil
 import subprocess
@@ -111,6 +113,84 @@ def local_manifest(root: Path) -> dict[str, tuple[int, float]]:
             if path.is_file():
                 files[path.relative_to(root).as_posix()] = (stat.st_size, stat.st_mtime)
     return files
+
+
+SESSION_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}T[\d-]+Z_[0-9a-f-]{36}\.jsonl")
+
+
+def audit_tree(root: Path) -> dict:
+    """Where a session tree's bytes are, and how much of it is duplicated.
+
+    Answers the question a growing archive invites ("is any of this wasted?")
+    without deleting anything: content is grouped by size, and only the groups
+    that collide are hashed, so a 12 GB tree is audited in seconds instead of
+    reading every byte.
+    """
+    total = 0
+    groups: dict[str, list[int]] = {}
+    paths_of_size: dict[int, list[Path]] = {}
+    lock = 0
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = sorted(name for name in dirnames if not name.startswith("."))
+        for name in sorted(filenames):
+            path = Path(dirpath) / name
+            if path.is_symlink() or not path.is_file():
+                continue
+            rel = path.relative_to(root).as_posix()
+            if name == ".pi-sessions-sync.lock":
+                lock += 1
+                continue
+            if is_sync_excluded(rel):
+                continue
+            size = path.stat().st_size
+            total += size
+            parts = rel.split("/")
+            if ".conflict-" in name:
+                bucket = "conflict copies"
+            elif len(parts) > 1 and parts[1] == "artifacts":
+                bucket = "subagent artifacts"
+            elif len(parts) == 1 and SESSION_NAME.match(name):
+                bucket = "flat sessions"
+            elif len(parts) > 1 and parts[0].startswith("-"):
+                bucket = "legacy cwd dirs"
+            else:
+                bucket = "other"
+            slot = groups.setdefault(bucket, [0, 0])
+            slot[0] += 1
+            slot[1] += size
+            paths_of_size.setdefault(size, []).append(path)
+
+    duplicate_groups = []
+    duplicate_bytes = 0
+    for size, candidates in paths_of_size.items():
+        if len(candidates) < 2:
+            continue
+        by_digest: dict[str, list[Path]] = {}
+        for path in candidates:
+            digest = hashlib.sha256()
+            with path.open("rb") as handle:
+                for chunk in iter(lambda: handle.read(1 << 20), b""):
+                    digest.update(chunk)
+            by_digest.setdefault(digest.hexdigest(), []).append(path)
+        for same in by_digest.values():
+            if len(same) > 1:
+                duplicate_groups.append(sorted(p.relative_to(root).as_posix() for p in same))
+                duplicate_bytes += size * (len(same) - 1)
+
+    largest = sorted(paths_of_size.items(), key=lambda kv: -kv[0])[:5]
+    return {
+        "root": str(root),
+        "bytes": total,
+        "files": sum(count for count, _ in groups.values()),
+        "buckets": {name: {"files": count, "bytes": size}
+                    for name, (count, size) in sorted(groups.items(),
+                                                      key=lambda kv: -kv[1][1])},
+        "duplicate_groups": duplicate_groups,
+        "duplicate_bytes": duplicate_bytes,
+        "stale_lock": lock,
+        "largest": [{"bytes": size, "path": paths[0].relative_to(root).as_posix()}
+                    for size, paths in largest],
+    }
 
 
 def settling_files(remote: dict[str, tuple[int, float]], settle: int,
