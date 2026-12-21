@@ -27,11 +27,13 @@
 	# cwd-independent path: git resolves relative filter commands against the
 	# invoking directory, not the repo root, so a plain `node scripts/...`
 	# breaks when git runs from anywhere else (e.g. agents/tools from $HOME).
-	clean = node "$(git rev-parse --show-toplevel)/scripts/strip-pi-machine-config.mjs"
-	# smudge is required for fresh clones: `required = true` with a missing
-	# smudge makes checkout fail before bootstrap runs. The committed blob is
-	# already machine-stripped, so `cat` is the correct pass-through smudge.
-	smudge = cat
+	clean = node \"$(git rev-parse --show-toplevel)/scripts/strip-pi-machine-config.mjs\"
+	# smudge takes the committed (machine-stripped) blob on stdin and re-applies
+	# pi/agent/settings.local.json, so a pull, rebase, stash apply or checkout
+	# cannot drop the machine-local entries. `|| cat` passes the blob through
+	# when the script or overlay is absent (a fresh clone checks settings.json
+	# out before scripts/ exists) rather than failing a required filter.
+	smudge = node \"$(git rev-parse --show-toplevel)/scripts/pi-settings-merge.mjs\" --smudge 2>/dev/null || cat
 	required = true
 
 [push]

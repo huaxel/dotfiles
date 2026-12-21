@@ -172,10 +172,12 @@ in
         # the invoking directory, not the repo root. Use `git rev-parse` so
         # the filter works from any cwd on any machine.
         clean = "node \"$(git rev-parse --show-toplevel)/scripts/strip-pi-machine-config.mjs\"";
-        # smudge is required for fresh clones: `required = true` with a missing
-        # smudge makes checkout fail before bootstrap runs. The committed blob
-        # is already machine-stripped, so `cat` is the correct pass-through.
-        smudge = "cat";
+        # smudge takes the committed (machine-stripped) blob on stdin and
+        # re-applies pi/agent/settings.local.json, so a pull, rebase, stash
+        # apply or checkout cannot drop the machine-local entries. `|| cat`
+        # passes the blob through when the script or overlay is absent (a
+        # fresh clone checks settings.json out before scripts/ exists).
+        smudge = "node \"$(git rev-parse --show-toplevel)/scripts/pi-settings-merge.mjs\" --smudge 2>/dev/null || cat";
         required = true;
       };
       push.autoSetupRemote = true;
