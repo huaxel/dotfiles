@@ -452,6 +452,34 @@ def rex_push_files(url: str, remote_root: str, rels: list[str], hub_root: Path,
     return pushed
 
 
+def lineage_summary(text: str) -> str:
+    """The one line of a lineage run worth putting in a fleet summary."""
+    for line in reversed(text.splitlines()):
+        stripped = line.strip()
+        if stripped.startswith("linked ") or stripped.startswith("fixable here"):
+            return stripped
+    return "no lineage output"
+
+
+def rex_lineage(host: dict, script_path: Path) -> str:
+    """Repair parentSession links on a Rex host and report what it did."""
+    name = host["name"]
+    url = host["target"]
+    remote_script = f"/tmp/pi-sessions-lineage-{name}.py"
+    remote_report = f"/tmp/pi-lineage-{name}.txt"
+    command = (f"python3 {shlex.quote(remote_script)} --root {shlex.quote(host['path'])} --apply"
+               f" > {shlex.quote(remote_report)} 2>&1; echo DONE >> {shlex.quote(remote_report)}")
+    with scratch_dir("pi-lineage-") as scratch:
+        local_copy = scratch / "report.txt"
+        rex("-S", url, "cp", str(script_path), f":{remote_script}", timeout=60)
+        session_id = rex_session(url, f"pi-lineage-{name}-{os.getpid()}", command)
+        try:
+            text = rex_collect(url, remote_report, local_copy)
+        finally:
+            rex_kill(url, session_id)
+    return lineage_summary(text)
+
+
 def rex_probe(host: dict, hub: str, sync_script: Path) -> tuple[dict, str]:
     """Counts plus a sync dry-run for a host reached only through Rex."""
     name = host["name"]

@@ -126,8 +126,13 @@ it is.
 
 Measured on 2026-12-21 over 7,065 sessions: 840 name a parent, 162 of those
 paths did not resolve, of which 63 were fixed by linking (the old home) and 93
-remain because they name another OS's home. Run the recipe on each machine that
-reads the tree.
+remain because they name another OS's home.
+
+The fleet run does this per host: after a machine merges and relinks, the driver
+runs the repair there (over ssh, or inside a Rex session for a staged host) and
+appends `lineage linked N path(s)` to that host's line. A lineage failure is
+reported on that host and never fails the sync. Until 2026-12-21 this only ran by
+hand, which is why a host could merge for weeks and still show orphaned roots.
 
 ## Backups
 

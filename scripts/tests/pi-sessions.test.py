@@ -501,6 +501,15 @@ class LibScratchTests(unittest.TestCase):
                 raise RuntimeError("boom")
         self.assertFalse(holder["path"].exists())
 
+    def test_lineage_summary_reports_the_outcome_line(self):
+        applied = ("lineage: 10 sessions, 3 parent reference(s) that do not resolve\n"
+                   "  fixable here     3 reference(s) to 2 parent path(s)\n"
+                   "linked 2 path(s), 1 already present\n")
+        self.assertEqual(pi_sessions_lib.lineage_summary(applied),
+                         "linked 2 path(s), 1 already present")
+        dry = "lineage: 10 sessions, 0 parent reference(s) that do not resolve\n"
+        self.assertEqual(pi_sessions_lib.lineage_summary(dry), "no lineage output")
+
     def test_pending_line_handles_plan_and_error_output(self):
         plan = pi_sessions_lib.pending_line(
             "Pi sessions sync: pull=2 push=0 conflicts=1 skipped_active=0\n")

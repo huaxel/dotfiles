@@ -28,9 +28,9 @@ import sys
 import tempfile
 import time
 
-from pi_sessions_lib import (DEFAULT_SETTLE_SECONDS, HOSTS, local_manifest, needed_from_remote,
-                             parse_hub, rex, rex_copy_files, rex_manifest, rex_push_files,
-                             settling_files, ssh_python)
+from pi_sessions_lib import (DEFAULT_SETTLE_SECONDS, HOSTS, lineage_summary, local_manifest,
+                             needed_from_remote, parse_hub, rex, rex_copy_files, rex_lineage,
+                             rex_manifest, rex_push_files, settling_files, ssh_python)
 
 DEFAULT_HUB = "framearch-juan:/home/juan/dotfiles/pi/agent/sessions"
 DEFAULT_REPO = Path(__file__).resolve().parents[1]
@@ -50,7 +50,7 @@ def describe(host: dict, push_back: bool, full_stage: bool) -> str:
 
 
 def merge_ssh(host: dict, hub: str, jobs: int, sync_script: Path, link_script: Path,
-              dry_run: bool) -> str:
+              lineage_script: Path, dry_run: bool) -> str:
     args = ["--local", host["path"], "--hub", hub, "--host-label", host["name"], "--jobs", str(jobs)]
     if dry_run:
         args.append("--dry-run")
@@ -59,7 +59,21 @@ def merge_ssh(host: dict, hub: str, jobs: int, sync_script: Path, link_script: P
     if not dry_run:
         linked = ssh_python(host["target"], link_script, ["--root", host["path"], "--apply"])
         summary += "; " + (linked.strip().splitlines()[-1] if linked.strip() else "link: no output")
+        summary += "; lineage " + repair_lineage(host, lineage_script)
     return summary
+
+
+def repair_lineage(host: dict, lineage_script: Path) -> str:
+    """Make stored parentSession paths resolve on the host that just merged."""
+    try:
+        if host["kind"] == "rex":
+            return rex_lineage(host, lineage_script)
+        output = ssh_python(host["target"], lineage_script,
+                            ["--root", host["path"], "--apply"])
+        return lineage_summary(output)
+    except (SystemExit, subprocess.TimeoutExpired, OSError) as exc:
+        detail = str(exc).splitlines()[0] if str(exc) else "failed"
+        return f"unavailable ({detail})"
 
 
 def stage_tree(host: dict, staged_root: Path, full_stage: bool, hub_here: bool,
@@ -115,8 +129,8 @@ def push_back_to(host: dict, hub_path: str, settle: int) -> str:
 
 
 def merge_staged(host: dict, hub: str, hub_here: bool, hub_path: str, jobs: int,
-                 sync_script: Path, link_script: Path, push_back: bool, dry_run: bool,
-                 full_stage: bool, settle: int) -> str:
+                 sync_script: Path, link_script: Path, lineage_script: Path, push_back: bool,
+                 dry_run: bool, full_stage: bool, settle: int) -> str:
     if dry_run:
         return "would " + describe(host, push_back, full_stage)
 
@@ -151,6 +165,8 @@ def merge_staged(host: dict, hub: str, hub_here: bool, hub_path: str, jobs: int,
         # A replica can be behind even when it had nothing new to send.
         if push_back and host["kind"] == "rex" and hub_here:
             summary += "; " + push_back_to(host, hub_path, settle)
+        if host["kind"] == "rex":
+            summary += "; lineage " + repair_lineage(host, lineage_script)
         return summary
     finally:
         shutil.rmtree(staging, ignore_errors=True)
@@ -182,7 +198,8 @@ def main(argv: list[str]) -> int:
     repo = DEFAULT_REPO
     sync_script = repo / "scripts/pi-sessions-sync.py"
     link_script = repo / "scripts/pi-sessions-link-legacy.py"
-    for script in (sync_script, link_script):
+    lineage_script = repo / "scripts/pi-sessions-lineage.py"
+    for script in (sync_script, link_script, lineage_script):
         if not script.is_file():
             raise SystemExit(f"missing script: {script}")
 
@@ -222,11 +239,12 @@ def main(argv: list[str]) -> int:
             if args.dry_run:
                 detail = f"would {action}"
             elif host["kind"] == "ssh":
-                detail = merge_ssh(host, args.hub, args.jobs, sync_script, link_script, args.dry_run)
+                detail = merge_ssh(host, args.hub, args.jobs, sync_script, link_script,
+                                   lineage_script, args.dry_run)
             elif host["kind"] in {"rex", "rex-win"}:
                 detail = merge_staged(host, args.hub, hub_here, hub_path, args.jobs,
-                                      sync_script, link_script, args.push_back, args.dry_run,
-                                      args.full_stage, args.settle_seconds)
+                                      sync_script, link_script, lineage_script, args.push_back,
+                                      args.dry_run, args.full_stage, args.settle_seconds)
             else:
                 detail = "skipped"
             status = "ok"
