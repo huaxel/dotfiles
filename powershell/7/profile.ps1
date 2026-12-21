@@ -276,7 +276,10 @@ if ($InteractiveSession -and $NativePrompt) {
 
     function global:prompt {
         $ansi = $global:__Ansi
-        $osGlyph = if ($IsWindows) { [string][char]0xF0372 + ' ' } else { [string][char]0xF17C + ' ' }
+        # These Nerd Font glyphs live outside the BMP (U+F0372 is astral), so they
+        # need ConvertFromUtf32: [char]0xF0372 throws "Cannot convert value" and the
+        # error aborts prompt rendering, leaving PowerShell's plain PS> fallback.
+        $osGlyph = if ($IsWindows) { [char]::ConvertFromUtf32(0xF0372) + ' ' } else { [char]::ConvertFromUtf32(0xF17C) + ' ' }
 
         $segments = "$($ansi.Blue)$osGlyph$($ansi.Reset) " +
             "$($ansi.Blue)$env:USERNAME$($ansi.Red)@$env:COMPUTERNAME$($ansi.Reset) "
@@ -294,7 +297,8 @@ if ($InteractiveSession -and $NativePrompt) {
 
         # Tail is "at HH:MM " = 9 visible characters, so its width needs no regex.
         $tail = "$($ansi.Dim)at $((Get-Date).ToString('HH:mm'))$($ansi.Reset) "
-        $dots = ''
+        # Space by default so a narrow pane still separates the branch from 'at'.
+        $dots = ' '
         $width = 0
         try { $width = $Host.UI.RawUI.WindowSize.Width } catch { }
         if ($width -gt 0) {
