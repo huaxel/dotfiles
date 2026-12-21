@@ -2,7 +2,7 @@
 # macOS: Rexume associates hooks with the terminal's foreground process.
 # Codex's shared daemon breaks that association; Rex already owns persistence.
 # Outside Rex, leave Codex's daemon behavior and arguments unchanged.
-binary=${CODEX_REX_BIN:-/opt/homebrew/bin/codex}
+binary=${CODEX_REX_BIN:-$HOME/.nix-profile/bin/codex}
 if [ ! -x "$binary" ]; then
     printf 'Codex executable not found: %s\n' "$binary" >&2
     exit 127

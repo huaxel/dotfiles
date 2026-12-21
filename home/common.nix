@@ -385,7 +385,8 @@ in
   home.file.".local/bin/git-sweep".source = config.lib.file.mkOutOfStoreSymlink
     "${config.home.homeDirectory}/dotfiles/bin/git-sweep";
   # Codex's shared daemon prevents Rexume from identifying the pane's agent.
-  # The launcher changes only Rex terminals, and macOS uses Homebrew's binary.
+  # The launcher changes only Rex terminals and defaults to the Nix-owned
+  # Codex binary in ~/.nix-profile.
   home.file.".local/bin/codex" = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
     source = config.lib.file.mkOutOfStoreSymlink
       "${config.home.homeDirectory}/dotfiles/bin/codex-rex";
