@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import base64
 from contextlib import contextmanager
+import fnmatch
 import json
 import os
 from pathlib import Path
@@ -66,6 +67,62 @@ $lines += "kbytes=$([int]($bytes / 1kb))"
 $lines += "DONE"
 $lines -join "`r`n" | Set-Content -LiteralPath $out -Encoding ASCII
 """
+
+
+# Keep in step with EXCLUDE_GLOBS in pi-sessions-sync.py. That script runs as a
+# standalone program piped over ssh, so it cannot import this module, and this
+# module needs the same exclusions to compare manifests.
+SYNC_EXCLUDES = (
+    "*.shepherdr-*",
+    ".last-cleanup",
+    ".DS_Store",
+    "*.tmp",
+    "*.part",
+    ".pi-sessions-sync.lock",
+)
+
+
+def is_sync_excluded(relpath: str) -> bool:
+    name = relpath.rsplit("/", 1)[-1]
+    return any(fnmatch.fnmatch(name, pattern) for pattern in SYNC_EXCLUDES)
+
+
+def local_manifest(root: Path) -> dict[str, int]:
+    """Relative path -> size for the files a sync would consider."""
+    files: dict[str, int] = {}
+    for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
+        dirnames[:] = sorted(
+            name for name in dirnames if not name.startswith(".") or name == ".conflicts"
+        )
+        for name in sorted(filenames):
+            path = Path(dirpath) / name
+            if path.is_symlink():
+                continue
+            if is_sync_excluded(name):
+                continue
+            try:
+                stat = path.stat()
+            except OSError:
+                continue
+            if path.is_file():
+                files[path.relative_to(root).as_posix()] = stat.st_size
+    return files
+
+
+def needed_from_remote(hub: dict[str, int], remote: dict[str, int]) -> list[str]:
+    """Files the hub lacks or holds only in an older, shorter form.
+
+    Sidecars the sync never transfers are ignored here too, otherwise every run
+    would fetch them and then decline to push them.
+    """
+    needed = []
+    for rel, size in remote.items():
+        if is_sync_excluded(rel):
+            continue
+        known = hub.get(rel)
+        if known is None or known < size:
+            needed.append(rel)
+    return sorted(needed)
 
 
 @contextmanager
@@ -216,6 +273,56 @@ def rex_collect(url: str, remote_report: str, local_copy: Path,
         if "DONE" in text.splitlines():
             break
     return text
+
+
+def rex_manifest(url: str, remote_path: str, name: str) -> dict[str, int]:
+    """Sizes of a remote tree without copying it.
+
+    GNU find is assumed; a host that lacks `-printf` raises, and the caller
+    falls back to staging the whole tree.
+    """
+    remote_report = f"/tmp/pi-manifest-{name}.txt"
+    quoted_report = shlex.quote(remote_report)
+    quoted_path = shlex.quote(remote_path)
+    command = (
+        f"p={quoted_path}; "
+        f"find \"$p\" -type f ! -type l -printf '%P\\t%s\\n' 2>/dev/null > {quoted_report}; "
+        f"echo DONE >> {quoted_report}"
+    )
+    with scratch_dir("pi-manifest-") as scratch:
+        local_copy = scratch / "manifest.txt"
+        session_id = rex_session(url, f"pi-manifest-{name}-{os.getpid()}", command)
+        try:
+            text = rex_collect(url, remote_report, local_copy)
+        finally:
+            rex_kill(url, session_id)
+    entries: dict[str, int] = {}
+    for line in text.splitlines():
+        if line.strip() in {"", "DONE"} or "\t" not in line:
+            continue
+        rel, _, size = line.partition("\t")
+        rel = rel.strip()
+        if not rel or rel.startswith("/"):
+            continue
+        try:
+            entries[rel] = int(size.strip())
+        except ValueError:
+            continue
+    if not entries:
+        raise SystemExit(f"no manifest from {name}")
+    return entries
+
+
+def rex_copy_files(url: str, remote_root: str, rels: list[str], dest_root: Path,
+                   name: str) -> int:
+    """Copy just these files out of a remote tree, keeping their relative paths."""
+    copied = 0
+    for rel in rels:
+        target = dest_root / rel
+        target.parent.mkdir(parents=True, exist_ok=True)
+        rex("-S", url, "cp", f":{remote_root.rstrip('/')}/{rel}", str(target), timeout=300)
+        copied += 1
+    return copied
 
 
 def rex_probe(host: dict, hub: str, sync_script: Path) -> tuple[dict, str]:

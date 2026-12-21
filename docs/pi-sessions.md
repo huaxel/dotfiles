@@ -31,7 +31,12 @@ just pi-sessions-link-legacy     # expose legacy per-cwd sessions in the flat ro
 ```
 
 `--only HOST` restricts the fleet command; `--jobs N` fans transfers out;
-`--push-back` also copies the hub tree onto Rex replicas (heavy, off by default).
+`--push-back` also copies the hub tree onto Rex replicas (heavy, off by default);
+`--full-stage` copies a Rex host's whole tree instead of only the sessions the hub
+lacks (the fallback when a host has no GNU `find -printf`).
+
+A Rex host is asked for a path/size manifest first, so an up-to-date WSL replica
+costs a few seconds and a few kilobytes instead of a 12 GB copy.
 
 ## Guarantees
 

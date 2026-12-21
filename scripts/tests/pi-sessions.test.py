@@ -476,6 +476,37 @@ class LibScratchTests(unittest.TestCase):
         error = pi_sessions_lib.pending_line("done\nssh: Could not resolve hostname x\nDONE\n")
         self.assertEqual(error, "no plan: ssh: Could not resolve hostname x")
 
+class LibManifestTests(unittest.TestCase):
+    def test_needed_from_remote_skips_sidecars_and_unchanged_files(self):
+        hub = {"a.jsonl": 10, "b.jsonl": 20}
+        remote = {"a.jsonl": 10, "b.jsonl": 25, "c.jsonl": 3, "d.jsonl": 5,
+                  "e.jsonl.shepherdr-abc.json": 9, ".last-cleanup": 4}
+        self.assertEqual(pi_sessions_lib.needed_from_remote(hub, remote), ["b.jsonl", "c.jsonl", "d.jsonl"])
+
+    def test_local_manifest_matches_what_the_sync_would_send(self):
+        root = Path(self._tempdir()) / "sessions"
+        write(root / "one.jsonl", b"x" * 10)
+        write(root / "--projects-demo--" / "two.jsonl", b"y" * 20)
+        write(root / "one.jsonl.shepherdr-abc.json", b"{}")
+        write(root / ".pi-sessions-sync.lock", b"pid=1")
+        write(root / ".hidden" / "ignored.jsonl", b"z")
+        write(root / ".conflicts" / "kept.jsonl", b"w")
+        os.symlink("one.jsonl", root / "link.jsonl")
+
+        manifest = pi_sessions_lib.local_manifest(root)
+        self.assertEqual(manifest["one.jsonl"], 10)
+        self.assertEqual(manifest["--projects-demo--/two.jsonl"], 20)
+        self.assertEqual(manifest[".conflicts/kept.jsonl"], 1)
+        self.assertNotIn("one.jsonl.shepherdr-abc.json", manifest)
+        self.assertNotIn(".pi-sessions-sync.lock", manifest)
+        self.assertNotIn(".hidden/ignored.jsonl", manifest)
+        self.assertNotIn("link.jsonl", manifest)
+
+    def _tempdir(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        return temp.name
+
 
 if __name__ == "__main__":
     unittest.main()

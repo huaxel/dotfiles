@@ -28,23 +28,23 @@ import sys
 import tempfile
 import time
 
-from pi_sessions_lib import HOSTS, parse_hub, rex, ssh_python, ssh_text
+from pi_sessions_lib import (HOSTS, local_manifest, needed_from_remote, parse_hub, rex,
+                             rex_copy_files, rex_manifest, ssh_python)
 
 DEFAULT_HUB = "framearch-juan:/home/juan/dotfiles/pi/agent/sessions"
 DEFAULT_REPO = Path(__file__).resolve().parents[1]
 
 
-def describe(host: dict, push_back: bool) -> str:
+def describe(host: dict, push_back: bool, full_stage: bool) -> str:
     kind = host["kind"]
     if kind == "ssh":
-        merge = "merge over ssh, then relink locally"
-    elif kind == "rex":
-        merge = "stage with rex, merge into the hub" + (", push the hub tree back" if push_back else "")
-    elif kind == "rex-win":
-        merge = "stage with rex, merge into the hub (no push back: no rsync)"
-    else:
-        merge = "no work: this is the hub"
-    return merge
+        return "merge over ssh, then relink locally"
+    if kind == "rex":
+        how = "stage the whole tree" if full_stage else "fetch only the sessions the hub lacks"
+        return f"{how} through rex, merge into the hub" + (", push the hub tree back" if push_back else "")
+    if kind == "rex-win":
+        return "stage with rex, merge into the hub (no push back: no rsync)"
+    return "no work: this is the hub"
 
 
 def merge_ssh(host: dict, hub: str, jobs: int, sync_script: Path, link_script: Path,
@@ -60,20 +60,43 @@ def merge_ssh(host: dict, hub: str, jobs: int, sync_script: Path, link_script: P
     return summary
 
 
+def stage_tree(host: dict, staged_root: Path, full_stage: bool, hub_is_local: bool,
+               hub_path: str) -> str:
+    """Bring a Rex host's sessions here, preferring only what the hub lacks."""
+    if host["kind"] == "rex" and not full_stage and hub_is_local:
+        try:
+            remote_manifest = rex_manifest(host["target"], host["path"], host["name"])
+            needed = needed_from_remote(local_manifest(Path(hub_path)), remote_manifest)
+            if not needed:
+                return f"already up to date ({len(remote_manifest)} files checked)"
+            copied = rex_copy_files(host["target"], host["path"], needed, staged_root, host["name"])
+            return f"fetched {copied} new or extended file(s) of {len(remote_manifest)}"
+        except SystemExit as exc:
+            print(f"  manifest diff unavailable ({str(exc).splitlines()[0]}); staging the whole tree",
+                  file=sys.stderr)
+
+    remote = host["path"] if host["kind"] == "rex" else "dotfiles/pi/agent/sessions"
+    rex("-S", host["target"], "cp", "-r", f":{remote}", str(staged_root.parent), timeout=1800)
+    staged = staged_root.parent / "sessions"
+    if staged != staged_root and staged.is_dir() and not any(staged_root.iterdir()):
+        shutil.rmtree(staged_root, ignore_errors=True)
+        staged.rename(staged_root)
+    return "staged the whole tree"
+
+
 def merge_staged(host: dict, hub: str, hub_is_local: bool, hub_path: str, jobs: int,
-                 sync_script: Path, link_script: Path, push_back: bool, dry_run: bool) -> str:
+                 sync_script: Path, link_script: Path, push_back: bool, dry_run: bool,
+                 full_stage: bool) -> str:
+    if dry_run:
+        return "would " + describe(host, push_back, full_stage)
+
     staging = Path(tempfile.mkdtemp(prefix=f"pi-sync-{host['name']}-"))
     try:
-        # Windows reports its sessions home-relatively; POSIX hosts use the absolute path.
-        remote = host["path"] if host["kind"] == "rex" else "dotfiles/pi/agent/sessions"
-        source = f":{remote}"
-        if dry_run:
-            return f"would copy {source} here, merge it into the hub" + (
-                ", then push the hub tree back" if push_back and host["kind"] == "rex" else "")
-        rex("-S", host["target"], "cp", "-r", source, str(staging), timeout=1800)
         staged_root = staging / "sessions"
-        if not staged_root.is_dir():
-            raise SystemExit(f"staged copy from {host['name']} has no sessions directory")
+        staged_root.mkdir()
+        note = stage_tree(host, staged_root, full_stage, hub_is_local, hub_path)
+        if note.startswith("already up to date"):
+            return note
 
         # Push-only: a staged copy is thrown away, so pulling the archive into it
         # would copy gigabytes for nothing.
@@ -85,6 +108,7 @@ def merge_staged(host: dict, hub: str, hub_is_local: bool, hub_path: str, jobs: 
             detail = completed.stderr.strip() or completed.stdout.strip()
             raise SystemExit(f"merge from staging failed: {detail.splitlines()[0]}")
         summary = completed.stdout.splitlines()[0] if completed.stdout.strip() else "no output"
+        summary = f"{note}; {summary}"
 
         if hub_is_local and link_script.is_file():
             linked = subprocess.run([sys.executable, str(link_script), "--root", hub_path, "--apply"],
@@ -95,7 +119,8 @@ def merge_staged(host: dict, hub: str, hub_is_local: bool, hub_path: str, jobs: 
             summary += "; relink the hub on its own host"
 
         if push_back and host["kind"] == "rex" and hub_is_local:
-            rex("-S", host["target"], "cp", "-r", hub_path, f":{Path(remote).parent}", timeout=3600)
+            rex("-S", host["target"], "cp", "-r", hub_path, f":{Path(host['path']).parent}",
+                timeout=3600)
             summary += "; hub tree pushed back"
         return summary
     finally:
@@ -113,6 +138,8 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--push-back", action="store_true",
                         help="copy the hub tree back to Rex hosts after merging (heavy)")
     parser.add_argument("--no-rex", action="store_true", help="skip hosts that need a Rex transfer")
+    parser.add_argument("--full-stage", action="store_true",
+                        help="copy a Rex host's whole tree instead of only the files the hub lacks")
     parser.add_argument("--dry-run", action="store_true", help="describe the work without doing it")
     args = parser.parse_args(argv)
     if args.jobs < 1 or args.jobs > 16:
@@ -152,7 +179,7 @@ def main(argv: list[str]) -> int:
     for host in selected:
         name = host["name"]
         started = time.monotonic()
-        action = describe(host, args.push_back)
+        action = describe(host, args.push_back, args.full_stage)
         try:
             if args.dry_run:
                 detail = f"would {action}"
@@ -160,7 +187,8 @@ def main(argv: list[str]) -> int:
                 detail = merge_ssh(host, args.hub, args.jobs, sync_script, link_script, args.dry_run)
             elif host["kind"] in {"rex", "rex-win"}:
                 detail = merge_staged(host, args.hub, hub_is_local, hub_path, args.jobs,
-                                      sync_script, link_script, args.push_back, args.dry_run)
+                                      sync_script, link_script, args.push_back, args.dry_run,
+                                      args.full_stage)
             else:
                 detail = "skipped"
             status = "ok"
