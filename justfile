@@ -574,7 +574,7 @@ check-templates:
         trap 'rm -rf "$rendered_tmp"' EXIT
         for platform in linux macos windows; do
             scripts/render-llama-models.sh "$platform" /tmp/models "$rendered_tmp/$platform.ini" >/dev/null
-            if grep -q '[{}]' "$rendered_tmp/$platform.ini"; then
+            if grep -q -e '{{' -e '}}' "$rendered_tmp/$platform.ini"; then
                 echo "  ❌ $platform model router still has template markers"
                 exit 1
             fi
