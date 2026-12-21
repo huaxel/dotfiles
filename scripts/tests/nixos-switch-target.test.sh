@@ -97,6 +97,13 @@ printf 'Standalone bootstrap target checks passed\n'
     touch 'nixos/local scratch' 'config/environment.d/local-only.conf'
     git ls-files --stage -z >"$fixture/before"
     for tool in bash git tr xargs; do ln -s "$(command -v "$tool")" "$fixture/bin/$tool"; done
+    # `just` translates shebang interpreters through cygpath on Windows, so the
+    # stripped PATH below needs it too or every shebang recipe is refused.
+    # On MSYS `just` resolves the recipe shebang through cygpath and env.exe,
+    # which the fixture's stripped PATH cannot supply; append only their
+    # directory, behind the fixture, so the stubs still shadow anything real.
+    probe_path="$fixture/bin"
+    if cyg=$(command -v cygpath 2>/dev/null); then probe_path="$probe_path:$(dirname "$cyg")"; fi
     cat >"$fixture/bin/nix" <<'STUB'
 #!/bin/sh
 printf '%s\n' "${0##*/}" >"$STOP"
@@ -109,7 +116,7 @@ STUB
     probe_index() {
         local expected=$1; shift
         : >"$fixture/stop"
-        if PATH="$fixture/bin" STOP="$fixture/stop" NIX_SWITCH_NIXOS_MARKER="$fixture/no-marker" \
+        if PATH="$probe_path" STOP="$fixture/stop" NIX_SWITCH_NIXOS_MARKER="$fixture/no-marker" \
             "$runner" "$@" >"$fixture/output" 2>&1; then echo "Unexpected success: $*" >&2; exit 1; fi
         [[ $(cat "$fixture/stop") == "$expected" ]] || { cat "$fixture/output" >&2; exit 1; }
         git ls-files --stage -z | cmp - "$fixture/before" || { echo "$* changed Git's input selection" >&2; exit 1; }

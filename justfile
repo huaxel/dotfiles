@@ -86,6 +86,13 @@ check-rex:
             exit 0
         fi
     done
+    # Windows ships a `wt` alias for Windows Terminal; it exits 0 silently, so the
+    # contract checks below would fail against it rather than skip. Ask for the
+    # subcommand list Worktrunk prints before trusting the name.
+    if ! wt --help 2>/dev/null | grep -q 'remove'; then
+        echo "Skipping Rex worktrunk tests: wt is not Worktrunk (use nix develop .#ci)"
+        exit 0
+    fi
     for test in config/rex/dotfiles-worktrunk/test/*_test.lua; do
         run_lua "$test"
     done
@@ -414,7 +421,15 @@ link-omniwm-config:
 
 # Validate macOS provisioning safety on every platform.
 check-macos:
+    #!/usr/bin/env bash
+    set -euo pipefail
     python3 scripts/tests/macos-config.test.py
+    # Same contract as check-ts: a missing runner skips locally, fails in CI.
+    if ! command -v luau &>/dev/null; then
+        if [ "${CI:-}" = "true" ]; then echo "  ❌ luau required in CI"; exit 1; fi
+        echo "  ⚠️  luau not installed — skipping omniwm config test"
+        exit 0
+    fi
     luau scripts/tests/omniwm-config.test.luau
 
 # Measure PowerShell startup and per-command hotpaths on this host.

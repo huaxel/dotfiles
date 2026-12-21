@@ -6,8 +6,13 @@ just=$(command -v just)
 bin=$(mktemp -d)
 trap 'rm -rf "$bin"' EXIT
 ln -s "$(command -v bash)" "$bin/bash"
+# On MSYS `just` resolves the recipe shebang through cygpath and env.exe, which
+# the fixture's stripped PATH cannot supply; append only their directory, behind
+# the fixture, so the nix stubs still shadow anything real.
+probe_path="$bin"
+if cyg=$(command -v cygpath 2>/dev/null); then probe_path="$probe_path:$(dirname "$cyg")"; fi
 # A missing Nix is optional for local checks, never for strict environments.
-run() { PATH="$bin" "$just" --justfile "$root/justfile" check-nix; }
+run() { PATH="$probe_path" "$just" --justfile "$root/justfile" check-nix; }
 CI=false run
 if CI=true run; then echo 'CI passed without Nix' >&2; exit 1; fi
 
