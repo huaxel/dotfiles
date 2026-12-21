@@ -37,7 +37,9 @@ HOSTS = (
      "path": "/home/juan/dotfiles/pi/agent/sessions"},
     {"name": "liedelpi", "kind": "ssh", "target": "liedelpi",
      "path": "/home/juan/dotfiles/pi/agent/sessions"},
-    {"name": "mac-juan", "kind": "rex", "target": "https://mac-juan-rex.bonobo-fort.ts.net",
+    # macOS reaches sshd normally; when it is asleep the row simply reports
+    # unreachable, and rex (-S https://mac-juan-rex.bonobo-fort.ts.net) still works.
+    {"name": "mac-juan", "kind": "ssh", "target": "mac-juan",
      "path": "/Users/juanbenjumea/dotfiles/pi/agent/sessions"},
     {"name": "nixos-wsl", "kind": "rex", "target": "https://nixos-wsl-rex.bonobo-fort.ts.net",
      "path": "/home/juan/dotfiles/pi/agent/sessions"},
