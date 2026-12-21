@@ -162,6 +162,77 @@ PY
     fi
 fi
 
+# ── 2c. macOS app ownership ──────────────────────────────────────────
+# Machine state can drift from config/Brewfile when a cask is installed by
+# hand or an App Store app is added outside programs.mas. Read-only audit.
+section "macOS app ownership"
+if [ "$(uname)" = "Darwin" ] && command -v brew >/dev/null 2>&1; then
+    while IFS=$'\t' read -r level message; do
+        [ -z "${message:-}" ] && continue
+        case "$level" in
+            FAIL) fail "$message" ;;
+            WARN) warn "$message" ;;
+            OK)   ok "$message" ;;
+        esac
+    done < <(python3 - "$DOTFILES_DIR/config/Brewfile" <<'PY'
+import os, re, subprocess, sys
+
+brewfile = sys.argv[1]
+try:
+    text = open(brewfile, encoding="utf-8").read()
+except OSError as exc:
+    print(f"WARN\tcannot read Brewfile: {exc}")
+    sys.exit(0)
+
+declared_casks = set(re.findall(r'^cask "([^"]+)"', text, re.MULTILINE))
+declared_mas = {name: app_id for name, app_id in re.findall(r'^mas "([^"]+)", id: (\d+)', text, re.MULTILINE)}
+
+env = {**os.environ, "HOMEBREW_NO_AUTO_UPDATE": "1"}
+brew = subprocess.run(["brew", "list", "--cask"], capture_output=True, text=True, env=env)
+if brew.returncode != 0:
+    print(f"WARN\tbrew list --cask failed: {brew.stderr.strip().splitlines()[-1] if brew.stderr.strip() else 'unknown error'}")
+else:
+    installed_casks = set(brew.stdout.split())
+    extra = sorted(installed_casks - declared_casks)
+    missing = sorted(declared_casks - installed_casks)
+    if extra:
+        print("WARN\tHomebrew casks installed but not declared: " + ", ".join(extra))
+    if missing:
+        print("WARN\tHomebrew casks declared but not installed: " + ", ".join(missing))
+    if not extra and not missing:
+        print(f"OK\tHomebrew casks match Brewfile ({len(declared_casks)} declared)")
+
+if not declared_mas:
+    pass
+else:
+    try:
+        mas = subprocess.run(["mas", "list"], capture_output=True, text=True)
+    except FileNotFoundError:
+        print("WARN\tmas is not installed; cannot verify App Store apps")
+    else:
+        if mas.returncode != 0:
+            print("WARN\tmas list failed (signed in to the App Store?)")
+        else:
+            installed_mas = {}
+            for line in mas.stdout.splitlines():
+                match = re.match(r'^\s*(\d+)\s+(.*?)\s+\([^)]*\)\s*$', line)
+                if match:
+                    installed_mas[match.group(1)] = match.group(2).strip()
+            extra_mas = sorted(set(installed_mas) - set(declared_mas.values()))
+            missing_mas = sorted(set(declared_mas.values()) - set(installed_mas))
+            for app_id in missing_mas:
+                name = next(n for n, i in declared_mas.items() if i == app_id)
+                print(f"WARN\tdeclared App Store app not installed: {name} ({app_id})")
+            for app_id in extra_mas:
+                print(f"WARN\tApp Store app installed outside programs.mas: {installed_mas[app_id]} ({app_id})")
+            if not extra_mas and not missing_mas:
+                print(f"OK\tApp Store apps match programs.mas ({len(declared_mas)} declared)")
+PY
+                   )
+else
+    echo "  n/a (macOS with Homebrew only)"
+fi
+
 # ── 3. Secrets ───────────────────────────────────────────────────────
 section "Secrets"
 key="$HOME/.config/sops/age/keys.txt"

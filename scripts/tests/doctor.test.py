@@ -35,8 +35,10 @@ for marker in ("✅", "⚠️", "❌", "failures=$((failures + 1))"):
     require(marker in doctor, f"doctor is missing the {marker!r} convention")
 
 # Known aggregations stay wired: fast dedicated checks, not reimplementations.
-for callee in ("scripts/nu-health.sh", "bin/pi-healthcheck"):
-    require(callee in doctor, f"doctor does not delegate to {callee}")
+require("scripts/nu-health.sh" in doctor, "doctor does not delegate to scripts/nu-health.sh")
+require("bin/pi-healthcheck" in doctor, "doctor does not delegate to bin/pi-healthcheck")
+require("macOS app ownership" in doctor and "brew list --cask" in doctor and "mas list" in doctor,
+        "doctor is missing the Homebrew/App Store drift audit")
 
 # Machine state stays out of the repository gate.
 justfile = read("justfile")
