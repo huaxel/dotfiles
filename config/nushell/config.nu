@@ -107,10 +107,9 @@ source $zoxide_source
 source $fzf_source
 
 # Atuin replaces the Ctrl-R history search with its own and installs
-# pre_execution/pre_prompt hooks - a process spawn on every command, the same
-# ~100 ms per command it cost in PowerShell. Opt in rather than default:
-#   $env.DOTFILES_NU_ATUIN = '1'
-if ($env.DOTFILES_NU_ATUIN? | default '0') == '1' {
+# pre_execution/pre_prompt hooks. Enabled by default; opt out with:
+#   $env.DOTFILES_NU_ATUIN = '0'
+if ($env.DOTFILES_NU_ATUIN? | default '1') != '0' and $atuin_source != null {
     source $atuin_source
 }
 
@@ -161,9 +160,9 @@ if ($env.DOTFILES_NU_STARSHIP? | default '0') == '1' and $starship_source != nul
             '' => '~'
             $rel => ('~' | path join $rel)
         })
-        let os = (if $nu.os-info.name == 'windows' { '󰍲 ' } else { ' ' })
+        let os = (if $nu.os-info.name == 'windows' { '󰍲 ' } else { ' ' })
         let user = ($env.USER? | default ($env.USERNAME? | default 'user'))
-        let machine = ($env.HOSTNAME? | default ($env.COMPUTERNAME? | default 'localhost'))
+        let machine = ((do -i { sys host | get hostname }) | default ($env.HOSTNAME? | default ($env.COMPUTERNAME? | default 'localhost')))
         let branch = (do -i { git-branch })
         let branch_part = (if $branch == null {
             ''
@@ -236,7 +235,7 @@ if $nu.os-info.name == "windows" {
 # take over. Reedline ignores bindings whose event is null (documented in
 # line_editor.html#removing-a-default-keybinding). Without atuin, keep Nu's own
 # history menu.
-if ($env.DOTFILES_NU_ATUIN? | default '0') == '1' {
+if ($env.DOTFILES_NU_ATUIN? | default '1') != '0' and $atuin_source != null {
     $env.config.keybindings = (
         $env.config.keybindings
         | each {|kb|
