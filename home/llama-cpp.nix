@@ -5,7 +5,7 @@
   home.activation.renderLlamaModels = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     AWK=${pkgs.gawk}/bin/awk ${pkgs.bash}/bin/bash ${../scripts/render-llama-models.sh} \
       ${if pkgs.stdenv.hostPlatform.isDarwin then "macos" else "linux"} \
-      ${if pkgs.stdenv.hostPlatform.isDarwin then "${config.home.homeDirectory}/.cache/huggingface/hub" else "/mnt/ai_models/models"} \
+      ${if pkgs.stdenv.hostPlatform.isDarwin then "${config.home.homeDirectory}/ai-models" else "/mnt/ai_models/models"} \
       "${config.home.homeDirectory}/.config/llama.cpp/models.ini" \
       ${../llama-models.ini}
   '';
