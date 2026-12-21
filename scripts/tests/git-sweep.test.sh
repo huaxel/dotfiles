@@ -83,9 +83,12 @@ git config --global protocol.file.allow always
 git config --global gc.auto 0
 
 # Guard: the fixture must see configuration it wrote itself and nothing else.
+# Git on Windows reports origins as file:C:/... while $work is the MSYS form, so
+# accept both spellings of the fixture root.
+work_win=$(if command -v cygpath >/dev/null 2>&1; then cygpath -m "$work"; else printf '%s' "$work"; fi)
 while IFS= read -r origin; do
   case $origin in
-    "file:$work/"*) ;;
+    "file:$work/"*|"file:$work_win/"*) ;;
     *) fail "fixture configuration escapes the fixture: $origin" ;;
   esac
 done < <(git config --list --show-origin | cut -f1 | LC_ALL=C sort -u)
