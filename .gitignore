@@ -164,3 +164,6 @@ pi/agent/settings.local.json
 /result-*
 # QEMU images from a manual `run-*-vm` invocation.
 /*.qcow2
+!/.pi/
+/.pi/*
+!/.pi/todos/

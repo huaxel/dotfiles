@@ -98,17 +98,17 @@ one profile rather than every native profile, use `just nix-check juan@framearch
 Switch only after reviewing the activation diff:
 
 ```bash
-just nix-switch juan@framearch
+just nix-switch juan@framearch   # standalone Home Manager (Linux)
+just darwin-switch               # macbook: nix-darwin system + Home Manager
 ```
 
-The same command works with `juan@macbook` or `juan@liedelpi`
-on the matching machine. The recipe invokes the Home Manager app from the flake,
-so activation uses the locked input rather than fetching an unpinned GitHub
-command.
+The same `nix-switch` command works with `juan@liedelpi` on the matching
+machine. Both recipes invoke their activation app from the flake, so activation
+uses the locked input rather than fetching an unpinned GitHub command.
 
-This is the Arch/Linux path. On a machine running NixOS the user environment is
-part of the system generation, so the recipe refuses there and `just
-nixos-switch` rebuilds the system instead; see
+This is the Arch/Linux path, plus nix-darwin on macOS. On a machine running
+NixOS the user environment is part of the system generation, so `nix-switch`
+refuses there and `just nixos-switch` rebuilds the system instead; see
 `docs/nixos-framearch-migration.md`.
 
 ## New-machine bootstrap
@@ -138,9 +138,10 @@ install -m 600 /secure/backup/age-keys.txt ~/.config/sops/age/keys.txt
 ```
 
 Then run the profile matching the machine: `juan@framearch`,
-`juan@macbook` (Apple Silicon), or `juan@liedelpi` (aarch64 Linux). The secret files are
-materialized by sops-nix during activation. On a fresh clone, `bootstrap.sh`
-installs Nix and activates the matching profile automatically:
+`juan@macbook` (Apple Silicon, via `just darwin-switch`), or `juan@liedelpi`
+(aarch64 Linux). The secret files are materialized by sops-nix during
+activation. On a fresh clone, `bootstrap.sh` installs Nix and activates the
+matching profile automatically:
 
 ```bash
 ./bootstrap.sh
@@ -157,7 +158,8 @@ activate the matching profile; Home Manager backs up conflicting paths when
 requested:
 
 ```bash
-just nix-switch juan@macbook   # or juan@framearch / juan@liedelpi
+just darwin-switch             # macbook: nix-darwin system + Home Manager
+just nix-switch juan@framearch # or juan@liedelpi
 ```
 
 On Windows, run `powershell -ExecutionPolicy Bypass -File
@@ -171,8 +173,10 @@ scripts\deploy-windows.ps1`. Existing regular files are preserved with a
   including Waybar as a fallback. Niri is configured by `home/framearch.nix`.
 - `home/framearch.nix`: physical CachyOS desktop, model-storage paths, and
   the laptop model preset.
-- `home/macbook.nix`: macOS user environment. Homebrew remains authoritative
-  for applications and the macOS-integrated formulae; see below.
+- `home/macbook.nix`: macOS user environment (Home Manager side, integrated
+  into `darwinConfigurations.macbook`).
+- `darwin/macbook.nix`: the nix-darwin system layer: macOS defaults, launchd,
+  declarative Homebrew casks/MAS apps, and the integrated Home Manager user.
 - `home/darwin-packages.nix`: the macOS CLI toolchain Nix owns, in commented
   groups. Its header records the nine tools deliberately left on Homebrew and
   the shims that disappeared with the brew copies, so a later "cleanup" does

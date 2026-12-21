@@ -78,7 +78,7 @@ ensure_nix_darwin() {
     if ! command -v nix &>/dev/null; then
         info "Installing Nix (multi-user daemon)..."
         if ! sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon; then
-            critical "Nix installation failed — install it manually, then run: just nix-switch juan@macbook"
+            critical "Nix installation failed — install it manually, then run: just darwin-switch"
             return 1
         fi
     fi

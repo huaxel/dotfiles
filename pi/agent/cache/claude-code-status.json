@@ -1,0 +1,33 @@
+{
+  "version": 1,
+  "entries": {
+    "[\"claude\",\"/Users/juanbenjumea/.local/bin:/Users/juanbenjumea/dotfiles/pi/agent/bin:/nix/var/nix/profiles/default/bin:/Users/juanbenjumea/.nix-profile/bin:/Users/juanbenjumea/.cargo/bin:/Users/juanbenjumea/go/bin:/Users/juanbenjumea/.opencode/bin:/Users/juanbenjumea/.npm-global/bin:/Users/juanbenjumea/.bun/bin:/usr/local/bin:/Users/juanbenjumea/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS:/Users/juanbenjumea/Library/Application Support/com.superlogical.rex/RexServer/Versions/2468/Rex Server.app/Contents/MacOS:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/opt/homebrew/sbin:/opt/local/bin:/Users/juanbenjumea/.antigravity/antigravity/bin\",\"/Users/juanbenjumea\",null,null]": {
+      "available": true,
+      "loggedIn": true,
+      "subscription": true,
+      "plan": "pro",
+      "checkedAt": 1797858659325
+    },
+    "[\"claude\",\"/Users/juanbenjumea/.local/bin:/Users/juanbenjumea/dotfiles/pi/agent/bin:/nix/var/nix/profiles/default/bin:/Users/juanbenjumea/.nix-profile/bin:/Users/juanbenjumea/.cargo/bin:/Users/juanbenjumea/go/bin:/Users/juanbenjumea/.opencode/bin:/Users/juanbenjumea/.npm-global/bin:/Users/juanbenjumea/.bun/bin:/usr/local/bin:/Users/juanbenjumea/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS:/Users/juanbenjumea/Library/Application Support/com.superlogical.rex/RexServer/Versions/2455/Rex Server.app/Contents/MacOS:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/opt/homebrew/sbin:/opt/local/bin:/Users/juanbenjumea/.antigravity/antigravity/bin\",\"/Users/juanbenjumea\",null,null]": {
+      "available": true,
+      "loggedIn": true,
+      "subscription": true,
+      "plan": "pro",
+      "checkedAt": 1797807790405
+    },
+    "[\"claude\",\"/Users/juanbenjumea/.local/bin:/Users/juanbenjumea/dotfiles/pi/agent/bin:/nix/var/nix/profiles/default/bin:/Users/juanbenjumea/.nix-profile/bin:/Users/juanbenjumea/.cargo/bin:/Users/juanbenjumea/go/bin:/Users/juanbenjumea/.opencode/bin:/Users/juanbenjumea/.npm-global/bin:/Users/juanbenjumea/.bun/bin:/usr/local/bin:/Users/juanbenjumea/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/opt/homebrew/sbin:/opt/local/bin:/Users/juanbenjumea/.antigravity/antigravity/bin\",\"/Users/juanbenjumea\",null,null]": {
+      "available": true,
+      "loggedIn": true,
+      "subscription": true,
+      "plan": "pro",
+      "checkedAt": 1797857807688
+    },
+    "[\"claude\",\"/Users/juanbenjumea/.local/bin:/Users/juanbenjumea/dotfiles/pi/agent/bin:/nix/var/nix/profiles/default/bin:/Users/juanbenjumea/.nix-profile/bin:/Users/juanbenjumea/.cargo/bin:/Users/juanbenjumea/go/bin:/Users/juanbenjumea/.opencode/bin:/Users/juanbenjumea/.npm-global/bin:/Users/juanbenjumea/.bun/bin:/usr/local/bin:/Users/juanbenjumea/Library/Application Support/com.superlogical.rex/RexServer/Versions/Current/Rex Server.app/Contents/MacOS:/Users/juanbenjumea/Library/Application Support/com.superlogical.rex/RexServer/Versions/2469/Rex Server.app/Contents/MacOS:/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/opt/homebrew/sbin:/opt/local/bin:/Users/juanbenjumea/.antigravity/antigravity/bin\",\"/Users/juanbenjumea\",null,null]": {
+      "available": true,
+      "loggedIn": true,
+      "subscription": true,
+      "plan": "pro",
+      "checkedAt": 1797865007567
+    }
+  }
+}

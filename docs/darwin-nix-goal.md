@@ -97,12 +97,15 @@ Verified `macos/defaults.sh` diff against nix-darwin `b5cf18e` (2026-12-21):
   - `NSGlobalDomain` has no `AppleAccentColor` / `AppleHighlightColor` options —
     small nix-darwin PR (add dedicated options instead of forcing
     `CustomUserPreferences`). Drafted locally on branch
-    `add-accent-highlight-options` in `~/projects/oss-repos/nix-darwin`
-    (uncommitted, awaiting push/PR authorization): new options + test case;
-    `nix build .#checks.aarch64-darwin.system-defaults-write` and `nix-fmt`
-    both pass.
+    `add-accent-highlight-options` in `~/projects/oss-repos/nix-darwin`,
+    opened as [nix-darwin#1962](https://github.com/nix-darwin/nix-darwin/pull/1962):
+    new options + test case; `nix build
+    .#checks.aarch64-darwin.system-defaults-write` and `nix-fmt` pass.
   - No `TextEdit` defaults module — drafted on branch `add-textedit-defaults` in
-    `~/projects/oss-repos/nix-darwin-textedit` (new `modules/system/defaults/TextEdit.nix` + test/fixture; `system-defaults-write` and `nix-fmt` pass, uncommitted).
+    `~/projects/oss-repos/nix-darwin-textedit`, opened as
+    [nix-darwin#1963](https://github.com/nix-darwin/nix-darwin/pull/1963)
+    (new `modules/system/defaults/TextEdit.nix` + test/fixture;
+    `system-defaults-write` and `nix-fmt` pass).
   - `system.defaults.LaunchServices.LSQuarantine` only writes a bool; it cannot
     delete the key (`defaults delete`), which is what `defaults.sh` needs to
     return to the system default. Upstream support for key removal.
@@ -128,6 +131,7 @@ before acting; nixpkgs moves.
 | `php@8.3` | dropped | Unused relic: keg-only, no pecl packages, no composer projects, no services; removed from Brewfile |
 | `colima` + `qemu` | done | Added `colima` 0.10.3 and `qemu` 11.1.2 to `home/darwin-packages.nix`; Nix colima wraps its own `lima-full`/`qemu` while VM disks in `~/.config/colima` stay user state. Removed both brew formulae. Verify `colima start` after switching |
 | `age`, `git`, `sops` | done | Brewfile lines removed; bootstrap fetches them as ephemeral Nix tools and Home Manager owns them in the profile |
+| Leftover brew leaves: `autoconf`, `libtool`, `opensc`, `softhsm` | next | Installed on request, not in Brewfile, zero shell-history references; decide to uninstall or move to Nix |
 
 ### W3 — GUI apps (casks) → Nix
 
@@ -177,7 +181,7 @@ Carried in-repo today; each is a candidate nixpkgs/Home Manager PR.
    machine-specific → repo change. If upstream is needed, record the blocker on
    the row rather than keeping an undocumented shim.
 3. **Land the smallest step.** Local: `just check-macos` + `just nix-check
-   juan@macbook` (and `just nix-switch juan@macbook` on the Mac). Upstream:
+   juan@macbook` (and `just darwin-switch` on the Mac). Upstream:
    a focused PR with its own test/build evidence.
 4. **Update this doc in the same change.** Move the row's status, fix the
    snapshot counts, and add newly discovered gaps.
