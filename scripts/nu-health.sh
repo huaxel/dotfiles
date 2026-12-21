@@ -96,6 +96,7 @@ if health_output=$(run_nu --no-history \
     -e '
         let starship = ($env.STARSHIP_SHELL? | default "not loaded")
         let z = (which z | get -o type | first | default "not loaded")
+        let atuin_enabled = (($env.DOTFILES_NU_ATUIN? | default "0") == "1")
         let atuin_kb = ($env.config.keybindings | where name == "atuin" | length)
         let fzf_kb = ($env.config.keybindings | where name =~ "fzf" | length)
         let required_aliases = ["ll","cat","grep","v","g","j","b","openf"]
@@ -111,8 +112,8 @@ atuin_kb: ($atuin_kb)
 fzf_kb: ($fzf_kb)
 missing_aliases: ($missing_aliases)
 aliases: ($aliases)"
-        if (which atuin | is-not-empty) and $atuin_kb == 0 {
-            error make {msg: "Atuin is installed but its keybinding is missing"}
+        if $atuin_enabled and (which atuin | is-not-empty) and $atuin_kb == 0 {
+            error make {msg: "Atuin is enabled but its keybinding is missing"}
         }
         if (which fzf | is-not-empty) and $fzf_kb == 0 {
             error make {msg: "fzf is installed but its keybindings are missing"}
