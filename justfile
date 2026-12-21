@@ -631,6 +631,7 @@ check-nu:
     # and shell-spawned sessions, so one of them can silently lose every
     # integration (see scripts/tests/nushell-cache.test.py).
     python3 scripts/tests/nushell-cache.test.py
+    python3 scripts/tests/nushell-prompt.test.py
 
 # Offline deployment and launcher fixtures; never touches the real home.
 check-agents:
