@@ -225,6 +225,28 @@ restic -r sftp:liedelpi:/home/juan/backups/framearch-restic snapshots --compact
 (about two minutes), so trigger it in the background rather than inside a
 short command timeout.
 
+Both copies were proven to restore rather than merely to exist. On 2026-12-21,
+with liedelpi offline, the second copy alone produced a byte-identical prefix of
+a live session:
+
+```bash
+restic -r sftp:acerpepe:/data/backups/framearch-restic --no-lock restore latest \
+  --target "$tmp" --verify \
+  --include /home/juan/dotfiles/pi/agent/sessions/<session>.jsonl
+```
+
+That restored 1.3 MiB in 1.4 s. A session keeps growing after its snapshot, so
+the restored copy being shorter is expected; the check is that the restored
+bytes are an exact prefix of the live file (`cmp` against `head -c` of the
+snapshot size), which is what proving an append-only backup recoverable means.
+
+Capacity is the mirror's real limit, and the archive is not what fills it. On
+2026-12-21 acerpepe's `/data` was 855 GB of 916 GB used with 16 GB free, while
+`/data/backups/framearch-restic` accounted for 241 GB of that:
+`/data/backups/media-staging` held 442 GB of staged series. At 2.3 GiB stored per
+run the mirror had roughly a week of headroom, so removing that staging tree,
+rather than pruning snapshots, is what keeps the second copy alive.
+
 The retry policy lives in the unit, and this host deploys that unit through the
 NixOS system module, so it only changes at a `just nixos-switch`. To cover the
 window before such a rebuild, the same four settings can be activated for the
