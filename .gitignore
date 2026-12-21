@@ -67,6 +67,12 @@ pi/agent/trust.json
 # Pi agent runtime state (append-only logs, machine-local)
 pi/agent/state/
 
+# Pi provider status probe cache (machine-local: keyed by this host's PATH and
+# account, written 0600 on every start next to transient `<path>.<pid>.tmp`
+# siblings. A committed copy carried one machine's home paths and plan state
+# into every other checkout and dirtied each of them.)
+pi/agent/cache/
+
 # Pi agent machine-local settings (not shared across machines)
 pi/agent/mcp-auth.json
 pi/agent/pi-goal.json

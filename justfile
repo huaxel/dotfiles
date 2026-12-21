@@ -532,12 +532,13 @@ check-gitignore:
     if ! git rev-parse --git-dir &>/dev/null; then echo "  ⚠️  Not a git repo — skipping"; exit 0; fi
     stale=$(git ls-files -ci --exclude-standard 2>/dev/null)
     if [ -n "$stale" ]; then
-        echo "  ⚠️  Tracked files matched by ignore rules:"
+        echo "  ❌ Tracked files matched by ignore rules:"
         echo "$stale" | sed 's/^/    /'
-        echo "  Review the ignore rules or untrack individual files with git rm --cached -- <path>."
-    else
-        echo "  ✅ No stale tracked files"
+        echo "  Ignore rules here mark machine-local state (caches, trust, runtime logs); a tracked copy"
+        echo "  diverges or dangles on every other host. Untrack with: git rm --cached -- <path>"
+        exit 1
     fi
+    echo "  ✅ No stale tracked files"
     bad=$(git diff --check HEAD 2>/dev/null || true)
     if [ -n "$bad" ]; then echo "  ⚠️  Whitespace issues:"; echo "$bad" | sed 's/^/    /'; fi
     committed_secrets=$(git ls-files 'secrets/*' 2>/dev/null | grep -v '\.enc$' | grep -v '\.gitkeep' | grep -v 'README.md' || true)
