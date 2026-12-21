@@ -1,0 +1,6 @@
+{
+	"name": "local.go-on",
+	"version": "0.1.0",
+	"title": "Go-on auto mode",
+	"description": "Goal-aware autonomous continuation auto mode ported from pi-go-on."
+}

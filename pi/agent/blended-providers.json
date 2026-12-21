@@ -1,0 +1,18 @@
+{
+  "pools": [
+    {
+      "provider": "blended",
+      "id": "deepseek-v4.1-flash",
+      "name": "DeepSeek V4.1 Flash Pool",
+      "thinkingLevels": ["off", "low", "medium", "high"],
+      "contextWindow": 1048576,
+      "maxTokens": 128000,
+      "candidates": [
+        { "provider": "opencode-go", "model": "deepseek-v4.1-flash" },
+        { "provider": "opendesign", "model": "deepseek-v4.1-flash" },
+        { "provider": "vercel-ai-gateway", "model": "deepseek/deepseek-v4.1-flash-1214" },
+        { "provider": "vibe", "model": "deepseek-v4-1-flash-1017", "quotaWindows": ["Vibe"] }
+      ]
+    }
+  ]
+}

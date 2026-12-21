@@ -79,6 +79,48 @@ in
 
   home.file.".config/llama.cpp/models-laptop.ini".source = ../config/llama.cpp/models-laptop.ini;
 
+  # Pi Roam: the shared tailnet-host plugin lets every Pi on this host answer
+  # on the existing tailnet Serve address; the dev Pi mirrors the TUI models.
+  home.file.".config/pi/plugins/tailnet-host/plugin.json".source =
+    ../config/pi/plugins/tailnet-host/plugin.json;
+  home.file.".config/pi/plugins/tailnet-host/server.ts".source =
+    ../config/pi/plugins/tailnet-host/server.ts;
+  # Local model-provider plugins wrapping the CLI subscription agents.
+  home.file.".config/pi/plugins/claude-code".source =
+    ../config/pi/plugins/claude-code;
+  home.file.".config/pi/plugins/vibe".source =
+    ../config/pi/plugins/vibe;
+  home.file.".config/pi/plugins/antigravity".source =
+    ../config/pi/plugins/antigravity;
+  home.file.".config/pi/plugins/todos".source =
+    ../config/pi/plugins/todos;
+  home.file.".config/pi/plugins/memory".source =
+    ../config/pi/plugins/memory;
+  home.file.".config/pi/plugins/web".source =
+    ../config/pi/plugins/web;
+  home.file.".config/pi/plugins/git-guard".source =
+    ../config/pi/plugins/git-guard;
+  home.file.".config/pi/plugins/context-extras".source =
+    ../config/pi/plugins/context-extras;
+  home.file.".config/pi/plugins/graphs".source =
+    ../config/pi/plugins/graphs;
+  home.file.".config/pi/plugins/llama-servers".source =
+    ../config/pi/plugins/llama-servers;
+  home.file.".config/pi/plugins/blended-providers".source =
+    ../config/pi/plugins/blended-providers;
+  home.file.".config/pi/plugins/opendesign".source =
+    ../config/pi/plugins/opendesign;
+  home.file.".config/pi/plugins/usage".source =
+    ../config/pi/plugins/usage;
+  home.file.".config/pi/plugins/skills-drift".source =
+    ../config/pi/plugins/skills-drift;
+  home.file.".config/pi/plugins/append-system".source =
+    ../config/pi/plugins/append-system;
+  home.file.".config/pi/plugins/go-on".source =
+    ../config/pi/plugins/go-on;
+  home.file.".config/pi/server/dev/models.json".source =
+    config.lib.file.mkOutOfStoreSymlink "${home}/dotfiles/pi/agent/models.json";
+
   # Keep the personal Rex server reachable from the Mac over Tailscale, as
   # framearch-rex. Without these flags the server
   # listens only on the Unix socket and the tsnet node falls back to the

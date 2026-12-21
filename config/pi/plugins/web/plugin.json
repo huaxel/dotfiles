@@ -1,0 +1,6 @@
+{
+	"name": "local.web",
+	"version": "0.1.0",
+	"title": "Web access",
+	"description": "Keyless web search and readable URL content fetching."
+}

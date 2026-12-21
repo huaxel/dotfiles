@@ -1,0 +1,6 @@
+{
+	"name": "local.vibe",
+	"version": "0.1.0",
+	"title": "Mistral Vibe provider",
+	"description": "Mistral Vibe models through the local vibe-acp agent."
+}

@@ -1,0 +1,6 @@
+{
+	"name": "local.git-guard",
+	"version": "0.1.0",
+	"title": "Git guard",
+	"description": "Blocks git --no-verify and keeps Git commit/rebase editors non-interactive."
+}

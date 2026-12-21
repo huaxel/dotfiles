@@ -1,0 +1,6 @@
+{
+	"name": "local.context-extras",
+	"version": "0.1.0",
+	"title": "Context extras",
+	"description": "Session-scoped pinned constraints injected into the agent prompt."
+}

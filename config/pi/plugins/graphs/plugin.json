@@ -1,0 +1,6 @@
+{
+	"name": "local.graphs",
+	"version": "0.1.0",
+	"title": "Graphs",
+	"description": "Matplotlib-style chart rendering to PNG/SVG via mpl."
+}

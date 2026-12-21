@@ -1,0 +1,6 @@
+{
+	"name": "local.llama-servers",
+	"version": "0.1.0",
+	"title": "Llama.cpp routers",
+	"description": "Llama.cpp router providers from the shared llama-servers.json configuration, with live model catalogs."
+}

@@ -1,0 +1,6 @@
+{
+	"name": "local.claude-code",
+	"version": "0.1.0",
+	"title": "Claude Code provider",
+	"description": "Claude Code subscription models through the local Claude Code CLI."
+}

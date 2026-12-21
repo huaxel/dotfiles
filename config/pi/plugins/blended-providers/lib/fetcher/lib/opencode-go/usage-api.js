@@ -1,0 +1,113 @@
+export const USAGE_API_URL = "https://opencode.ai/zen/go/v1/usage";
+const MAX_RESPONSE_BYTES = 64 * 1024;
+async function responseJsonLimited(response) {
+    const length = Number(response.headers?.get?.("content-length"));
+    if (Number.isFinite(length) && length > MAX_RESPONSE_BYTES)
+        throw new Error("response-too-large");
+    const reader = response.body?.getReader();
+    if (!reader) {
+        if (typeof response.json === "function") {
+            return await response.json();
+        }
+        throw new Error("invalid-response");
+    }
+    const chunks = [];
+    let total = 0;
+    try {
+        while (true) {
+            const { done, value } = await reader.read();
+            if (done)
+                break;
+            total += value.byteLength;
+            if (total > MAX_RESPONSE_BYTES)
+                throw new Error("response-too-large");
+            chunks.push(value);
+        }
+    }
+    finally {
+        reader.releaseLock();
+    }
+    const bytes = new Uint8Array(total);
+    let offset = 0;
+    for (const chunk of chunks) {
+        bytes.set(chunk, offset);
+        offset += chunk.byteLength;
+    }
+    try {
+        return JSON.parse(new TextDecoder().decode(bytes));
+    }
+    catch {
+        throw new Error("invalid-response");
+    }
+}
+/**
+ * Parse the usage API JSON response into the shared usage-window shape.
+ * A window is emitted whenever `percent` is a finite number; `resetsAt` is
+ * converted to a relative reset-in-seconds value. Never throws.
+ */
+export function parseUsageApiJson(raw, now = Date.now()) {
+    const usage = raw && typeof raw === "object"
+        ? raw.usage
+        : undefined;
+    if (!usage || typeof usage !== "object") {
+        return { rolling: null, weekly: null, monthly: null };
+    }
+    const mapWindow = (source) => {
+        if (!source || typeof source !== "object")
+            return null;
+        const percent = source.percent;
+        if (typeof percent !== "number" || !Number.isFinite(percent))
+            return null;
+        let resetInSec = 0;
+        const resetsAt = source.resetsAt;
+        if (typeof resetsAt === "string" && resetsAt.trim()) {
+            const resetsAtMs = Date.parse(resetsAt);
+            if (Number.isFinite(resetsAtMs)) {
+                resetInSec = Math.max(0, Math.ceil((resetsAtMs - now) / 1000));
+            }
+        }
+        const window = { usagePercent: percent, resetInSec };
+        if (typeof source.status === "string" && source.status) {
+            window.status = source.status;
+        }
+        return window;
+    };
+    return {
+        rolling: mapWindow(usage.rolling),
+        weekly: mapWindow(usage.weekly),
+        monthly: mapWindow(usage.monthly),
+    };
+}
+/**
+ * Fetch usage for one OpenCode Go subscription via the official API.
+ * Never throws — failures become `{ error }` results. A 401 maps to
+ * "auth-expired" to match the legacy dashboard fetch semantics.
+ */
+export async function fetchUsageApi(apiKey, options = {}) {
+    const { timeoutMs = 10_000, fetchImpl = fetch, now = Date.now, } = options;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const response = await fetchImpl(USAGE_API_URL, {
+            headers: { Authorization: `Bearer ${apiKey}` },
+            redirect: "error",
+            signal: controller.signal,
+        });
+        if (response.status === 401 || response.status === 403) {
+            return { rolling: null, weekly: null, monthly: null, error: "auth-expired" };
+        }
+        if (!response.ok)
+            throw new Error(`HTTP ${response.status}`);
+        const parsed = parseUsageApiJson(await responseJsonLimited(response), now());
+        return parsed;
+    }
+    catch (error) {
+        const message = error instanceof Error ? error.message : String(error ?? "unknown");
+        return { rolling: null, weekly: null, monthly: null, error: message };
+    }
+    finally {
+        clearTimeout(timer);
+        // Also close unread error bodies and reject an in-flight body read on timeout.
+        controller.abort();
+    }
+}

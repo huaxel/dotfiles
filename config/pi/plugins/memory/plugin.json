@@ -1,0 +1,6 @@
+{
+	"name": "local.memory",
+	"version": "0.1.0",
+	"title": "Memory",
+	"description": "Pi-style markdown memory tools, scratchpad, recovery, and qmd search."
+}

@@ -293,6 +293,31 @@ Capacity is the mirror's real limit, and the archive is not what fills it. On
 run the mirror had roughly a week of headroom, so removing that staging tree,
 rather than pruning snapshots, is what keeps the second copy alive.
 
+The mirror cannot shrink the backup. It used to be a one-liner —
+`ssh liedelpi rsync -a --delete <dir>/ acerpepe:<dir>/` — and that `--delete`
+removes whatever the destination has and the source lacks, so a source restored
+by hand, or coming back partial after a crash, would replace the complete copy
+with a copy of the damage. It is now `scripts/framearch-mirror.sh`, which refuses
+(exit 3) when liedelpi does not answer, when the source repository does not open,
+or when the source holds fewer snapshot files than the destination, and says
+`nothing was deleted` when it refuses. A refusal is the guard working, not a
+fault: check both sides before doing anything else.
+
+```bash
+# Snapshot count per copy; --json because the table has a header, so wc -l lies.
+$R -r sftp:liedelpi:/home/juan/backups/framearch-restic snapshots --json \
+  | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'
+$R -r sftp:acerpepe:/data/backups/framearch-restic snapshots --json \
+  | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'
+```
+
+While liedelpi was off the wire on 2026-12-21 the nightly run could not reach its
+repository at all, so no snapshot was taken: the last one was 13:57 that day and
+the acerpepe copy was current to it. Writing to the acerpepe copy during the
+outage was deliberately avoided — it would fork the repository, and the guard
+would then correctly refuse every mirror until someone reconciled the two by
+hand. `~/datastore` kept its separate weekly Google Drive mirror throughout.
+
 The retry policy lives in the unit, and this host deploys that unit through the
 NixOS system module, so it only changes at a `just nixos-switch`. To cover the
 window before such a rebuild, the same four settings can be activated for the

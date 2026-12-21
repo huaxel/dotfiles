@@ -1,0 +1,6 @@
+{
+	"name": "local.tailnet-host",
+	"version": "0.1.0",
+	"title": "Tailnet host",
+	"description": "Allows Pi Roam to answer on its tailnet host name."
+}

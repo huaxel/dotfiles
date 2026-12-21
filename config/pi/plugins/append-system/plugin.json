@@ -1,0 +1,6 @@
+{
+	"name": "local.append-system",
+	"version": "0.1.0",
+	"title": "APPEND_SYSTEM.md",
+	"description": "Appends the shared Pi APPEND_SYSTEM.md to Roam session prompts."
+}

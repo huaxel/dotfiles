@@ -1,0 +1,6 @@
+{
+	"name": "local.opendesign",
+	"version": "0.1.0",
+	"title": "OpenDesign Router",
+	"description": "OpenDesign Router provider (https://amr-link.open-design.ai/v1) with live model catalog discovery, snapshot fallback and the generated price catalog."
+}

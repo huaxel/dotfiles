@@ -1,0 +1,6 @@
+{
+	"name": "local.skills-drift",
+	"version": "0.1.0",
+	"title": "Skills drift",
+	"description": "Reports entries installed directly into ~/.agents/skills instead of linked to the skill catalog."
+}

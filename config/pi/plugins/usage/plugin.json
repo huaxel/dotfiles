@@ -1,0 +1,6 @@
+{
+	"name": "local.usage",
+	"version": "0.1.0",
+	"title": "Provider usage",
+	"description": "Quota and usage windows for AI providers, ported from @juanbenjumea/pi-provider-usage-fetcher."
+}

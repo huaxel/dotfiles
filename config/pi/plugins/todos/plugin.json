@@ -1,0 +1,6 @@
+{
+	"name": "local.todos",
+	"version": "0.1.0",
+	"title": "Todos",
+	"description": "File-backed project todos shared with the Pi TUI todo tool and project-todo CLI."
+}

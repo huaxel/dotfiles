@@ -1,0 +1,6 @@
+{
+	"name": "local.antigravity",
+	"version": "0.1.0",
+	"title": "Antigravity provider",
+	"description": "Google Antigravity models through the local agy CLI."
+}

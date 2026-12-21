@@ -1,16 +1,16 @@
 {
   "servers": [
     {
-      "id": "macbook",
-      "name": "MacBook",
-      "url": "http://mac-juan:8000",
-      "hosts": ["macbook"]
+      "id": "framearch",
+      "name": "FrameArch Llama Router",
+      "url": "http://127.0.0.1:8000",
+      "hosts": ["framearch", "framearch-juan"]
     },
     {
-      "id": "framearch",
-      "name": "FrameArch Halo Box",
-      "url": "http://framearch-juan:8000",
-      "hosts": ["framearch"]
+      "id": "macbook",
+      "name": "MacBook Llama Router",
+      "url": "http://mac-juan:8000",
+      "hosts": ["mac-juan", "macbook"]
     }
   ]
 }

@@ -1,0 +1,6 @@
+{
+	"name": "local.blended",
+	"version": "0.1.0",
+	"title": "Blended model pools",
+	"description": "Virtual pooled models from blended-providers.json, routing across physical provider candidates per worker session."
+}
