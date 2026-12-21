@@ -25,6 +25,10 @@ import time
 SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
 PROBE_TIMEOUT = 90
 PROBE_DEADLINE = 150
+# A session another Pi process is appending to right now is not a finished file.
+# Staged hosts copy whole files, so moving one mid-write costs its full size and
+# can only be a prefix of what the next run would send: wait for it to go quiet.
+DEFAULT_SETTLE_SECONDS = 120
 
 # `local` is the canonical hub; ssh hosts merge themselves; rex hosts are staged;
 # rex-win contributes sessions but has no rsync, so it cannot receive the archive.
@@ -109,8 +113,23 @@ def local_manifest(root: Path) -> dict[str, tuple[int, float]]:
     return files
 
 
+def settling_files(remote: dict[str, tuple[int, float]], settle: int,
+                   now: float | None = None) -> list[str]:
+    """Files in `remote` written too recently to be a complete session.
+
+    A run that copied one would send a file still growing on the other side, then
+    send it again, in full, on every run until it stopped growing.
+    """
+    if settle <= 0:
+        return []
+    cutoff = (time.time() if now is None else now) - settle
+    return sorted(rel for rel, (_, mtime) in remote.items()
+                  if not is_sync_excluded(rel) and mtime > cutoff)
+
+
 def needed_from_remote(hub: dict[str, tuple[int, float]],
-                       remote: dict[str, tuple[int, float]]) -> list[str]:
+                       remote: dict[str, tuple[int, float]],
+                       settle: int = 0, now: float | None = None) -> list[str]:
     """Files to bring here so the merge can see the host's real content.
 
     Fetch when the hub lacks the file, when the host copy is longer (the
@@ -120,9 +139,13 @@ def needed_from_remote(hub: dict[str, tuple[int, float]],
     replica's whole backlog for nothing; `--full-stage` copies everything and
     catches even a same-size divergence. Sidecars the sync never transfers are
     skipped here too, or every run would fetch them and then decline to push.
+    A file the sending side is still writing waits for a later run.
     """
+    settling = set(settling_files(remote, settle, now))
     needed = []
     for rel, (size, mtime) in remote.items():
+        if rel in settling:
+            continue
         if is_sync_excluded(rel):
             continue
         known = hub.get(rel)

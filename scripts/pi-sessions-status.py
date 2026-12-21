@@ -21,8 +21,9 @@ from pathlib import Path
 import subprocess
 import sys
 
-from pi_sessions_lib import (HOSTS, counts_for, human_size, local_manifest, needed_from_remote,
-                             parse_hub, pending_line, rex_manifest, rex_probe, ssh_python)
+from pi_sessions_lib import (DEFAULT_SETTLE_SECONDS, HOSTS, counts_for, human_size, local_manifest,
+                             needed_from_remote, parse_hub, pending_line, rex_manifest,
+                             rex_probe, settling_files, ssh_python)
 
 DEFAULT_HUB = "framearch-juan:/home/juan/dotfiles/pi/agent/sessions"
 DEFAULT_REPO = Path(__file__).resolve().parents[1]
@@ -38,6 +39,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--no-rex", action="store_true", help="skip hosts that need a Rex probe")
     parser.add_argument("--only", action="append", default=[], metavar="HOST",
                         help="report only these hosts (repeatable)")
+    parser.add_argument("--settle-seconds", type=int, default=DEFAULT_SETTLE_SECONDS, metavar="N",
+                        help="count files written in the last N seconds as settling rather than "
+                             f"pending (default: {DEFAULT_SETTLE_SECONDS})")
     parser.add_argument("--json", action="store_true", help="print the report as JSON")
     args = parser.parse_args(argv)
 
@@ -67,9 +71,13 @@ def main(argv: list[str]) -> int:
                 # host to reach the hub over ssh, which it may not be able to do.
                 remote_manifest = rex_manifest(host["target"], host["path"], name)
                 hub_manifest = local_manifest(Path(hub_path))
-                to_fetch = needed_from_remote(hub_manifest, remote_manifest)
-                to_send = needed_from_remote(remote_manifest, hub_manifest)
+                to_fetch = needed_from_remote(hub_manifest, remote_manifest, args.settle_seconds)
+                to_send = needed_from_remote(remote_manifest, hub_manifest, args.settle_seconds)
+                quiet = len(settling_files(remote_manifest, args.settle_seconds)) + len(
+                    settling_files(hub_manifest, args.settle_seconds))
                 row["pending"] = f"fetch={len(to_fetch)} send={len(to_send)}"
+                if quiet:
+                    row["pending"] += f" settling={quiet}"
                 counts = counts_for("rex", host["path"], host["target"])
             elif kind == "rex":
                 counts, text = rex_probe(host, args.hub, sync_script)

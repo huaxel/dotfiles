@@ -28,8 +28,9 @@ import sys
 import tempfile
 import time
 
-from pi_sessions_lib import (HOSTS, local_manifest, needed_from_remote, parse_hub, rex,
-                             rex_copy_files, rex_manifest, rex_push_files, ssh_python)
+from pi_sessions_lib import (DEFAULT_SETTLE_SECONDS, HOSTS, local_manifest, needed_from_remote,
+                             parse_hub, rex, rex_copy_files, rex_manifest, rex_push_files,
+                             settling_files, ssh_python)
 
 DEFAULT_HUB = "framearch-juan:/home/juan/dotfiles/pi/agent/sessions"
 DEFAULT_REPO = Path(__file__).resolve().parents[1]
@@ -62,18 +63,23 @@ def merge_ssh(host: dict, hub: str, jobs: int, sync_script: Path, link_script: P
 
 
 def stage_tree(host: dict, staged_root: Path, full_stage: bool, hub_here: bool,
-               hub_path: str) -> str:
+               hub_path: str, settle: int) -> str:
     """Bring a Rex host's sessions here, preferring only what the hub lacks."""
     if host["kind"] == "rex" and not full_stage and hub_here:
         try:
             remote_manifest = rex_manifest(host["target"], host["path"], host["name"])
-            needed = needed_from_remote(local_manifest(Path(hub_path)), remote_manifest)
+            hub_manifest = local_manifest(Path(hub_path))
+            needed = needed_from_remote(hub_manifest, remote_manifest, settle)
+            quiet = len(settling_files(remote_manifest, settle))
             if not needed:
-                return f"already up to date ({len(remote_manifest)} files checked)"
+                note = f"already up to date ({len(remote_manifest)} files checked)"
+                return f"{note[:-1]}, {quiet} still being written)" if quiet else note
             copied = rex_copy_files(host["target"], host["path"], needed, staged_root, host["name"])
-            unchanged = len(remote_manifest) - len(needed)
-            return (f"fetched {copied} new or changed file(s) of {len(remote_manifest)} "
-                    f"({unchanged} unchanged or stale)")
+            unchanged = len(remote_manifest) - len(needed) - quiet
+            note = f"fetched {copied} new or changed file(s) of {len(remote_manifest)} "
+            note += f"({unchanged} unchanged or stale"
+            note += f", {quiet} still being written)" if quiet else ")"
+            return note
         except SystemExit as exc:
             print(f"  manifest diff unavailable ({str(exc).splitlines()[0]}); staging the whole tree",
                   file=sys.stderr)
@@ -87,15 +93,19 @@ def stage_tree(host: dict, staged_root: Path, full_stage: bool, hub_here: bool,
     return "staged the whole tree"
 
 
-def push_back_to(host: dict, hub_path: str) -> str:
+def push_back_to(host: dict, hub_path: str, settle: int) -> str:
     """Send the replica the sessions it lacks, without rewriting what it has."""
     try:
         remote_manifest = rex_manifest(host["target"], host["path"], host["name"])
-        needed = needed_from_remote(remote_manifest, local_manifest(Path(hub_path)))
+        hub_manifest = local_manifest(Path(hub_path))
+        needed = needed_from_remote(remote_manifest, hub_manifest, settle)
+        quiet = len(settling_files(hub_manifest, settle))
         if not needed:
-            return f"replica already holds all {len(remote_manifest)} files"
+            note = f"replica already holds all {len(remote_manifest)} files"
+            return f"{note} ({quiet} still being written)" if quiet else note
         pushed = rex_push_files(host["target"], host["path"], needed, Path(hub_path), host["name"])
-        return f"pushed {pushed} file(s) to the replica"
+        note = f"pushed {pushed} file(s) to the replica"
+        return f"{note} ({quiet} still being written)" if quiet else note
     except SystemExit as exc:
         print(f"  incremental push-back unavailable ({str(exc).splitlines()[0]}); copying the tree",
               file=sys.stderr)
@@ -106,7 +116,7 @@ def push_back_to(host: dict, hub_path: str) -> str:
 
 def merge_staged(host: dict, hub: str, hub_here: bool, hub_path: str, jobs: int,
                  sync_script: Path, link_script: Path, push_back: bool, dry_run: bool,
-                 full_stage: bool) -> str:
+                 full_stage: bool, settle: int) -> str:
     if dry_run:
         return "would " + describe(host, push_back, full_stage)
 
@@ -114,7 +124,7 @@ def merge_staged(host: dict, hub: str, hub_here: bool, hub_path: str, jobs: int,
     try:
         staged_root = staging / "sessions"
         staged_root.mkdir()
-        note = stage_tree(host, staged_root, full_stage, hub_here, hub_path)
+        note = stage_tree(host, staged_root, full_stage, hub_here, hub_path, settle)
         if note.startswith("already up to date"):
             summary = note
         else:
@@ -140,7 +150,7 @@ def merge_staged(host: dict, hub: str, hub_here: bool, hub_path: str, jobs: int,
 
         # A replica can be behind even when it had nothing new to send.
         if push_back and host["kind"] == "rex" and hub_here:
-            summary += "; " + push_back_to(host, hub_path)
+            summary += "; " + push_back_to(host, hub_path, settle)
         return summary
     finally:
         shutil.rmtree(staging, ignore_errors=True)
@@ -159,10 +169,15 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--no-rex", action="store_true", help="skip hosts that need a Rex transfer")
     parser.add_argument("--full-stage", action="store_true",
                         help="copy a Rex host's whole tree instead of only the files the hub lacks")
+    parser.add_argument("--settle-seconds", type=int, default=DEFAULT_SETTLE_SECONDS, metavar="N",
+                        help="leave Rex transfers of files written in the last N seconds to the next "
+                             f"run (default: {DEFAULT_SETTLE_SECONDS}; 0 sends them anyway)")
     parser.add_argument("--dry-run", action="store_true", help="describe the work without doing it")
     args = parser.parse_args(argv)
     if args.jobs < 1 or args.jobs > 16:
         raise SystemExit("--jobs must be between 1 and 16")
+    if args.settle_seconds < 0:
+        raise SystemExit("--settle-seconds cannot be negative")
 
     repo = DEFAULT_REPO
     sync_script = repo / "scripts/pi-sessions-sync.py"
@@ -211,7 +226,7 @@ def main(argv: list[str]) -> int:
             elif host["kind"] in {"rex", "rex-win"}:
                 detail = merge_staged(host, args.hub, hub_here, hub_path, args.jobs,
                                       sync_script, link_script, args.push_back, args.dry_run,
-                                      args.full_stage)
+                                      args.full_stage, args.settle_seconds)
             else:
                 detail = "skipped"
             status = "ok"

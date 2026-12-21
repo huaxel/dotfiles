@@ -37,6 +37,8 @@ incremental: it asks for a manifest first and transfers nothing when the replica
 is complete);
 `--full-stage` copies a Rex host's whole tree instead of only the sessions the hub
 lacks (the fallback when a host has no GNU `find -printf`).
+`--settle-seconds N` leaves Rex transfers of files written in the last N seconds
+(default 120) to the next run; `--settle-seconds 0` sends them anyway.
 
 A Rex host is asked for a path/size manifest first, so an up-to-date WSL replica
 costs a few seconds and a few kilobytes instead of a 12 GB copy.
@@ -66,6 +68,15 @@ lacks, holds a shorter version of, or holds an older version of are fetched.
 A host copy that is both shorter *and* older is the replica's stale prefix, not
 a divergence, so it stays behind; `--full-stage` copies everything when you want
 certainty, for example before trusting a host you have not synced in months.
+
+A session that is still being appended is not transferred in either direction.
+The staged transports copy whole files, so moving a growing one costs its full
+size and can only be an earlier prefix of what the next run would send: a
+66 MB session mid-conversation would cross the wire on every fleet run. Both
+directions wait until the file has been quiet for `--settle-seconds` and report
+the count as `settling=` in `pi-sessions-status` (or "still being written" in a
+run's summary) instead of dropping it silently. SSH hosts are unaffected: rsync
+sends only the delta, so a live session costs a few kilobytes there.
 
 ## Legacy sessions
 

@@ -530,6 +530,39 @@ class LibManifestTests(unittest.TestCase):
         self.assertEqual(pi_sessions_lib.needed_from_remote(hub, remote), [])
 
 
+    def test_settle_seconds_holds_back_a_file_still_being_written(self):
+        # A session another Pi process is appending to is a moving target: a
+        # staged copy would send its full size and send it again next run.
+        hub = {"live.jsonl": (500, 1000.0), "done.jsonl": (40, 900.0)}
+        remote = {"live.jsonl": (700, 1990.0), "done.jsonl": (40, 900.0),
+                  "fresh-on-host.jsonl": (10, 1985.0)}
+        self.assertEqual(
+            pi_sessions_lib.needed_from_remote(hub, remote, settle=120, now=2000.0),
+            [],
+        )
+        # Once it has been quiet for longer than the window it is fair game.
+        self.assertEqual(
+            sorted(pi_sessions_lib.needed_from_remote(hub, remote, settle=120, now=2200.0)),
+            ["fresh-on-host.jsonl", "live.jsonl"],
+        )
+
+    def test_settle_seconds_zero_keeps_the_old_behaviour(self):
+        hub = {"live.jsonl": (500, 1000.0)}
+        remote = {"live.jsonl": (700, 1990.0)}
+        self.assertEqual(
+            pi_sessions_lib.needed_from_remote(hub, remote, settle=0, now=2000.0),
+            ["live.jsonl"],
+        )
+
+    def test_settling_files_reports_what_each_direction_waits_on(self):
+        manifest = {"live.jsonl": (10, 1990.0), "done.jsonl": (10, 100.0),
+                    "live.jsonl.shepherdr-abc.json": (2, 1995.0)}
+        self.assertEqual(
+            pi_sessions_lib.settling_files(manifest, settle=120, now=2000.0),
+            ["live.jsonl"],
+        )
+        self.assertEqual(pi_sessions_lib.settling_files(manifest, settle=0, now=2000.0), [])
+
     def test_reverse_diff_selects_what_the_replica_lacks(self):
         # push_back reuses the same rule with the roles swapped: the replica is
         # the "hub" argument, so only files it lacks or holds an older copy of
