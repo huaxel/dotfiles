@@ -3,11 +3,10 @@
 # Usage: git clone <repo> ~/dotfiles && cd ~/dotfiles && ./bootstrap.sh
 #
 # Idempotent — safe to re-run. macOS path is fully automated:
-#   Homebrew → prerequisites → Home Manager → brew bundle → macOS defaults
+#   Homebrew → Nix bootstrap tools → brew bundle → nix-darwin + Home Manager
 #
 # Env toggles:
 #   SKIP_BREW_BUNDLE=1    don't install the full Brewfile
-#   SKIP_MACOS_DEFAULTS=1 don't apply macOS system defaults
 #   INSTALL_SYSTEM_CONFIG=1 install this repo's host-specific /etc files (Linux)
 #   SKIP_NIX_HOME=1         skip Nix/Home Manager setup (not recommended)
 #   INSTALL_NIX_HOME=0      legacy alias for SKIP_NIX_HOME=1
@@ -123,14 +122,14 @@ experimental-features = nix-command flakes" ;;
 
 # ─────────────────────────────────────────────────────────────────
 # Sudo — ask upfront, keep alive for the whole run.
-# brew bundle and macos defaults both need it.
+# brew bundle and nix-darwin activation both need it.
 # ─────────────────────────────────────────────────────────────────
 if [ "$OS" = "Darwin" ]; then
     sudo -v
     while true; do sudo -n true; sleep 60; kill -0 "$$" 2>/dev/null || exit; done 2>/dev/null &
 fi
 
-step "1/9 — Homebrew + core prerequisites"
+step "1/8 — Homebrew + core prerequisites"
 
 if [ "$OS" = "Darwin" ]; then
     if ! command -v brew &>/dev/null; then
@@ -167,7 +166,7 @@ if [ "$OS" = "Darwin" ]; then
     fi
 fi
 
-step "2/9 — Enable git hooks"
+step "2/8 — Enable git hooks"
 
 if [ -d .githooks ]; then
     git config core.hooksPath .githooks
@@ -186,10 +185,9 @@ git config filter.strip-pi-machine-config.clean \
 # Only clean rewrites settings. Checkout needs no Node runtime.
 git config filter.strip-pi-machine-config.smudge cat
 
-step "3/9 — Age key (for secret decryption)"
+step "3/8 — Age key (for secret decryption)"
 
 AGE_KEY="$HOME/.config/sops/age/keys.txt"
-DARWIN_SYSTEM_ACTIVATED=0
 if command -v age-keygen &>/dev/null && [ ! -f "$AGE_KEY" ]; then
     echo ""
     echo "   No age key found at $AGE_KEY"
@@ -215,7 +213,7 @@ if [ "$OS" = "Darwin" ] && [ -f "$AGE_KEY" ]; then
     fi
 fi
 
-step "4/9 — Link each catalog skill into ~/.agents/skills"
+step "4/8 — Link each catalog skill into ~/.agents/skills"
 
 AGENTS_DIR="$HOME/.agents"
 AGENTS_SKILLS="$AGENTS_DIR/skills"
@@ -261,7 +259,7 @@ if [ ! -L "$AGENTS_SKILLS" ]; then
     info "Linked $linked_count catalog skill(s) into ~/.agents/skills"
 fi
 
-step "5/9 — Prepare local configuration"
+step "5/8 — Prepare local configuration"
 
 # Keep npm credentials outside Git and outside the Nix store. Home Manager
 # links this file into place after it exists.
@@ -283,7 +281,7 @@ elif [ "$OS" = "Linux" ]; then
     info "Skipping host-specific /etc config (set INSTALL_SYSTEM_CONFIG=1 to install)"
 fi
 
-step "6/9 — Install packages"
+step "6/8 — Install packages"
 
 case "$OS" in
     Darwin)
@@ -366,7 +364,7 @@ case "$OS" in
         ;;
 esac
 
-step "7/9 — Nix + Home Manager"
+step "7/8 — Nix + Home Manager"
 
 # Nushell, Starship, session variables, and several shared configs are now
 # Home Manager-owned. Skipping this step leaves a fresh machine incomplete.
@@ -425,9 +423,7 @@ experimental-features = nix-command flakes" ;;
         esac
         if [ "$OS" = "Darwin" ] && [ "$profile" = "juan@macbook" ]; then
             info "Activating nix-darwin + Home Manager profile: $profile"
-            if just darwin-switch; then
-                DARWIN_SYSTEM_ACTIVATED=1
-            else
+            if ! just darwin-switch; then
                 critical "nix-darwin activation failed — run manually: just darwin-switch"
             fi
         else
@@ -446,16 +442,7 @@ experimental-features = nix-command flakes" ;;
     fi
 fi
 
-step "8/9 — macOS system defaults"
-
-# macbook gets these declaratively from nix-darwin (DARWIN_SYSTEM_ACTIVATED).
-# The script remains only as the SKIP_NIX_HOME / failed-switch fallback.
-if [ "$OS" = "Darwin" ] && [ "${SKIP_MACOS_DEFAULTS:-0}" != "1" ] \
-    && [ "${DARWIN_SYSTEM_ACTIVATED:-0}" != "1" ] && [ -x ./macos/defaults.sh ]; then
-    ./macos/defaults.sh || warn "macOS defaults step had issues"
-fi
-
-step "9/9 — Post-install setup"
+step "8/8 — Post-install setup"
 
 # Generate Nushell integrations after package installation. Missing tools are
 # skipped so this remains safe on partial or minimal bootstrap environments.

@@ -70,17 +70,17 @@ else
     done
     system=$(nix eval --impure --raw --expr 'builtins.currentSystem' 2>/dev/null || echo unknown)
     case "$system" in
-        aarch64-darwin) suggest="juan@macbook" ;;
+        aarch64-darwin) suggest_cmd="just darwin-switch" ;;
         x86_64-linux)
             case "$(hostname -s 2>/dev/null)" in
-                liedelpi*) suggest="juan@liedelpi" ;;
-                *) suggest="juan@framearch" ;;
+                liedelpi*) suggest_cmd="just nix-switch juan@liedelpi" ;;
+                *) suggest_cmd="just nix-switch juan@framearch" ;;
             esac ;;
-        aarch64-linux) suggest="juan@liedelpi" ;;
-        *) suggest="" ;;
+        aarch64-linux) suggest_cmd="just nix-switch juan@liedelpi" ;;
+        *) suggest_cmd="" ;;
     esac
-    if [ -n "$suggest" ]; then
-        echo "  system $system → profile suggestion: just nix-switch $suggest"
+    if [ -n "$suggest_cmd" ]; then
+        echo "  system $system → activation command: $suggest_cmd"
     else
         warn "unknown system '$system' — pick a profile from flake.nix manually"
     fi

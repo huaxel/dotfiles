@@ -15,10 +15,6 @@
 # take precedence over the Nix one. Leftovers are not a fallback, they are a
 # second version of the same command.
 #
-# Not to be "fixed": `git`, `age` and `sops` are also in config/Brewfile on
-# purpose. bootstrap.sh installs them before Home Manager exists, so the brew
-# copies serve a fresh Mac and the Nix copies serve the running system.
-#
 # Kept on Homebrew on purpose (not listed here):
 #
 # Shims that disappeared with the brew copies, none of them referenced by this
@@ -148,10 +144,16 @@
     fio
     nmap
     rclone
-    transmission_4
+    # enableMac adds Transmission.app beside the CLI; the cask used to own it.
+    (transmission_4.override { enableMac = true; })
 
     # -- Developer workflow ----------------------------------------------
     actionlint
+    # CLI casks migrated to Nix; remove their brew casks so /opt/homebrew/bin
+    # does not shadow these binaries.
+    claude-code
+    codex
+    github-copilot-cli
     exercism
     git-crypt
     git-filter-repo
@@ -165,9 +167,9 @@
     yq
 
     # -- GUI applications ------------------------------------------------
-    # Only bundles that are a single .app, freely distributable, without a
-    # privileged helper and without a self-updater. Everything else stays on
-    # Homebrew for reasons the header records.
+    # Only single-bundle .app packages without a privileged helper, system
+    # extension, or self-updater (and with stable TCC identity where needed).
+    # Everything else stays on Homebrew for reasons the header records.
     #
     # No home.file entry is needed: Home Manager already links every .app in
     # home.packages into ~/Applications/Home Manager Apps, which is what
@@ -176,5 +178,6 @@
     # problem that made these awkward in the first place.
     iina
     localsend
+    the-unarchiver
   ];
 }

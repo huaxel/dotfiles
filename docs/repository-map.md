@@ -16,7 +16,7 @@ Keep deployment paths stable; organize new material under the matching area belo
   The flake pins the WSL module and integrates `home/nixos-wsl.nix`.
   See [Hosts](hosts.md) for builds, switches, and rollback.
 - `darwin/` — nix-darwin system modules for `darwinConfigurations.macbook`
-  (currently the `macos/defaults.sh` port). See
+  (macOS defaults, launchd, Homebrew casks/MAS, integrated Home Manager). See
   [Darwin Nix goal](darwin-nix-goal.md).
 - `config/` — shared Unix application configuration deployed to `~/.config`
   (includes `config/nushell/` — env.nu/config.nu/login.nu for the Nushell

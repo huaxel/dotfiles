@@ -21,7 +21,7 @@ On `macbook` (`juan@macbook`, aarch64-darwin):
 - Homebrew shrinks to what genuinely cannot be owned by Nix: installer casks
   that write to `/Library` / kexts / system extensions, App Store receipts, and
   self-updaters whose code identity must stay stable.
-- `macos/defaults.sh` and most of `bootstrap.sh` become thin or disappear.
+- `macos/defaults.sh` is retired and most of `bootstrap.sh` becomes thin or disappears.
 
 ## Invariants (do not regress)
 
@@ -50,9 +50,9 @@ when history is needed).
 | Layer | Current owner | Remaining outside Nix |
 |---|---|---|
 | User config / CLI | Home Manager (`home/common.nix`, `home/darwin-packages.nix`) | 0 brew formulae, 3 `mas` apps |
-| System layer | **active** on macbook (`system-3`, `/run/current-system`); `darwinConfigurations.macbook` owns defaults, declarative Homebrew/MAS, launchd, and integrated Home Manager (`useUserPackages = false`) | bootstrap now calls `just darwin-switch` on macbook; `macos/defaults.sh` remains only as SKIP_NIX_HOME / failed-switch fallback |
-| GUI apps | Homebrew casks (~35) + 2 Nix-owned (`iina`, `localsend`) | installer casks, MAS apps, self-updaters, slow nixpkgs tracking |
-| Nix daemon / bootstrap | scripted installer in `bootstrap.sh`; bootstrap tools fetched as ephemeral Nix builds; manual `nix.conf` copy; `nix.enable = false` keeps nix-darwin away from the existing daemon | no brew formulae; `mas` apps still App Store receipts |
+| System layer | **active** on macbook (`system-4`, `/run/current-system`); `darwinConfigurations.macbook` owns defaults, declarative Homebrew/MAS, launchd, and integrated Home Manager (`useUserPackages = false`) | bootstrap calls `just darwin-switch` on macbook; `macos/defaults.sh` and the `SKIP_MACOS_DEFAULTS` fallback are deleted |
+| GUI apps | Homebrew casks (29 declared; 2 undeclared extras) + 4 Nix-owned apps (`iina`, `localsend`, `the-unarchiver`, `Transmission`) + 3 Nix-owned CLI casks | installer/kext/middleware casks, MAS apps, self-updaters/TCC, slow or missing nixpkgs tracking |
+| Nix daemon / bootstrap | scripted installer in `bootstrap.sh`; bootstrap tools fetched as ephemeral Nix builds; manual `nix.conf` copy; `nix.enable = false` keeps nix-darwin away from the existing daemon | no brew formulae; `mas` apps still App Store receipts; `nix.enable = true` variant evaluated/built (W1) but not activated |
 
 ## Workstreams
 
@@ -70,13 +70,13 @@ shell for default-shaped settings.
 | Item | Status | Notes |
 |---|---|---|
 | Add `nix-darwin` input + `darwinConfigurations.macbook` | done | Locked at `b5cf18e` (nix-darwin 27.05); evaluates and builds the closure on aarch64-darwin. Exposed as `checks.aarch64-darwin.macbook-system` so `just ci` builds it on the Mac |
-| Activate `darwinConfigurations.macbook` with `darwin-rebuild` | done | Activated on macbook: `system-3` at `/run/current-system`; `~/.nix-profile` and gpg-agent/sops-nix/OmniWM LaunchAgents verified. Use `just darwin-build` / `just darwin-switch` |
-| Port `macos/defaults.sh` into `system.defaults` | done | `darwin/macbook.nix`: dedicated options, `CustomUserPreferences` for accent/highlight/TextEdit, `postActivation` for chflags + Finder/SystemUIServer restart |
-| Retire `macos/defaults.sh` and drop `SKIP_MACOS_DEFAULTS` path | next | `bootstrap.sh` now calls `just darwin-switch` on macbook and skips `defaults.sh` when it succeeded; the script stays only for `SKIP_NIX_HOME=1` / failed-switch fallback. Delete after a fresh-Mac bootstrap run |
-| `nix.settings` owns `/etc/nix/nix.conf` | blocked | Requires `nix.enable = true`, which replaces the scripted-installer Nix and daemon; keep off until that move is intended |
+| Activate `darwinConfigurations.macbook` with `darwin-rebuild` | done | Activated on macbook (`system-4` currently at `/run/current-system`); `~/.nix-profile` and gpg-agent/sops-nix/OmniWM LaunchAgents verified. Use `just darwin-build` / `just darwin-switch` |
+| Port `macos/defaults.sh` into `system.defaults` | done | `darwin/macbook.nix`: dedicated options, `CustomUserPreferences` for accent/highlight/TextEdit, `postActivation` for chflags + Finder/SystemUIServer restart. Replaces the retired `macos/defaults.sh` |
+| Retire `macos/defaults.sh` and drop `SKIP_MACOS_DEFAULTS` path | done | Deleted `macos/defaults.sh`; removed the `SKIP_MACOS_DEFAULTS` toggle and bootstrap step; `just check-macos` now asserts the declarative `LSQuarantine = true` and `askForPasswordDelay = 0` values. A fresh-Mac bootstrap E2E run is still unperformed (no clean Mac available) |
+| `nix.settings` owns `/etc/nix/nix.conf` | verify | Checked 2026-12-21: `nix.enable = true` with `nix.package = pkgs.nixVersions.latest` (2.36.1) and `nix.settings.experimental-features = [ "nix-command" "flakes" ]` evaluates and builds (`darwin-system-27.05.b5cf18e` closure). Generated `nix.conf` keeps `sandbox = false`, `max-jobs = auto`, `trusted-users = root`, `build-users-group = nixbld`; current `/etc/nix/nix.conf` hash is in nix-darwin `knownSha256Hashes`; existing `_nixbld1..32` uids 351–382/gid 350 already match `config.ids`, and `launchd.daemons` gains `nix-daemon`. Activation would move `/etc/nix/nix.conf` to `.before-nix-darwin`, replace `/Library/LaunchDaemons/org.nixos.nix-daemon.plist`, and switch to Nix 2.36.1 from nixpkgs. Not activated yet; do it as a deliberate switch |
 | Upstream missing `system.defaults` keys / gaps | upstream | See verified gap list below |
 | Declarative App Store apps (`mas`) | upstream | `homebrew.masApps` is the only current path; `mas` CLI itself now comes from Nix during bootstrap |
-| Declarative Homebrew taps/casks | done | `darwin/macbook.nix` enables nix-darwin `homebrew` with the same 5 taps, 34 casks, and 3 `masApps` as `config/Brewfile`; activation applies it on first `darwin-rebuild switch` (Brewfile stays the bootstrap source until the script is retired); `just check-macos` enforces taps/casks/masApps parity between the two |
+| Declarative Homebrew taps/casks | done | `darwin/macbook.nix` enables nix-darwin `homebrew` with the same 5 taps, 29 casks, and 3 `masApps` as `config/Brewfile`; activation applies it on first `darwin-rebuild switch` (Brewfile stays the bootstrap source until the script is retired); `just check-macos` enforces taps/casks/masApps parity between the two |
 
 Verified `macos/defaults.sh` diff against nix-darwin `b5cf18e` (2026-12-21):
 
@@ -99,20 +99,19 @@ Verified `macos/defaults.sh` diff against nix-darwin `b5cf18e` (2026-12-21):
     `CustomUserPreferences`). Drafted locally on branch
     `add-accent-highlight-options` in `~/projects/oss-repos/nix-darwin`,
     opened as [nix-darwin#1962](https://github.com/nix-darwin/nix-darwin/pull/1962):
-    new options + test case; `nix build
-    .#checks.aarch64-darwin.system-defaults-write` and `nix-fmt` pass.
+    new options + test case; all CI checks pass, mergeable, awaiting review.
   - No `TextEdit` defaults module — drafted on branch `add-textedit-defaults` in
     `~/projects/oss-repos/nix-darwin-textedit`, opened as
     [nix-darwin#1963](https://github.com/nix-darwin/nix-darwin/pull/1963)
-    (new `modules/system/defaults/TextEdit.nix` + test/fixture;
-    `system-defaults-write` and `nix-fmt` pass).
+    (new `modules/system/defaults/TextEdit.nix` + test/fixture; all CI checks
+    pass, mergeable, awaiting review).
   - `system.defaults.LaunchServices.LSQuarantine` only writes a bool; it cannot
-    delete the key (`defaults delete`), which is what `defaults.sh` needs to
-    return to the system default. Upstream support for key removal.
+    delete the key (`defaults delete`), which the retired `defaults.sh` needed
+    to return to the system default. Upstream support for key removal.
   - `chflags nohidden ~/Library` and `/Volumes` are not defaults writes and have
     no nix-darwin option — activation script locally or upstream option.
   - nix-darwin restarts **Dock** when dock defaults change, but not Finder or
-    SystemUIServer; the script's `killall` loop needs an activation hook unless
+    SystemUIServer; Finder/SystemUIServer restarts need an activation hook unless
     nix-darwin grows restart support.
 
 ### W2 — Brew-bound formulae → Nix
@@ -123,25 +122,26 @@ before acting; nixpkgs moves.
 | Formula | Status | What unblocks it |
 |---|---|---|
 | `julia` | done | Migrated to `julia-bin` in `home/darwin-packages.nix` and removed `brew "julia"`; added `julia-bin` → `julia` to `NIX_NAME_ALIASES` so a re-added brew line fails `just check-macos` |
-| `hf` | done | Added `huggingface-cli` to `home/darwin-packages.nix` and removed `brew "hf"`. Pin provides 2.4.0 (brew was 2.8.0; nixpkgs master already 2.8.0), so the next nixpkgs bump refreshes it |
+| `hf` | done | Added `huggingface-cli` to `home/darwin-packages.nix` and removed `brew "hf"`. Pin provides 2.4.0 (brew was 2.8.0). Checked 2026-12-21: `nixos-unstable` is already at the locked rev `23bf3288`, so there is no newer pin to pull the 2.8.0 update yet |
 | `gnu-typist` | dropped | Unused relic — removed from Brewfile; not migrated to Nix |
 | `weasyprint` | dropped | Unused relic — removed from Brewfile and deleted the local nixpkgs draft branch; no tracked workflow uses it |
 | `gnupg` | done | Added `gnupg` + `pinentry_mac` to `home/darwin-packages.nix`; `home/macbook.nix` enables `services.gpg-agent` (Home Manager writes the launchd plist and `gpg-agent.conf` with pinentry-mac). Removed `brew "gnupg"` |
 | `php` | done | Migrated default CLI to nixpkgs `php86` 8.6.0; removed `brew "php"` |
 | `php@8.3` | dropped | Unused relic: keg-only, no pecl packages, no composer projects, no services; removed from Brewfile |
-| `colima` + `qemu` | done | Added `colima` 0.10.3 and `qemu` 11.1.2 to `home/darwin-packages.nix`; Nix colima wraps its own `lima-full`/`qemu` while VM disks in `~/.config/colima` stay user state. Removed both brew formulae. Verify `colima start` after switching |
+| `colima` + `qemu` | done | Added `colima` 0.10.3 and `qemu` 11.1.2 to `home/darwin-packages.nix`; Nix colima wraps its own `lima-full`/`qemu` while VM disks in `~/.config/colima` stay user state. Removed both brew formulae. Verified 2026-12-21: `colima start` created/booted a VZ instance and `colima status` reported running; stopped afterwards |
 | `age`, `git`, `sops` | done | Brewfile lines removed; bootstrap fetches them as ephemeral Nix tools and Home Manager owns them in the profile |
-| Leftover brew leaves: `autoconf`, `libtool`, `opensc`, `softhsm` | next | Installed on request, not in Brewfile, zero shell-history references; decide to uninstall or move to Nix |
+| Leftover brew leaves: `autoconf`, `libtool`, `opensc`, `softhsm` | done | Uninstalled; `brew leaves` is now empty and `just doctor` reports no Homebrew/Nix command shadowing |
 
 ### W3 — GUI apps (casks) → Nix
 
 | Category | Status | Items |
 |---|---|---|
-| Fonts | done | `nerd-fonts.symbols-only` added to `home/darwin-packages.nix` (HM copies fonts to `~/Library/Fonts/HomeManager`); cask removed from Brewfile. Installed cask needs a one-time `brew uninstall --cask font-symbols-only-nerd-font` |
-| Two Nix-owned apps | done | `iina`, `localsend` in `home/darwin-packages.nix` |
-| Slow nixpkgs tracking | upstream | `itsycal` (nixpkgs 0.15.12 vs brew 0.29.0); missing: `codexbar` darwin, `hex`, `scrawl`, `sysdata`, `pearcleaner`, `iptvnator`, `llama-app`, `chatgpt`, `claude-code`, `copilot-cli`, `codex`, `amp@beta`, `alfred` |
-| Self-updaters | upstream | `visual-studio-code`, `zed`, `obsidian`, `google-chrome`, `discord` exist in nixpkgs; need updater-free builds and stable signing so TCC grants survive |
-| Installer / kext casks | blocked | `macfuse`, `displaylink`, `tailscale-app`, `beid-token`, `logi-options+`, `microsoft-office` write to `/Library`, need approval, or ship system extensions — stays Homebrew unless nix-darwin gains declarative pkg installers |
+| Fonts | done | `nerd-fonts.symbols-only` added to `home/darwin-packages.nix` (HM copies fonts to `~/Library/Fonts/HomeManager`); cask removed from Brewfile and the old cask uninstalled from the Mac |
+| CLI casks | done | `claude-code`, `codex`, `copilot-cli` moved to `home/darwin-packages.nix` as `claude-code` (2.1.347), `codex` (0.177.4), `github-copilot-cli` (1.0.125); casks removed from `config/Brewfile` and `darwin/macbook.nix`; built in `just darwin-build` |
+| Nix-owned apps | done | `iina`, `localsend`, `the-unarchiver` (4.3.9), and Transmission via `transmission_4.override { enableMac = true; }` (4.1.5); casks removed from `config/Brewfile` and `darwin/macbook.nix`; Home Manager links all four into `~/Applications/Home Manager Apps` |
+| Slow / missing nixpkgs tracking | upstream | `itsycal` (0.15.12 vs brew 0.29.0); `codexbar` (pinned 0.76.0 vs brew 0.87.0; nixpkgs#581605 merged 0.87.0 + Linux support, waiting for pin); `hex`/`anomaly-hex` (3.4.0 vs brew 3.9.1; duplicate casks installed, `anomaly-hex` undeclared); `chatgpt` (26.1209.32027 vs 26.1215.41732; also self-updater/TCC); `whatsapp` (`whatsapp-for-mac` 2.26.48.19 vs brew 27.1.19); `iptvnator` (nixpkgs linux-only in pin; brew 0.26.0); missing/unavailable on darwin: `alfred` (nixpkgs `alfred` is the Linux BATMAN module), `amp@beta` (GUI; nixpkgs has `amp-cli` only), `minecraft` (official launcher unpackaged; `prismlauncher` exists), `llama-app`, `pearcleaner`, `scrawl`, `sysdata`, `vlc` (not available aarch64-darwin in pin; installed undeclared), `jellyfin-media-player` (nixpkgs ships the `jellyfin-desktop` 2.1 pre-release rewrite, not the 1.12 app) |
+| Self-updaters / TCC identity | upstream / blocked | `visual-studio-code`, `zed`, `obsidian`, `google-chrome`, `discord` exist in nixpkgs but need updater-free builds and stable signing so TCC grants survive; `obs` (33.0.3 matches; source build + camera/mic/screen-recording TCC) and `steam` (self-updating with privileged helper) stay Homebrew |
+| Installer / kext / middleware casks | blocked | `macfuse`, `displaylink`, `tailscale-app`, `beid-token`, `beid-viewer`, `logi-options+`, `microsoft-office`, `sshfs-mac` write to `/Library`, need approval, ship system extensions, or install eID middleware — stay Homebrew unless nix-darwin gains declarative pkg installers |
 | App Store | blocked | Amphetamine, Connective Plugin, Flow — receipts only `mas` produces; see W1 `mas` item |
 
 ### W4 — Upstream our own packages and patches
@@ -150,20 +150,20 @@ Carried in-repo today; each is a candidate nixpkgs/Home Manager PR.
 
 | Repo file | Status | Upstream target |
 |---|---|---|
-| `pkgs/trufflehog.nix` | draft | Branch `trufflehog-normalize-no-update` in `~/projects/oss-repos/nixpkgs`: replaces nixpkgs `wrapProgram --add-flags --no-update` with a shell wrapper that normalizes duplicate `--no-update` (leaves args after `--` alone). `pkgs.trufflehog` builds on aarch64-darwin (3.100.2) and wrapper argument test passes; uncommitted |
-| `pkgs/atuin.nix` | upstream | atuin/nixpkgs: thread-capture pool wedge, server request body limit |
-| `pkgs/funes.nix` | upstream | nixpkgs package |
-| `pkgs/termctrl.nix`, `pkgs/browse.nix`, `pkgs/rift.nix` | upstream | nixpkgs prebuilt npm packages (darwin-arm64 + linux-x64) |
-| `pkgs/codexbar-cli.nix` | upstream | add darwin prebuilt and drop it from the cask side |
-| `home/darwin-packages.nix` notes | verify | `poppler-utils` attr naming, ImageMagick → `gs` shell-out; confirm still needed upstream |
+| `pkgs/trufflehog.nix` | upstreamed | [nixpkgs PR #605546](https://github.com/NixOS/nixpkgs/pull/605546) replaces nixpkgs `wrapProgram --add-flags --no-update` with a shell wrapper that normalizes duplicate `--no-update` (leaves args after `--` alone). Open, all CI checks green and mergeable, awaiting review. Keep `pkgs/trufflehog.nix` locally until the pinned nixpkgs includes it |
+| `pkgs/atuin.nix` | upstream | **Thread-pool wedge:** local patch matches upstream [atuinsh/atuin#4932](https://github.com/atuinsh/atuin/pull/4932) (author JROtto5; open, not merged). **Server request body limit:** local fix is prepared on branch `fix/server-max-request-size` in `~/projects/oss-repos/atuin` (`99c372fbe`, based on `origin/main` `f6749c7d7`; fork `huaxel/atuin` created, branch not pushed, PR not opened yet). Adds `max_request_size` (default `64MiB`, `0` = disabled) scoped to `POST /api/v0/record`, updates test `Settings` literals, adds unit + sync tests (over-2MiB upload, 413 over limit, 0-disabled). Verified: `cargo test -p atuin-server --lib --test sync` (65 + 17 pass), `cargo check -p atuin --tests` clean. Keep `pkgs/atuin.nix` until both patches land in a release |
+| `pkgs/funes.nix` | upstream | nixpkgs package PR not opened yet |
+| `pkgs/termctrl.nix`, `pkgs/browse.nix`, `pkgs/rift.nix` | upstream | nixpkgs prebuilt npm packages (darwin-arm64 + linux-x64); no PRs opened yet |
+| `pkgs/codexbar-cli.nix` | upstream | Superseded by existing upstream work: nixpkgs PR #581605 (merged 2026-12-21) bumps `codexbar` to 0.87.0 and adds Linux support. The local `~/projects/oss-repos/nixpkgs-codexbar-cli` draft (branch `codexbar-cli-darwin`) is no longer needed unless a separate `codexbar-cli` package is still wanted. Dotfiles keeps its original 0.84.0/Linux-only override until the pinned nixpkgs advances |
+| `home/darwin-packages.nix` notes | done | Verified 2026-12-21 against pinned nixpkgs: `poppler-utils` is a separate attr (26.11.0) and ImageMagick (7.1.2-37) still shells out to `gs`; the comments remain accurate, no upstream change needed |
 
 ### W5 — Nix itself and the bootstrap path on macOS
 
 | Item | Status | Notes |
 |---|---|---|
-| Remove brew from the pre-Nix bootstrap | done | `bootstrap.sh` installs Nix before git/age steps and fetches `git`/`age`/`sops`/`just`/`mas` via `nix build --no-link` onto PATH; Brewfile is cask-only. `SKIP_NIX_HOME=1` keeps the brew fallback. Needs a fresh-Mac end-to-end validation |
+| Remove brew from the pre-Nix bootstrap | done | `bootstrap.sh` installs Nix before git/age steps and fetches `git`/`age`/`sops`/`just`/`mas` via `nix build --no-link` onto PATH; Brewfile is cask-only. `SKIP_NIX_HOME=1` keeps the brew fallback. Fresh-Mac end-to-end validation remains unperformed: no clean Mac available (2026-12-21) |
 | Supported `nix upgrade-nix` on macOS | upstream | Currently release tarball + `nix-env -i` into `per-user/root/profile`, never `profiles/default` (encrypted APFS `/nix` volume) |
-| `macos/defaults.sh` retire | downstream | Follows W1 completeness |
+| `macos/defaults.sh` retire | done | Deleted; bootstrap has no macOS defaults fallback step |
 
 ### W6 — Home Manager launchd coverage
 
@@ -171,7 +171,7 @@ Carried in-repo today; each is a candidate nixpkgs/Home Manager PR.
 |---|---|---|
 | `gpg-agent` launchd unit | done | Home Manager `services.gpg-agent` already supports Darwin via `launchd.agents.gpg-agent`; enabled in `home/macbook.nix` and verified in the generated generation (plist + `gpg-agent.conf`) |
 | `ssh-agent` launchd unit | done | Home Manager `services.ssh-agent` already has a Darwin `launchd.agents.ssh-agent` branch; no upstream work needed |
-| Any other systemd-only HM service used here | upstream | Audit `home/*.nix` for services that have no launchd backend |
+| Any other systemd-only HM service used here | done | Audited Mac-reachable modules (`home/common.nix`, `home/darwin-packages.nix`, `home/macbook.nix`, `home/rex.nix`, `home/llama-cpp.nix`): only `services.gpg-agent` is enabled on Darwin; `systemd.user.services.atuin-daemon` is Linux-guarded; `systemd.user.sessionVariables` is not a service; framearch/NixOS-WSL host modules are not used on macbook; sops-nix has a Darwin launchd branch |
 
 ## Incremental process
 
@@ -186,8 +186,7 @@ Carried in-repo today; each is a candidate nixpkgs/Home Manager PR.
 4. **Update this doc in the same change.** Move the row's status, fix the
    snapshot counts, and add newly discovered gaps.
 5. **Repeat.** The goal is done when the "Remaining outside Nix" cells are
-   limited to the blocked categories (installer/MAS/self-update) and
-   `macos/defaults.sh` is retired.
+   limited to the blocked categories (installer/MAS/self-update).
 
 Opening upstream issues/PRs is an explicit user action and needs a fresh
 go-ahead each time; this doc only tracks what is worth doing.

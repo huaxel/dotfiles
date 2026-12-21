@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Static checks for macOS bootstrap, defaults, and maintenance scripts."""
+"""Static checks for macOS bootstrap and maintenance scripts."""
 
 from __future__ import annotations
 
@@ -58,6 +58,8 @@ NIX_NAME_ALIASES = {
     "huggingface-cli": "hf",
     "julia-bin": "julia",
     "transmission_4": "transmission-cli",
+    "claude-code": "claude",
+    "github-copilot-cli": "copilot",
 }
 
 def nix_package_names(relative: str) -> set[str]:
@@ -68,6 +70,10 @@ def nix_package_names(relative: str) -> set[str]:
             line = line.split("#", 1)[0].strip()
             if re.fullmatch(r"[A-Za-z0-9_.\-]+", line):
                 names.add(line)
+                continue
+            override = re.search(r"\(([A-Za-z0-9_.\-]+)\.override\s*\{", line)
+            if override:
+                names.add(override.group(1))
     return names
 
 nix_owned = set()
@@ -80,11 +86,6 @@ require(
     "Brewfile declares commands Home Manager already owns "
     f"(remove the brew line, or add the binary to NIX_NAME_ALIASES if the name differs): {conflicts}",
 )
-
-defaults = read("macos/defaults.sh")
-require("LSQuarantine -bool false" not in defaults, "macOS download quarantine is disabled")
-require("defaults delete com.apple.LaunchServices LSQuarantine" in defaults, "legacy quarantine opt-out is not removed")
-require("askForPasswordDelay -int 0" in defaults, "screen lock is not immediate")
 
 cleanup = read("macos/cleanup.sh")
 require("set -euo pipefail" in cleanup, "cleanup failures can be ignored")
@@ -102,6 +103,8 @@ require('critical "Some Homebrew packages failed' in bootstrap, "failed package 
 # The nix-darwin module carries the same Homebrew/MAS state until activation
 # replaces bootstrap's `brew bundle`. Fail early when the two drift apart.
 darwin = read("darwin/macbook.nix")
+require("LaunchServices.LSQuarantine = true;" in darwin, "macOS download quarantine is not left at the secure default")
+require("askForPasswordDelay = 0;" in darwin, "screen lock is not immediate")
 homebrew_block = re.search(r"homebrew\s*=\s*\{(?P<body>.*?)\n  \};", darwin, re.S)
 require(homebrew_block is not None, "darwin/macbook.nix has no homebrew block")
 assert homebrew_block is not None

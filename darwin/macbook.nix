@@ -1,10 +1,9 @@
 # macOS system layer for macbook (nix-darwin).
 #
-# Port of macos/defaults.sh and config/Brewfile. nix-darwin applies these on
-# `darwin-rebuild switch`; it is not active until that switch is run (the
-# standalone `juan@macbook` Home Manager profile still works without it). Keep
-# this file synced with macos/defaults.sh and config/Brewfile until they are
-# retired.
+# Owns the macOS defaults (formerly macos/defaults.sh), launchd, Homebrew
+# casks/MAS, and the integrated Home Manager user. nix-darwin applies these on
+# `darwin-rebuild switch`. Keep the homebrew block synced with config/Brewfile
+# while bootstrap still runs `brew bundle` on a fresh machine.
 #
 # Almost everything has a dedicated `system.defaults` option. The exceptions
 # are the three gaps recorded in docs/darwin-nix-goal.md (W1):
@@ -32,10 +31,7 @@ in
       "beid-token"
       "beid-viewer"
       "chatgpt"
-      "claude-code"
-      "codex"
       "codexbar"
-      "copilot-cli"
       "discord"
       "google-chrome"
       "hex"
@@ -53,8 +49,6 @@ in
       "steam"
       "sysdata"
       "tailscale-app"
-      "the-unarchiver"
-      "transmission"
       "visual-studio-code"
       "whatsapp"
       "zed"
@@ -106,7 +100,7 @@ in
       FXDefaultSearchScope = "SCcf";
       _FXSortFoldersFirst = true;
       FXEnableExtensionChangeWarning = false;
-      # defaults.sh wrote PfHm (home); nix-darwin models the named value.
+      # The old script wrote PfHm (home); nix-darwin models the named value.
       NewWindowTarget = "Home";
     };
 
@@ -142,7 +136,7 @@ in
       TrackpadThreeFingerDrag = true;
     };
 
-    # defaults.sh deletes the old opt-out written by earlier scripts so macOS
+    # The old script deleted the opt-out written by earlier scripts so macOS
     # uses its secure default. Writing `true` is the same policy; nix-darwin
     # has no key-deletion mechanism.
     LaunchServices.LSQuarantine = true;
@@ -163,7 +157,7 @@ in
   };
 
   system.activationScripts.postActivation.text = ''
-    # Not expressible as defaults writes (was in macos/defaults.sh).
+    # Not expressible as defaults writes (formerly in macos/defaults.sh).
     /usr/bin/chflags nohidden ${lib.escapeShellArg "${userHome}/Library"} || true
     /usr/bin/chflags nohidden /Volumes || true
 

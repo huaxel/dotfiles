@@ -10,9 +10,9 @@ Home Manager versus system-integrated activation. The ongoing goal of moving
 the Mac further into Nix, including upstream blockers and the incremental
 backlog, is tracked in [Darwin Nix goal](darwin-nix-goal.md).
 
-On macOS, Home Manager owns the reproducible CLI baseline, including the 83
+On macOS, Home Manager owns the reproducible CLI baseline, including the
 portable tools in `home/darwin-packages.nix`. The Brewfile keeps Homebrew for
-GUI applications (casks) only: no formulae, 34 casks plus 3 App Store entries;
+GUI applications (casks) only: no formulae, 29 casks plus 3 App Store entries;
 bootstrap tools come from Nix.
 Duplicate CLI formulae should not be added back to the Brewfile — not because
 Nix shadows them, but because it does not: in an interactive zsh
@@ -67,23 +67,29 @@ put `~/.cargo/bin` first for that build, or hand the project the pinned compiler
 
 ### Which GUI applications Nix can own
 
-Nix is not limited to CLIs: `iina` and `localsend` are in
-`home/darwin-packages.nix` and macOS launches them from the store. Home Manager
-needs no `home.file` entry for this — it links every `.app` in `home.packages`
-into `~/Applications/Home Manager Apps`, which is what registers the bundle
-with LaunchServices. A second link elsewhere registers the same app twice.
+Nix is not limited to CLIs: `iina`, `localsend`, `the-unarchiver`, and
+Transmission (`transmission_4.override { enableMac = true; }`) are in
+`home/darwin-packages.nix` and macOS launches them from the store. The CLI
+casks `claude-code`, `codex`, and `copilot-cli` are also Nix-owned now. Home
+Manager needs no `home.file` entry for apps — it links every `.app` in
+`home.packages` into `~/Applications/Home Manager Apps`, which is what
+registers the bundle with LaunchServices. A second link elsewhere registers
+the same app twice.
 
 Four shapes stay on Homebrew, each for a reason that no Nix feature removes:
 `pkg`/`installer` casks that write to `/Library`, install launch daemons or
 register system extensions the user must approve (`macfuse`, `displaylink`,
-`tailscale-app`, `beid-token`, `logi-options+`, `microsoft-office`); App Store
-apps, whose receipts only `mas` can produce; self-updating apps, whose updater
-cannot write into a read-only store and whose version churns weekly
-(`google-chrome`, `discord`, `vscode`, `obsidian`, `zed`); and apps nixpkgs
-tracks too slowly to be worth it (`itsycal` ships 0.15.12 against Homebrew's
-0.29.0). Patching or re-signing a bundle also changes its code identity, which
-resets the Accessibility and Screen Recording grants macOS keys to it, so a
-moved app must be one nixpkgs does not have to modify.
+`tailscale-app`, `beid-token`, `beid-viewer`, `logi-options+`,
+`microsoft-office`, `sshfs-mac`); App Store apps, whose receipts only `mas` can
+produce; self-updating/TCC-sensitive apps, whose updater cannot write into a
+read-only store or whose code identity must stay stable
+(`google-chrome`, `discord`, `vscode`, `obsidian`, `zed`, `obs`, `steam`,
+`chatgpt`); and apps nixpkgs tracks too slowly or not at all (`itsycal`,
+`codexbar`, `hex`/`anomaly-hex`, `whatsapp`, `iptvnator`, `vlc`, `alfred`,
+`amp@beta`, `minecraft`, `jellyfin-media-player`, `llama-app`, `pearcleaner`,
+`scrawl`, `sysdata`). Patching or re-signing a bundle also changes its code
+identity, which resets the Accessibility and Screen Recording grants macOS keys
+to it, so a moved app must be one nixpkgs does not have to modify.
 
 `just check-nix` evaluates the flake for all platforms and builds only the
 standalone Home Manager profiles native to the machine running the check
