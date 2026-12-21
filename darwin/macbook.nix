@@ -47,7 +47,6 @@ in
       "pearcleaner"
       "scrawl"
       "steam"
-      "sysdata"
       "tailscale-app"
       "transmission"
       "visual-studio-code"

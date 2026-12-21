@@ -94,7 +94,7 @@ read-only store or whose code identity must stay stable
 too slowly or not at all (`itsycal`,
 `hex`/`anomaly-hex`, `whatsapp`, `iptvnator`, `alfred`,
 `amp@beta`, `minecraft`, `jellyfin-media-player`, `llama-app`, `pearcleaner`,
-`scrawl`, `sysdata`). App Store apps (Amphetamine, Connective Plugin, Flow) are installed by nix-darwin `programs.mas` using Nix-owned `mas` rather than Homebrew, though their receipts still require an App Store sign-in. Patching or re-signing a bundle also changes its code
+`scrawl`). App Store apps (Amphetamine, Connective Plugin, Flow) are installed by nix-darwin `programs.mas` using Nix-owned `mas` rather than Homebrew, though their receipts still require an App Store sign-in. Patching or re-signing a bundle also changes its code
 identity, which resets the Accessibility and Screen Recording grants macOS keys
 to it, so a moved app must be one nixpkgs does not have to modify.
 
