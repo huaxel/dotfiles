@@ -385,6 +385,12 @@ function Registry.save(entries)
   end
   f:close()
   local ok, err = os.rename(tmp, file)
+  if not ok and package.config:sub(1, 1) == "\\" then
+    -- Windows rename() refuses to replace an existing file, so a second save
+    -- of the registry would fail; unlink the old one and retry.
+    os.remove(file)
+    ok, err = os.rename(tmp, file)
+  end
   if not ok then
     os.remove(tmp)
     raise("can't save the session registry: " .. tostring(err))

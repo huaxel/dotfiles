@@ -2,7 +2,8 @@
 set -euo pipefail
 
 fixture=$(mktemp -d)
-trap 'rm -rf -- "$fixture"' EXIT
+# Windows refuses to remove the directory the shell is still standing in.
+trap 'cd / && rm -rf -- "$fixture"' EXIT
 fixture=$(cd "$fixture" && pwd -P)
 export HOME="$fixture/home" XDG_CONFIG_HOME="$fixture/config" XDG_STATE_HOME="$fixture/state"
 export GIT_CONFIG_NOSYSTEM=1

@@ -12,15 +12,46 @@
 local Fake = {}
 Fake.__index = Fake
 
+local is_windows = package.config:sub(1, 1) == "\\"
+
 local function shell_quote(s)
   return "'" .. s:gsub("'", "'\\''") .. "'"
 end
 
+-- The registry file is real, so the fixture creates and deletes directories.
+-- Under nvim on Windows os.execute runs cmd.exe, where `mkdir -p` and `rm -rf`
+-- do not exist, so use the editor's own filesystem calls when they are present.
+local function make_dir(path)
+  if vim and vim.fn and vim.fn.mkdir then
+    vim.fn.mkdir(path, "p")
+  elseif is_windows then
+    os.execute('mkdir "' .. path:gsub("/", "\\") .. '" >NUL 2>NUL')
+  else
+    os.execute("mkdir -p " .. shell_quote(path))
+  end
+end
+
+local function remove_tree(path)
+  if vim and vim.fn and vim.fn.delete then
+    vim.fn.delete(path, "rf")
+  elseif is_windows then
+    os.execute('rmdir /S /Q "' .. path:gsub("/", "\\") .. '" >NUL 2>NUL')
+  else
+    os.execute("rm -rf " .. shell_quote(path))
+  end
+end
+
 local function temp_dir()
   math.randomseed(os.time())
-  local base = (os.getenv("TMPDIR") or "/tmp"):gsub("/+$", "")
+  local base = "/tmp"
+  for _, name in ipairs({ "TMPDIR", "TEMP", "TMP" }) do
+    local value = os.getenv(name)
+    if value and value ~= "" then base = value break end
+  end
+  -- Keep forward slashes so paths match the POSIX strings the tests compare.
+  base = base:gsub("\\", "/"):gsub("/+$", "")
   local dir = base .. "/rex-worktrunk-test." .. os.time() .. "." .. math.random(1, 1e9)
-  os.execute("mkdir -p " .. shell_quote(dir))
+  make_dir(dir)
   return dir
 end
 
@@ -64,11 +95,11 @@ function Fake:reset()
   self.project_dirs_by_path = {}
   self.git_roots = {}
   self.next_id = 0
-  os.execute("rm -rf " .. shell_quote(self.env.XDG_STATE_HOME))
+  remove_tree(self.env.XDG_STATE_HOME)
 end
 
 function Fake:cleanup()
-  os.execute("rm -rf " .. shell_quote(self.tmp))
+  remove_tree(self.tmp)
 end
 
 function Fake:new_id(kind)
@@ -164,7 +195,7 @@ end
 
 function Fake:write_registry(lines)
   local dir = self.env.XDG_STATE_HOME .. "/rex-worktrunk"
-  os.execute("mkdir -p " .. shell_quote(dir))
+  make_dir(dir)
   local f = assert(io.open(dir .. "/sessions", "w"))
   for _, line in ipairs(lines) do f:write(line, "\n") end
   f:close()
@@ -233,7 +264,7 @@ function Fake:api()
       end
       fake:record("exec", { argv = command, opts = opts, raw = argv })
       if command[1] == "test" and command[2] == "-d" then return { ok = fake.dirs[command[3]] == true } end
-      if command[1] == "mkdir" then os.execute("mkdir -p " .. shell_quote(command[3])) end
+      if command[1] == "mkdir" then make_dir(command[3]) end
       if command[1] == "find" then
         return { ok = true, stdout = fake.project_dirs_by_path[command[2]] or fake.project_dirs, stderr = "" }
       end
