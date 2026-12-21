@@ -87,7 +87,9 @@ def plan(root: Path, home: Path) -> dict:
         if not candidates:
             absent[parent] = absent.get(parent, 0) + 1
             continue
-        if not Path(parent).is_relative_to(home):
+        # Path.is_relative_to is lexical, so "$HOME/../../tmp/x" would pass it
+        # while the kernel resolves it outside the home. Compare resolved paths.
+        if not Path(parent).resolve(strict=False).is_relative_to(home):
             unreachable[parent] = unreachable.get(parent, 0) + 1
             continue
         # A filename can name two different sessions when a cwd was renamed or a
@@ -124,6 +126,10 @@ def count_references(root: Path, wanted: set[str]) -> dict[str, int]:
 def link(parent: str, target: Path) -> str:
     """Create the missing absolute path as a relative symlink to the file."""
     destination = Path(parent)
+    if destination.is_symlink() and not destination.exists():
+        # A link left pointing at a file that has since moved is the same defect
+        # the run is here to repair; keeping it would report success forever.
+        destination.unlink()
     if destination.exists() or destination.is_symlink():
         return "kept"
     destination.parent.mkdir(parents=True, exist_ok=True)

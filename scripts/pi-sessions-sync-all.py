@@ -28,9 +28,10 @@ import sys
 import tempfile
 import time
 
-from pi_sessions_lib import (DEFAULT_SETTLE_SECONDS, HOSTS, lineage_summary, local_manifest,
-                             needed_from_remote, parse_hub, rex, rex_copy_files, rex_lineage,
-                             rex_manifest, rex_push_files, settling_files, ssh_python)
+from pi_sessions_lib import (DEFAULT_SETTLE_SECONDS, HOSTS, MERGE_TIMEOUT, hub_is_local,
+                             lineage_summary, local_manifest, needed_from_remote, parse_hub,
+                             push_candidates, rex, rex_copy_files, rex_lineage, rex_manifest,
+                             rex_push_files, settling_files, ssh_python)
 
 DEFAULT_HUB = "framearch-juan:/home/juan/dotfiles/pi/agent/sessions"
 DEFAULT_REPO = Path(__file__).resolve().parents[1]
@@ -50,26 +51,30 @@ def describe(host: dict, push_back: bool, full_stage: bool) -> str:
 
 
 def merge_ssh(host: dict, hub: str, jobs: int, sync_script: Path, link_script: Path,
-              lineage_script: Path, dry_run: bool) -> str:
+              lineage_script: Path, dry_run: bool, timeout: int = MERGE_TIMEOUT) -> str:
     args = ["--local", host["path"], "--hub", hub, "--host-label", host["name"], "--jobs", str(jobs)]
     if dry_run:
         args.append("--dry-run")
-    output = ssh_python(host["target"], sync_script, args)
+    # A first merge of a multi-GB replica runs for minutes, far longer than the
+    # 150 s probe budget: timing out here kills rsync mid-transfer and reports
+    # a healthy host as failed.
+    output = ssh_python(host["target"], sync_script, args, timeout)
     summary = output.splitlines()[0] if output.strip() else "no output"
     if not dry_run:
-        linked = ssh_python(host["target"], link_script, ["--root", host["path"], "--apply"])
+        linked = ssh_python(host["target"], link_script, ["--root", host["path"], "--apply"],
+                            timeout)
         summary += "; " + (linked.strip().splitlines()[-1] if linked.strip() else "link: no output")
-        summary += "; lineage " + repair_lineage(host, lineage_script)
+        summary += "; lineage " + repair_lineage(host, lineage_script, timeout)
     return summary
 
 
-def repair_lineage(host: dict, lineage_script: Path) -> str:
+def repair_lineage(host: dict, lineage_script: Path, timeout: int = MERGE_TIMEOUT) -> str:
     """Make stored parentSession paths resolve on the host that just merged."""
     try:
         if host["kind"] == "rex":
             return rex_lineage(host, lineage_script)
         output = ssh_python(host["target"], lineage_script,
-                            ["--root", host["path"], "--apply"])
+                            ["--root", host["path"], "--apply"], timeout)
         return lineage_summary(output)
     except (SystemExit, subprocess.TimeoutExpired, OSError) as exc:
         detail = str(exc).splitlines()[0] if str(exc) else "failed"
@@ -112,13 +117,21 @@ def push_back_to(host: dict, hub_path: str, settle: int) -> str:
     try:
         remote_manifest = rex_manifest(host["target"], host["path"], host["name"])
         hub_manifest = local_manifest(Path(hub_path))
-        needed = needed_from_remote(remote_manifest, hub_manifest, settle)
+        needed, diverged = push_candidates(remote_manifest, hub_manifest, settle)
         quiet = len(settling_files(hub_manifest, settle))
+        if diverged:
+            shown = ", ".join(Path(rel).name for rel in diverged[:3])
+            print(f"  {host['name']}: {len(diverged)} replica session(s) hold more than the hub "
+                  f"and were left alone ({shown})", file=sys.stderr)
         if not needed:
             note = f"replica already holds all {len(remote_manifest)} files"
+            if diverged:
+                note += f", {len(diverged)} diverged"
             return f"{note} ({quiet} still being written)" if quiet else note
         pushed = rex_push_files(host["target"], host["path"], needed, Path(hub_path), host["name"])
         note = f"pushed {pushed} file(s) to the replica"
+        if diverged:
+            note += f", {len(diverged)} diverged and left alone"
         return f"{note} ({quiet} still being written)" if quiet else note
     except SystemExit as exc:
         print(f"  incremental push-back unavailable ({str(exc).splitlines()[0]}); copying the tree",
@@ -130,7 +143,8 @@ def push_back_to(host: dict, hub_path: str, settle: int) -> str:
 
 def merge_staged(host: dict, hub: str, hub_here: bool, hub_path: str, jobs: int,
                  sync_script: Path, link_script: Path, lineage_script: Path, push_back: bool,
-                 dry_run: bool, full_stage: bool, settle: int) -> str:
+                 dry_run: bool, full_stage: bool, settle: int,
+                 timeout: int = MERGE_TIMEOUT) -> str:
     if dry_run:
         return "would " + describe(host, push_back, full_stage)
 
@@ -151,7 +165,11 @@ def merge_staged(host: dict, hub: str, hub_here: bool, hub_path: str, jobs: int,
             if completed.returncode != 0:
                 detail = completed.stderr.strip() or completed.stdout.strip()
                 raise SystemExit(f"merge from staging failed: {detail.splitlines()[0]}")
-            merged = completed.stdout.splitlines()[0] if completed.stdout.strip() else "no output"
+            lines = [line for line in completed.stdout.splitlines() if line.strip()]
+            merged = lines[0] if lines else "no output"
+            holding = next((line.strip() for line in lines if "push-only" in line), "")
+            if holding:
+                merged += f"; {holding}"
             summary = f"{note}; {merged}"
 
             if hub_here and link_script.is_file():
@@ -166,7 +184,7 @@ def merge_staged(host: dict, hub: str, hub_here: bool, hub_path: str, jobs: int,
         if push_back and host["kind"] == "rex" and hub_here:
             summary += "; " + push_back_to(host, hub_path, settle)
         if host["kind"] == "rex":
-            summary += "; lineage " + repair_lineage(host, lineage_script)
+            summary += "; lineage " + repair_lineage(host, lineage_script, timeout)
         return summary
     finally:
         shutil.rmtree(staging, ignore_errors=True)
@@ -188,12 +206,16 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--settle-seconds", type=int, default=DEFAULT_SETTLE_SECONDS, metavar="N",
                         help="leave Rex transfers of files written in the last N seconds to the next "
                              f"run (default: {DEFAULT_SETTLE_SECONDS}; 0 sends them anyway)")
+    parser.add_argument("--timeout", type=int, default=MERGE_TIMEOUT, metavar="SECONDS",
+                        help=f"how long one host's merge may take (default: {MERGE_TIMEOUT})")
     parser.add_argument("--dry-run", action="store_true", help="describe the work without doing it")
     args = parser.parse_args(argv)
     if args.jobs < 1 or args.jobs > 16:
         raise SystemExit("--jobs must be between 1 and 16")
     if args.settle_seconds < 0:
         raise SystemExit("--settle-seconds cannot be negative")
+    if args.timeout < 60:
+        raise SystemExit("--timeout must be at least 60 seconds")
 
     repo = DEFAULT_REPO
     sync_script = repo / "scripts/pi-sessions-sync.py"
@@ -203,13 +225,16 @@ def main(argv: list[str]) -> int:
         if not script.is_file():
             raise SystemExit(f"missing script: {script}")
 
-    hub_is_remote, _, hub_path = parse_hub(args.hub)
+    hub_is_remote, hub_host, hub_path = parse_hub(args.hub)
     # The hub can be spelled HOST:/path and still be this machine, which is how
     # it is normally used. Decide by what exists here, not by the spelling: a
     # manifest diff, a push-back, or a relink needs the tree on this filesystem.
-    hub_here = Path(hub_path).is_dir()
+    hub_here = hub_is_local(hub_is_remote, hub_host, hub_path)
     if not hub_is_remote and not hub_here:
         raise SystemExit(f"local hub not found: {hub_path}")
+    if hub_is_remote and not hub_here and Path(hub_path).is_dir():
+        print(f"   note: {hub_path} exists here but this machine is not {hub_host}; "
+              f"the hub is treated as remote", file=sys.stderr)
 
     selected = []
     for host in HOSTS:
@@ -240,11 +265,12 @@ def main(argv: list[str]) -> int:
                 detail = f"would {action}"
             elif host["kind"] == "ssh":
                 detail = merge_ssh(host, args.hub, args.jobs, sync_script, link_script,
-                                   lineage_script, args.dry_run)
+                                   lineage_script, args.dry_run, args.timeout)
             elif host["kind"] in {"rex", "rex-win"}:
                 detail = merge_staged(host, args.hub, hub_here, hub_path, args.jobs,
                                       sync_script, link_script, lineage_script, args.push_back,
-                                      args.dry_run, args.full_stage, args.settle_seconds)
+                                      args.dry_run, args.full_stage, args.settle_seconds,
+                                      args.timeout)
             else:
                 detail = "skipped"
             status = "ok"

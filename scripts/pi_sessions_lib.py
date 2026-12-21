@@ -20,6 +20,7 @@ from pathlib import Path
 import re
 import shlex
 import shutil
+import socket
 import subprocess
 import tempfile
 import time
@@ -27,6 +28,9 @@ import time
 SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
 PROBE_TIMEOUT = 90
 PROBE_DEADLINE = 150
+# A first merge of a multi-GB replica is minutes to an hour of rsync; the
+# probe budget would kill it mid-transfer and report a healthy host as failed.
+MERGE_TIMEOUT = 3600
 # A session another Pi process is appending to right now is not a finished file.
 # Staged hosts copy whole files, so moving one mid-write costs its full size and
 # can only be a prefix of what the next run would send: wait for it to go quiet.
@@ -463,6 +467,46 @@ def rex_push_files(url: str, remote_root: str, rels: list[str], hub_root: Path,
         rex("-S", url, "cp", str(source), f":{remote_root.rstrip('/')}/{rel}", timeout=300)
         pushed += 1
     return pushed
+
+
+def hub_is_local(hub_is_remote: bool, hub_host: str, hub_path: str) -> bool:
+    """Whether this machine owns the hub tree.
+
+    Every Linux replica keeps a session tree at the same path, so the mere
+    existence of `<hub_path>` cannot mean "this is the hub": running the fleet
+    driver on acerpepe would then diff staged hosts against acerpepe's own tree
+    and push acerpepe's files to them while calling them canonical. Existence
+    only counts when the hub is spelled as a local path, when the label matches
+    this machine, or when the override says so.
+    """
+    if not Path(hub_path).is_dir():
+        return False
+    if not hub_is_remote:
+        return True
+    if os.environ.get("PI_SESSIONS_HUB_HERE") == "1":
+        return True
+    return hub_host.split(".")[0] == socket.gethostname().split(".")[0]
+
+
+def push_candidates(replica: dict[str, tuple[int, float]], hub: dict[str, tuple[int, float]],
+                    settle: int = 0, now: float | None = None) -> tuple[list[str], list[str]]:
+    """Files to send a replica, and files held back because the replica has more.
+
+    The sync rule is that the longer copy wins, so a replica holding more bytes
+    than the hub must not be overwritten: `rex cp` is a whole-file copy with no
+    conflict handling, and replacing a diverged replica session would lose the
+    part only it has. Those are reported instead, for a human to merge.
+    """
+    needed = []
+    diverged = []
+    for rel in needed_from_remote(replica, hub, settle, now):
+        known = replica.get(rel)
+        incoming = hub.get(rel)
+        if known is not None and incoming is not None and known[0] > incoming[0]:
+            diverged.append(rel)
+            continue
+        needed.append(rel)
+    return needed, diverged
 
 
 def lineage_summary(text: str) -> str:

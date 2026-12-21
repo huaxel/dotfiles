@@ -40,6 +40,18 @@ is complete);
 lacks (the fallback when a host has no GNU `find -printf`).
 `--settle-seconds N` leaves Rex transfers of files written in the last N seconds
 (default 120) to the next run; `--settle-seconds 0` sends them anyway.
+`--timeout` is how long one host's merge may take (default 3600 s): a first merge
+of a multi-GB replica is minutes, and the probe budget would have killed it.
+
+Which machine owns the hub is decided by identity, not by the tree existing: every
+Linux replica keeps one at the same path, so the fleet driver only merges into it
+when the hub is spelled as a local path, when the host label matches this machine,
+or when `PI_SESSIONS_HUB_HERE=1` says so. Otherwise it says which tree it found
+and treats the hub as remote.
+
+A replica that holds *more* bytes of a session than the hub is left alone and
+reported as `diverged`: `rex cp` is a whole-file copy with no conflict handling, so
+overwriting it would lose the part only that machine has. Merging it is a human job.
 
 A Rex host is asked for a path/size manifest first, so an up-to-date WSL replica
 costs a few seconds and a few kilobytes instead of a 12 GB copy.

@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import stat
+import socket
 import subprocess
 import sys
 import tempfile
@@ -494,6 +495,43 @@ class PiSessionFleetTests(unittest.TestCase):
         self.assertIn("would relink legacy sessions", result.stdout)
         self.assertIn("hosts ok", result.stdout)
 
+class LockStealTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.lock = Path(self.temp.name) / ".pi-sessions-sync.lock"
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("pi_sessions_sync", SYNC)
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+
+    def age_lock(self, seconds: int) -> None:
+        stamp = time.time() - seconds
+        os.utime(self.lock, (stamp, stamp))
+
+    def test_a_stale_lock_is_stolen_by_the_first_caller_only(self):
+        self.lock.write_text("pid=1", encoding="utf-8")
+        self.age_lock(120)
+        first = self.module.local_lock_acquire(self.lock, "pid=2", 60, False)
+        self.assertTrue(first["acquired"])
+        self.assertTrue(first["stale"])
+        # The winner's lock is fresh, so any run that read the old age a moment
+        # earlier backs off instead of merging alongside it.
+        second = self.module.local_lock_acquire(self.lock, "pid=3", 60, False)
+        self.assertFalse(second["acquired"])
+        self.assertEqual(self.lock.read_text(encoding="utf-8"), "pid=2")
+
+    def test_a_steal_leaves_no_sidecar_behind(self):
+        self.lock.write_text("pid=1", encoding="utf-8")
+        self.assertTrue(self.module.steal_lock(self.lock, "pid=2"))
+        self.assertEqual(sorted(p.name for p in self.lock.parent.iterdir()),
+                         [".pi-sessions-sync.lock"])
+
+    def test_steal_backs_off_when_another_run_already_moved_the_lock(self):
+        self.assertFalse(self.module.steal_lock(self.lock, "pid=2"))
+        self.assertFalse(self.lock.exists())
+
+
 class FleetDriverTests(unittest.TestCase):
     """merge_ssh runs three scripts on the host; prove the third one cannot break it."""
 
@@ -544,6 +582,14 @@ class FleetDriverTests(unittest.TestCase):
         host = {"name": "fakehost", "kind": "ssh", "target": "fakehost", "path": str(self.remote)}
         with mock.patch.dict(os.environ, {"PATH": f"{self.bin}:{os.environ['PATH']}"}):
             return module.merge_ssh(host, str(self.hub), 1, SYNC, LINK, LINEAGE, False)
+
+    def test_a_merge_is_given_hours_not_the_probe_budget(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("pi_sessions_sync_all_budget", SYNC_ALL)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        self.assertEqual(module.MERGE_TIMEOUT, 3600)
+        self.assertEqual(module.merge_ssh.__defaults__[-1], module.MERGE_TIMEOUT)
 
     def test_merge_reports_what_the_lineage_pass_did(self):
         write(self.remote / "2026-01-02T00-00-00-000Z_01a0e97b-301d-76da-8285-7929e713dacb.jsonl",
@@ -662,6 +708,34 @@ class LineageRepairTests(unittest.TestCase):
         self.assertEqual([entry["path"] for entry in plan["unreachable"]], [str(foreign)])
         self.assertFalse(foreign.exists())
 
+    def test_repairs_a_link_that_dangles_instead_of_calling_it_present(self):
+        uuid = "01a0e97b-301d-76da-8285-7929e713dacb"
+        name = f"2026-01-02T00-00-00-000Z_{uuid}.jsonl"
+        self.session(self.root / name, uuid)
+        moved = self.home / "old" / name
+        moved.parent.mkdir(parents=True)
+        os.symlink(self.home / "gone" / name, moved)          # dangling
+        child = self.root / "2026-01-03T00-00-00-000Z_01a0e97c-301d-76da-8285-7929e713dacb.jsonl"
+        self.session(child, "01a0e97c-301d-76da-8285-7929e713dacb", str(moved))
+
+        applied = json.loads(self.run_lineage("--apply").stdout)
+        self.assertEqual(len(applied["resolvable"]), 1)
+        self.assertEqual(applied["applied"], [[str(moved), "linked"]])
+        self.assertEqual(Path(os.path.realpath(moved)), self.root / name)
+
+    def test_a_parent_of_dotdot_cannot_escape_the_home(self):
+        uuid = "01a0e97b-301d-76da-8285-7929e713dacb"
+        name = f"2026-01-02T00-00-00-000Z_{uuid}.jsonl"
+        self.session(self.root / name, uuid)
+        outside = self.home / ".." / "escape" / name
+        child = self.root / "2026-01-03T00-00-00-000Z_01a0e97c-301d-76da-8285-7929e713dacb.jsonl"
+        self.session(child, "01a0e97c-301d-76da-8285-7929e713dacb", str(outside))
+
+        plan = json.loads(self.run_lineage("--apply").stdout)
+        self.assertEqual(plan["resolvable"], {})
+        self.assertEqual([entry["path"] for entry in plan["unreachable"]], [str(outside)])
+        self.assertFalse((self.home / ".." / "escape").exists())
+
     def test_reports_a_parent_this_tree_does_not_hold(self):
         child = self.root / "2026-01-03T00-00-00-000Z_01a0e97c-301d-76da-8285-7929e713dacb.jsonl"
         gone = self.home / "old" / "2026-01-01T00-00-00-000Z_01a0e97a-301d-76da-8285-7929e713dacb.jsonl"
@@ -772,6 +846,36 @@ class LibManifestTests(unittest.TestCase):
             sorted(pi_sessions_lib.needed_from_remote(replica, hub)),
             ["hub-continued.jsonl", "new-on-hub.jsonl"],
         )
+
+    def test_push_candidates_refuses_to_truncate_a_diverged_replica(self):
+        # The reviewer's vector: the replica holds 200 bytes, the hub 150 and a
+        # newer mtime. Rewriting it would lose the 50 bytes only the replica has,
+        # and rex cp has no conflict handling to fall back on.
+        replica = {"diverged.jsonl": (200, 100.0)}
+        hub = {"diverged.jsonl": (150, 200.0)}
+        needed, diverged = pi_sessions_lib.push_candidates(replica, hub, 0)
+        self.assertEqual(needed, [])
+        self.assertEqual(diverged, ["diverged.jsonl"])
+
+    def test_push_candidates_still_sends_what_the_replica_lacks(self):
+        replica = {"shared.jsonl": (100, 900.0), "behind.jsonl": (80, 100.0)}
+        hub = {"shared.jsonl": (100, 900.0), "behind.jsonl": (300, 900.0),
+               "new.jsonl": (40, 100.0)}
+        needed, diverged = pi_sessions_lib.push_candidates(replica, hub, 0)
+        self.assertEqual(sorted(needed), ["behind.jsonl", "new.jsonl"])
+        self.assertEqual(diverged, [])
+
+    def test_hub_locality_is_identity_not_existence(self):
+        base = Path(self._tempdir()) / "hubtree"
+        base.mkdir(parents=True)
+        # A same-named tree on a different machine must not count as the hub, and
+        # this machine's own label must, whatever the host happens to be called.
+        self.assertFalse(pi_sessions_lib.hub_is_local(True, "some-other-host", str(base)))
+        self.assertTrue(pi_sessions_lib.hub_is_local(True, socket.gethostname(), str(base)))
+        self.assertTrue(pi_sessions_lib.hub_is_local(False, "whatever", str(base)))
+        self.assertFalse(pi_sessions_lib.hub_is_local(False, "whatever", str(base / "missing")))
+        with mock.patch.dict(os.environ, {"PI_SESSIONS_HUB_HERE": "1"}):
+            self.assertTrue(pi_sessions_lib.hub_is_local(True, "framearch-juan", str(base)))
 
     def test_local_manifest_matches_what_the_sync_would_send(self):
         root = Path(self._tempdir()) / "sessions"
