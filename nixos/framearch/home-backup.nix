@@ -59,12 +59,24 @@ in
       Wants = [ "network-online.target" ];
       After = [ "network-online.target" ];
       OnFailure = [ "framearch-backup-notify@%n.service" ];
+      StartLimitIntervalSec = 3600;
+      StartLimitBurst = 3;
     };
     Service = {
       Type = "oneshot";
       Environment = [
         "RESTIC_PASSWORD_FILE=${home}/.config/restic/framearch-restic.password"
       ];
+      # sftp:liedelpi goes through Tailscale, so a machine that is asleep or
+      # roaming at 02:30 fails the run outright: on 2026-12-21 the attempt died
+      # with a connection timeout and that night's snapshot was missing until it
+      # was re-run by hand 21 hours later. A retry turns that into a delayed
+      # backup instead of none, and the unit stays oneshot so each attempt is a
+      # fresh run. The default start limit (5 starts per 10 s) does not fit a
+      # 15 min retry, and the notify template fires on every failure, so the cap
+      # above allows three attempts an hour instead of mailing per restart.
+      Restart = "on-failure";
+      RestartSec = "15min";
       # The `-` prefix means a stale lock must not fail the backup.
       ExecStartPre = "-${restic} -r ${repo} unlock";
       ExecStart = "${restic} -r ${repo} backup --tag framearch-critical --exclude-file ${home}/.config/restic/framearch-excludes --exclude-caches ${builtins.concatStringsSep " " backupPaths}";
