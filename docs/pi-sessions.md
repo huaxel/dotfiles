@@ -14,7 +14,7 @@ the fleet.
 | framearch | hub: canonical copy | local |
 | acerpepe, liedelpi | replicas | ssh |
 | mac-juan | replica | ssh (when awake); Rex on 7297 works too |
-| nixos-wsl | replica | Rex only: WSL DNS cannot resolve MagicDNS names and its key is not in the hub's `authorized_keys` |
+| nixos-wsl | replica | Rex only: inside WSL, MagicDNS names do not resolve and its key is not in the hub's `authorized_keys`, so the hub drives it (fetch and send both work) |
 | bf-win | contributor | Rex only: no rsync, so it sends sessions but cannot receive the archive |
 
 `scripts/pi_sessions_lib.py` holds the host table and the ssh/Rex plumbing used
@@ -24,6 +24,7 @@ by both tools. Add a machine there once, and every command picks it up.
 
 ```bash
 just pi-sessions-status          # per-host counts and pending work; --no-rex for a quick look
+                                 # Rex hosts report fetch=/send= computed here from a manifest
 just pi-sessions-sync --dry-run  # plan for this machine against the hub
 just pi-sessions-sync            # merge this machine with the hub
 just pi-sessions-sync-all        # merge every machine, then relink

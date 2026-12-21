@@ -21,8 +21,8 @@ from pathlib import Path
 import subprocess
 import sys
 
-from pi_sessions_lib import (HOSTS, counts_for, human_size, parse_hub, pending_line,
-                             rex_probe, ssh_python)
+from pi_sessions_lib import (HOSTS, counts_for, human_size, local_manifest, needed_from_remote,
+                             parse_hub, pending_line, rex_manifest, rex_probe, ssh_python)
 
 DEFAULT_HUB = "framearch-juan:/home/juan/dotfiles/pi/agent/sessions"
 DEFAULT_REPO = Path(__file__).resolve().parents[1]
@@ -44,6 +44,8 @@ def main(argv: list[str]) -> int:
     sync_script = Path(args.sync_script)
     if not sync_script.is_file():
         raise SystemExit(f"sync script not found: {sync_script}")
+    _, _, hub_path = parse_hub(args.hub)
+    hub_here = Path(hub_path).is_dir()
     if args.only:
         unknown = sorted(set(args.only) - {host["name"] for host in HOSTS})
         if unknown:
@@ -59,7 +61,17 @@ def main(argv: list[str]) -> int:
             continue
         row = {"host": name, "transport": kind}
         try:
-            if kind == "rex":
+            if kind == "rex" and hub_here:
+                # This host can only be reached through Rex, so ask it for a
+                # manifest and work out the backlog here instead of expecting the
+                # host to reach the hub over ssh, which it may not be able to do.
+                remote_manifest = rex_manifest(host["target"], host["path"], name)
+                hub_manifest = local_manifest(Path(hub_path))
+                to_fetch = needed_from_remote(hub_manifest, remote_manifest)
+                to_send = needed_from_remote(remote_manifest, hub_manifest)
+                row["pending"] = f"fetch={len(to_fetch)} send={len(to_send)}"
+                counts = counts_for("rex", host["path"], host["target"])
+            elif kind == "rex":
                 counts, text = rex_probe(host, args.hub, sync_script)
                 row["pending"] = pending_line(text)
             elif kind == "rex-win":
