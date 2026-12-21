@@ -123,6 +123,7 @@ def local_manifest(root: Path) -> dict[str, tuple[int, float]]:
 
 
 SESSION_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}T[\d-]+Z_[0-9a-f-]{36}\.jsonl")
+SESSION_UUID = re.compile(r"_([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})\.jsonl$")
 
 
 def _has_session_header(path: Path) -> bool:
@@ -139,6 +140,60 @@ def _has_session_header(path: Path) -> bool:
     except (OSError, ValueError):
         return False
     return header.get("type") == "session" and bool(header.get("id"))
+
+
+def session_uuids(relpaths) -> set[str]:
+    """The session ids a manifest or listing carries in its filenames.
+
+    Content legitimately differs between hosts (a live session is longer here, a
+    damaged one is NULs everywhere), so only the id set is comparable without
+    this module's merge rules: the hub must hold every id a replica holds.
+    Counting ids rather than paths survives hosts that lay the tree out
+    differently, such as macOS folding case in project directory names.
+    """
+    ids = set()
+    for rel in relpaths:
+        match = SESSION_UUID.search(rel.rsplit("/", 1)[-1])
+        if match:
+            ids.add(match.group(1))
+    return ids
+
+
+UUID_PROBE = """p={path}
+find "$p" -type f ! -type l -name '*.jsonl' 2>/dev/null | awk -F/ '{{print $NF}}'
+"""
+
+WINDOWS_UUID_PROBE = r"""
+$ErrorActionPreference = 'SilentlyContinue'
+$p = Join-Path (Join-Path (Join-Path (Join-Path $env:USERPROFILE 'dotfiles') 'pi') 'agent') 'sessions'
+$out = Join-Path $env:USERPROFILE 'pi-sessions-uuids.txt'
+$lines = @(Get-ChildItem -LiteralPath $p -Recurse -File -Force -ErrorAction SilentlyContinue |
+    Where-Object { $_.Name -like '*.jsonl' } | ForEach-Object { $_.Name })
+$lines += 'DONE'
+$lines -join "`r`n" | Set-Content -LiteralPath $out -Encoding ASCII
+"""
+
+
+def uuids_for(host: dict, hub_path: str) -> set[str]:
+    """Session ids on one host, by transport."""
+    kind = host["kind"]
+    if kind == "local":
+        return session_uuids(local_manifest(Path(hub_path)))
+    if kind == "ssh":
+        listing = ssh_text(host["target"], UUID_PROBE.format(path=shlex.quote(host["path"])))
+        return session_uuids(listing.splitlines())
+    if kind == "rex-win":
+        encoded = base64.b64encode(WINDOWS_UUID_PROBE.encode("utf-16le")).decode()
+        session_id = rex_session(host["target"], f"pi-uuids-{os.getpid()}",
+                                 f"powershell.exe -NoProfile -NonInteractive -EncodedCommand {encoded}")
+        with scratch_dir("pi-uuids-") as scratch:
+            local_copy = scratch / "uuids.txt"
+            try:
+                text = rex_collect(host["target"], "pi-sessions-uuids.txt", local_copy)
+            finally:
+                rex_kill(host["target"], session_id)
+        return session_uuids(text.splitlines())
+    return session_uuids(rex_manifest(host["target"], host["path"], host["name"]))
 
 
 def audit_tree(root: Path) -> dict:

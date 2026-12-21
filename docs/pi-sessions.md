@@ -26,6 +26,8 @@ by both tools. Add a machine there once, and every command picks it up.
 just pi-sessions-status          # per-host counts and pending work; --no-rex for a quick look
                                  # Rex hosts report fetch=/send= computed here from a manifest
 just pi-sessions-status --audit  # where the hub's bytes are, and duplicate content
+just pi-sessions-status --verify-uuids  # is the hub a superset? exits 1 when a host
+                                        # holds a session id the hub lacks
 just pi-sessions-sync --dry-run  # plan for this machine against the hub
 just pi-sessions-sync            # merge this machine with the hub
 just pi-sessions-sync-all        # merge every machine, then relink
@@ -79,6 +81,17 @@ costs a few seconds and a few kilobytes instead of a 12 GB copy.
   is skipped, so a running conversation cannot be clobbered.
 - **Sidecars are not synced.** `*.shepherdr-*`, `.last-cleanup`, and the lock
   file stay machine-local.
+- **The hub is a superset of every reachable replica, id for id.**
+  `--verify-uuids` compares the session ids carried in filenames against the
+  hub's: content legitimately differs between hosts (a live session is longer
+  here, a damaged one is NULs everywhere), but identity does not, so this is the
+  one completeness claim that holds without trusting the merge rules above. It
+  also survives hosts that lay the tree out differently, such as macOS folding
+  case in project directory names. A replica that has not caught up is reported
+  as `host lacks`, which is normal churn; a replica holding an id the hub lacks
+  exits 1. An unreachable host is reported as unverified rather than failing, so
+  a sleeping laptop does not make the check red. On 2026-12-21 every reachable
+  host held nothing the hub lacked.
 
 A staged merge (`nixos-wsl`, `bf-win`) runs with `--push-only`: its copy is
 throwaway, so pulling the archive into it would copy gigabytes for nothing. A
@@ -126,16 +139,25 @@ header id keeps the name and the other is linked as
   Pi expects. This matters because a crash during a write can leave a file of the
   right length full of NULs, and nothing in the sync notices: such a file is not a
   prefix of anything, so it is simply carried to every host. On 2026-12-21 that
-  found 90 files (59 entirely NUL, 30 mostly, 136 MB), last written between
-  2026-05-26 and 2026-11-20, byte-identical on acerpepe, with no earlier copy in
-  any restic snapshot of the one sampled. The damage predates the sync work and is
-  filesystem-level, so the audit is the thing that surfaces it rather than the sync.
-  Nothing is deleted: a damaged file is still a file.
+  found 90 files: 81 real session files costing 200 MB, plus 9 JSONL payloads
+  inside legacy cwd dirs that were never sessions. They were last written between
+  2026-05-26 and 2026-11-20, and the earlier sample found no copy in any restic
+  snapshot. The damage predates the sync work and is filesystem-level, so the
+  audit is the thing that surfaces it rather than the sync. Nothing is deleted: a
+  damaged file is still a file.
+- Their content is gone rather than duplicated elsewhere. All 81 keep their
+  session id in the filename, and none of those ids has a readable twin anywhere
+  in the archive; the 80 whose bytes could be compared are byte-identical on
+  acerpepe and mac-juan as well, so every replica carries the same damage and no
+  host holds intact bytes to restore from. The sync cannot make that worse: a
+  replacement needs a byte-prefix match, so a NUL-filled copy is a divergence
+  that is preserved on both sides, never an overwrite of readable bytes.
 - Those files are inert rather than dangerous: `SessionManager.listAll` skips a
   file whose header does not parse and returns the rest (verified against all 90,
   which list as zero sessions with no error). So they cost the sessions they held
-  and 136 MB, and they do not disturb `/resume`. Quarantining them is tidiness, not
-  a fix.
+  and 200 MB, and they do not disturb `/resume`. Keeping them is the only record
+  left of those ids, timestamps, and project paths; quarantining them is tidiness,
+  not a fix, and removes what a future forensic pass would need.
 - The same report buckets the tree by modification time, which is when a session
   was last appended to, so an old conversation resumed today counts as recent.
   That measures churn rather than age, and churn is what bounds the backup: on

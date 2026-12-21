@@ -1,5 +1,6 @@
 #!/usr/bin/env python3
 """Exercise Pi session sync conflict handling and legacy symlink exposure."""
+import importlib.util
 import json
 import os
 from pathlib import Path
@@ -9,6 +10,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import types
 import unittest
 from unittest import mock
 
@@ -1087,6 +1089,71 @@ class LibManifestTests(unittest.TestCase):
         temp = tempfile.TemporaryDirectory()
         self.addCleanup(temp.cleanup)
         return temp.name
+
+
+class SessionIdCoverageTests(unittest.TestCase):
+    """The hub must hold every session id a replica holds.
+
+    Content legitimately differs between hosts, so id coverage is the one
+    completeness statement that holds without trusting the merge rules. These
+    tests pin the direction of the invariant: a replica that has not caught up
+    is normal, a replica holding something the hub lacks is not.
+    """
+
+    STAMP = "2026-01-01T00-00-00-000Z"
+    ONE = "01a2956b-1111-4aaa-8bbb-111111111111"
+    TWO = "01a2956b-2222-4ccc-9ddd-222222222222"
+
+    def setUp(self):
+        temp = tempfile.TemporaryDirectory()
+        self.addCleanup(temp.cleanup)
+        self.hub = Path(temp.name) / "hub"
+        write(self.hub / "--demo--" / f"{self.STAMP}_{self.ONE}.jsonl", b'{"type":"session"}\n')
+        spec = importlib.util.spec_from_file_location("pi_sessions_status_under_test", STATUS)
+        self.status = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.status)
+
+    def coverage(self, ids_by_host, reachable=None):
+        hosts = [{"name": name, "kind": "local"} for name in ids_by_host]
+
+        def fake_uuids(host, hub_path):
+            if reachable is not None and host["name"] not in reachable:
+                raise SystemExit(f"probe of {host['name']} failed")
+            return set(ids_by_host[host["name"]])
+
+        args = types.SimpleNamespace(only=[], no_rex=True)
+        with mock.patch.object(self.status, "HOSTS", hosts), \
+                mock.patch.object(self.status, "uuids_for", fake_uuids):
+            rows, code = self.status.uuid_coverage(str(self.hub), args)
+        return {row["host"]: row for row in rows}, code
+
+    def test_a_replica_that_has_not_caught_up_is_not_a_failure(self):
+        write(self.hub / "--demo--" / f"{self.STAMP}_{self.TWO}.jsonl", b'{"type":"session"}\n')
+        rows, code = self.coverage({"hub": {self.ONE, self.TWO}, "laptop": {self.ONE}})
+        self.assertEqual(code, 0)
+        self.assertEqual(rows["laptop"]["host_lacks"], 1)
+        self.assertEqual(rows["laptop"]["hub_lacks"], 0)
+
+    def test_a_replica_id_the_hub_lacks_fails_the_check(self):
+        rows, code = self.coverage({"hub": {self.ONE}, "laptop": {self.ONE, self.TWO}})
+        self.assertEqual(code, 1)
+        self.assertEqual(rows["laptop"]["hub_lacks"], 1)
+        self.assertEqual(rows["laptop"]["missing"], [self.TWO])
+
+    def test_an_unreachable_host_is_unverified_not_failed(self):
+        rows, code = self.coverage({"hub": {self.ONE}, "asleep": set()}, reachable={"hub"})
+        self.assertEqual(code, 0)
+        self.assertIn("unverified", rows["asleep"])
+        self.assertEqual(rows["hub"]["ids"], 1)
+
+    def test_ids_come_from_session_filenames_only(self):
+        ids = pi_sessions_lib.session_uuids([
+            f"--p--/{self.STAMP}_{self.ONE}.jsonl",
+            f"--p--/{self.STAMP}_{self.ONE}.jsonl.shepherdr-abc123.json",
+            f"artifacts/{self.TWO}/context/notes.md",
+            f"--p--/artifacts/{self.TWO}/session.jsonl",
+        ])
+        self.assertEqual(ids, {self.ONE})
 
 
 if __name__ == "__main__":
