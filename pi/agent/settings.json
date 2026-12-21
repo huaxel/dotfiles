@@ -12,7 +12,10 @@
     "vibe/zai-glm-5-3-flash",
     "vibe/deepseek-v4-1-flash-1017",
     "opencode-go/hy4-flash",
-    "vercel-ai-gateway/deepseek/deepseek-v4.1-flash"
+    "mistral/deepseek-v4-1-flash-1017",
+    "vercel-ai-gateway/deepseek/deepseek-v4.1-flash-1214",
+    "opendesign/deepseek-v4.1-flash-1214",
+    "blended/deepseek-v4.1-flash"
   ],
   "lastChangelogVersion": "0.0.0",
   "theme": "high-contrast",

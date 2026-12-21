@@ -118,6 +118,9 @@ in
     ../config/pi/plugins/append-system;
   home.file.".config/pi/plugins/go-on".source =
     ../config/pi/plugins/go-on;
+  # TUI pi-agy package ships an agy skill; expose it to Pi Roam's home skill root.
+  home.file.".config/pi/skills/agy".source =
+    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.pi/agent/npm/node_modules/@juanbenjumea/pi-agy/skills/agy";
   home.file.".config/pi/server/dev/models.json".source =
     config.lib.file.mkOutOfStoreSymlink "${home}/dotfiles/pi/agent/models.json";
 

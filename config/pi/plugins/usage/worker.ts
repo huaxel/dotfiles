@@ -2,13 +2,14 @@ import { bool, contribute, defineFacet, obj, opt, str } from "@earendil-works/pi
 import { defineExtension } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool, HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
 import * as fetcherModule from "./lib/fetcher/index.js";
+import { usageFetcherQuotaSource, type QuotaSnapshot } from "./lib/quota.ts";
 import { usagePlugin } from "./plugin.ts";
 
 interface UsageWindow {
 	label?: string;
 	usedPercent?: number;
 	resetsIn?: string;
-	resetsAt?: number;
+	resetsAt?: string | number | null;
 	resetDescription?: string;
 }
 
@@ -33,8 +34,27 @@ function loadUsage(): Promise<UsageModule> {
 	return usageModulePromise;
 }
 
+const EXTRA_PROVIDERS = ["opendesign", "vercel-ai-gateway", "vibe"] as const;
+const EXTRA_ALIASES: Readonly<Record<string, string>> = {
+	vercel: "vercel-ai-gateway",
+	"vercel-ai-gateway": "vercel-ai-gateway",
+	opendesign: "opendesign",
+	vibe: "vibe",
+};
+
 function canonicalProviders(map: Readonly<Record<string, string>>): string[] {
-	return [...new Set(Object.values(map))].sort();
+	return [...new Set([...Object.values(map), ...EXTRA_PROVIDERS])].sort();
+}
+
+async function fetchUsage(usage: UsageModule, requested: string): Promise<UsageSnapshot | null | undefined> {
+	const normalized = requested.trim().toLowerCase();
+	const extra = EXTRA_ALIASES[normalized];
+	if (extra !== undefined) {
+		const snapshot = await usageFetcherQuotaSource.fetch(extra);
+		return snapshot as QuotaSnapshot | null;
+	}
+	const provider = usage.detectProvider ? usage.detectProvider(requested) : requested;
+	return usage.fetchProviderUsage(provider, {});
 }
 
 function formatWindow(window: UsageWindow): string {
@@ -47,11 +67,14 @@ function formatWindow(window: UsageWindow): string {
 	else if (window.resetsIn) parts.push(`resets in ${window.resetsIn}`);
 	else if (typeof window.resetsAt === "number" && Number.isFinite(window.resetsAt)) {
 		parts.push(`resets at ${new Date(window.resetsAt).toISOString()}`);
+	} else if (typeof window.resetsAt === "string" && Number.isFinite(Date.parse(window.resetsAt))) {
+		parts.push(`resets at ${new Date(window.resetsAt).toISOString()}`);
 	}
 	return `${label}: ${parts.length > 0 ? parts.join(" ") : "no detail"}`;
 }
 
-function formatSnapshot(snapshot: UsageSnapshot, requested: string): string {
+function formatSnapshot(snapshot: UsageSnapshot | null | undefined, requested: string): string {
+	if (snapshot === null || snapshot === undefined) return `${requested}: no quota adapter or credential for provider`;
 	const provider = snapshot.provider ?? requested;
 	if (snapshot.error) {
 		const windows = snapshot.windows ?? [];
@@ -71,7 +94,8 @@ function usageTool() {
 		description:
 			"Read current quota/usage windows for an AI provider. Accepted provider names include " +
 			"opencode-go, claude, codex, copilot, gemini, kimi, synthetic, zai, grok, mistral, cursor, " +
-			"commandcode, openference, cline-pass and umans (aliases like anthropic, opencode and supergrok work). " +
+			"commandcode, openference, cline-pass, umans, opendesign, vercel-ai-gateway and vibe " +
+			"(aliases like anthropic, opencode, vercel and supergrok work). " +
 			"Omit provider to list the accepted canonical names. Pass raw=true for the raw snapshot JSON.",
 		parameters: obj({
 			provider: opt(str()),
@@ -91,8 +115,7 @@ function usageTool() {
 						],
 					};
 				}
-				const provider = usage.detectProvider ? usage.detectProvider(requested) : requested;
-				const snapshot = await usage.fetchProviderUsage(provider, {});
+				const snapshot = await fetchUsage(usage, requested);
 				const raw = params.raw === true;
 				return {
 					output: [

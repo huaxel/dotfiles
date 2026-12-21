@@ -1,10 +1,11 @@
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
-import { contribute, defineFacet, obj, oneOf, opt, str } from "@earendil-works/pi-roam/v1";
+import { contribute, defineFacet, int, obj, oneOf, opt, str } from "@earendil-works/pi-roam/v1";
 import { defineExtension, GenerationTask, hook, section } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool, HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
 import { dedupProjectInstructions } from "./lib/dedup.ts";
+import { addNote, listNotesText, notesText, type WorkingNote } from "./lib/notes.ts";
 import { contextExtrasPlugin } from "./plugin.ts";
 
 const ok = (text: string) => ({ output: [{ type: "text" as const, text }] });
@@ -84,20 +85,71 @@ function pinsSectionText(conversationId: string): string | undefined {
 	return `## Pinned constraints\n\nKeep these constraints verbatim unless the person changes or unpins them:\n\n${pins.map((pin) => `- ${pin}`).join("\n")}`;
 }
 
+
+const notesByConversation = new Map<string, WorkingNote[]>();
+function workingNotes(conversationId: string): WorkingNote[] {
+	let notes = notesByConversation.get(conversationId);
+	if (notes === undefined) {
+		notes = [];
+		notesByConversation.set(conversationId, notes);
+	}
+	return notes;
+}
+
+function projectionNoteTool() {
+	return defineTool({
+		name: "projection_note",
+		direct: true,
+		description:
+			"Manage a bounded session ledger (up to 10 notes of 200 chars) appended to each request as <working-notes>. action add (kind: fact, dead_end, decision, open; text), remove (1-based index), or list. For findings, decisions, dead ends, and open questions. Never edits the session.",
+		parameters: obj({
+			action: str(),
+			kind: opt(str()),
+			text: opt(str()),
+			index: opt(int()),
+		}),
+		execute: async (params, api) => {
+			const conversationId = String(api.conversationId);
+			const notes = workingNotes(conversationId);
+			const action = params.action.trim().toLowerCase();
+			if (action === "list") return ok(listNotesText(notes));
+			if (action === "remove") {
+				const index = params.index;
+				if (typeof index !== "number" || !Number.isInteger(index) || index < 1 || index > notes.length) {
+					return fail(`No working note at index ${index ?? "missing"}. Use projection_note action "list" to see entries.`);
+				}
+				const [removed] = notes.splice(index - 1, 1);
+				return ok(`Removed note ${index} [${removed.kind}]: ${removed.text}. Remaining: ${notes.length}.`);
+			}
+			if (action !== "add") return fail('projection_note action must be "add", "remove", or "list".');
+			const result = addNote(notes, params.kind, params.text);
+			if ("error" in result) return fail(result.error);
+			if (result.duplicate) return ok(`Already noted [${result.added.kind}]: ${result.added.text}.`);
+			return ok(`Added note ${notes.length} [${result.added.kind}]: ${result.added.text}.`);
+		},
+	});
+}
+
 export default defineFacet((host) => {
 	contribute(host, contextExtrasPlugin.id("worker"), (part) => {
 		part.contribute(HarnessPlugins, [
 			defineExtension({
 				name: contextExtrasPlugin.id("agent"),
-				tools: [pinTool()],
+				tools: [pinTool(), projectionNoteTool()],
 				sections: [
 					section("pinned-constraints", (input) => pinsSectionText(String((input as { conversationId?: unknown }).conversationId ?? ""))),
 				],
 				hooks: [
 					hook(GenerationTask, {
-						beforeRequest: ({ messages }) => {
+						beforeRequest: ({ messages }, api) => {
+							const conversationId = String(api.conversationId);
 							const deduped = dedupProjectInstructions(messages as never);
-							return deduped === messages ? undefined : { messages: deduped as never };
+							const ledger = notesText(workingNotes(conversationId));
+							const trailing = ledger === undefined
+								? []
+								: [{ role: "user", content: [{ type: "text", text: ledger }], timestamp: Date.now() }];
+							if (deduped === messages && trailing.length === 0) return undefined;
+							return { messages: [...deduped, ...trailing] as never };
 						},
 					}),
 				],

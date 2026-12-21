@@ -21,9 +21,9 @@ under `pi/agent/prompts/`, and shared config files under `pi/agent/`.
 |---|---|---|
 | `local.antigravity` | `config/pi/plugins/antigravity` | Antigravity CLI provider |
 | `local.append-system` | `config/pi/plugins/append-system` | Adds `APPEND_SYSTEM.md` to Roam session prompts |
-| `local.blended` | `config/pi/plugins/blended-providers` | Virtual pooled model with quota-aware sticky routing |
+| `local.blended` | `config/pi/plugins/blended-providers` | Virtual pooled model with quota-aware sticky routing including the Vibe ACP candidate |
 | `local.claude-code` | `config/pi/plugins/claude-code` | Claude Code CLI provider |
-| `local.context-extras` | `config/pi/plugins/context-extras` | `pin` constraints and AGENTS.md duplicate removal |
+| `local.context-extras` | `config/pi/plugins/context-extras` | `pin` constraints, `projection_note` working notes, and AGENTS.md duplicate removal |
 | `local.git-guard` | `config/pi/plugins/git-guard` | Blocks `git commit --no-verify` and keeps editors non-interactive |
 | `local.go-on` | `config/pi/plugins/go-on` | Go-on auto mode, `/go-on-mode`, `go_on` tool |
 | `local.graphs` | `config/pi/plugins/graphs` | `mpl_render` matplotlib charts |
@@ -33,7 +33,7 @@ under `pi/agent/prompts/`, and shared config files under `pi/agent/`.
 | `local.skills-drift` | `config/pi/plugins/skills-drift` | Prompt notice when non-symlink entries appear in `~/.agents/skills` |
 | `local.tailnet-host` | `config/pi/plugins/tailnet-host` | Tailnet Serve host plugin for Pi Roam |
 | `local.todos` | `config/pi/plugins/todos` | Shared project todo tools |
-| `local.usage` | `config/pi/plugins/usage` | `provider_usage` quota tool with vendored usage fetcher |
+| `local.usage` | `config/pi/plugins/usage` | `provider_usage` quota tool with vendored usage fetcher plus Vercel, OpenDesign and Vibe quota adapters |
 | `local.vibe` | `config/pi/plugins/vibe` | Mistral Vibe ACP provider |
 | `local.web` | `config/pi/plugins/web` | `web_search` and `fetch_content` tools |
 
@@ -42,6 +42,8 @@ under `pi/agent/prompts/`, and shared config files under `pi/agent/`.
 - `~/.config/pi/AGENTS.md` mirrors `~/dotfiles/AGENTS.md`
 - `~/.config/pi/mcp.json` is generated from `pi/agent/mcp.json` with absolute
   command paths (Roam does not expand `~` or environment variables)
+- `~/.config/pi/skills/agy` exposes the `pi-agy` package's `agy-delegate`
+  skill to Pi Roam (the TUI package loads it through its package resources)
 - `~/.config/pi/server/default/models.json` holds Roam's provider overrides;
   framearch models come from `local.llama-servers`
 - `pi/agent/llama-servers.json` configures local and Tailnet llama.cpp routers
@@ -67,8 +69,9 @@ under `pi/agent/prompts/`, and shared config files under `pi/agent/`.
   `local.go-on`; global keyboard chords and compaction hooks have no Pi Roam
   equivalent.
 - `pi-context-bundle` restart/projection helpers: Roam's native context tools
-  cover conversation search, read and handoff; TUI-specific projection and
-  parent-lookup flows do not map directly.
+  cover conversation search, read and handoff, and `local.context-extras`
+  provides `pin` and `projection_note`; TUI-specific projection/fold/scope,
+  gauge, restart and parent-lookup flows do not map directly.
 - `pi-memory` exit summaries: depend on TUI session-exit hooks.
 - `context-file-dedup`: ported in `local.context-extras` with a request hook
   that deduplicates physically identical AGENTS.md sections by realpath and
