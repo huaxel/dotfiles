@@ -160,22 +160,40 @@ if ($env.DOTFILES_NU_STARSHIP? | default '0') == '1' and $starship_source != nul
             '' => '~'
             $rel => ('~' | path join $rel)
         })
-        let os = (if $nu.os-info.name == 'windows' { '󰍲 ' } else { ' ' })
+        # Same glyphs as starship.toml's [os.symbols]: a single Tux for every
+        # non-Windows platform drew a penguin on macOS.
+        let os = (if $nu.os-info.name == 'windows' {
+            '󰍲 ' # U+F0372 windows
+        } else if $nu.os-info.name == 'macos' {
+            ' ' # U+F179 apple
+        } else if ('/etc/NIXOS' | path exists) {
+            ' ' # U+F313 nixos
+        } else {
+            ' ' # U+F31A tux
+        })
         let user = ($env.USER? | default ($env.USERNAME? | default 'user'))
-        let machine = ((do -i { sys host | get hostname }) | default ($env.HOSTNAME? | default ($env.COMPUTERNAME? | default 'localhost')))
+        # `sys host` returns the full name (mac-juan.bonobo-fort.ts.net here); cut
+        # at the first dot for the short name starship's hostname module showed.
+        let machine = (((do -i { sys host | get hostname }) | default ($env.HOSTNAME? | default ($env.COMPUTERNAME? | default 'localhost'))) | split row '.' | first)
         let branch = (do -i { git-branch })
         let branch_part = (if $branch == null {
             ''
         } else {
             $' (ansi {fg: "#7aa2f7"}) ($branch)(ansi reset)'
         })
-        $'(ansi {fg: "#7aa2f7"})($os)(ansi reset) (ansi {fg: "#7aa2f7"})($user)(ansi {fg: "#f7768e"})@($machine)(ansi reset) (ansi {fg: "#9aa5ce"})($dir)(ansi reset)($branch_part)'
+        $'(ansi {fg: "#7aa2f7"})($os)(ansi reset) (ansi {fg: "#7aa2f7"})($user)(ansi {fg: "#f7768e"})@($machine)(ansi reset) (ansi {fg: "#9aa5ce"})($dir)(ansi reset)($branch_part)' + (char nl)
     }
 
     $env.PROMPT_COMMAND_RIGHT = {||
         $'(ansi {fg: "#565f89"})at (date now | format date "%H:%M")(ansi reset)'
     }
+    # edit_mode is vi, so nushell renders PROMPT_INDICATOR_VI_INSERT/_VI_NORMAL and
+    # never PROMPT_INDICATOR. Leaving them unset silently fell back to nushell's own
+    # cyan `: ` (insert) and `> ` (normal), which is why the prompt ended in `main:`.
     $env.PROMPT_INDICATOR = {|| $'(ansi {fg: "#c0caf5"})❯(ansi reset) ' }
+    $env.PROMPT_INDICATOR_VI_INSERT = {|| $'(ansi {fg: "#c0caf5"})❯(ansi reset) ' }
+    $env.PROMPT_INDICATOR_VI_NORMAL = {|| $'(ansi {fg: "#c0caf5"})❯(ansi reset) ' }
+    $env.PROMPT_INDICATOR_VI_VISUAL = {|| $'(ansi {fg: "#c0caf5"})❯(ansi reset) ' }
     $env.PROMPT_MULTILINE_INDICATOR = {|| '  ' }
 }
 

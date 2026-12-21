@@ -1,12 +1,14 @@
 #!/usr/bin/env python3
 """Regression guards for the Nushell native prompt and Atuin defaults.
 
-The native prompt briefly rendered a blank OS glyph and `juan@localhost`
-because the non-Windows glyph was a literal space and the hostname came from
-`$env.HOSTNAME` (which Nushell does not export). Atuin integration flips between
-opt-in and default; these tests pin the current contract: native prompt by
-default with a real glyph/hostname, Atuin sourced by default and owning Ctrl-R,
-and `DOTFILES_NU_ATUIN=0` restoring Nu's own history menu.
+The native prompt briefly rendered a blank OS glyph, a Linux penguin on macOS,
+a full FQDN in place of the short hostname, and `juan@localhost` because the
+glyph was a literal space, every non-Windows platform shared one symbol, and the
+hostname came from `$env.HOSTNAME` (which Nushell does not export). Atuin
+integration flips between opt-in and default; these tests pin the current
+contract: native prompt by default with the platform's own glyph and short
+hostname, the same glyph table as starship.toml, Atuin sourced by default and
+owning Ctrl-R, and `DOTFILES_NU_ATUIN=0` restoring Nu's own history menu.
 
 Runs against an isolated HOME/cache so it never depends on or mutates the live
 shell setup.
@@ -53,9 +55,29 @@ def cache_dir(env):
     return Path(result.stdout.strip())
 
 
-def probe(env, glyph, host):
+# Nerd Font glyph per platform, matching starship.toml's [os.symbols].
+GLYPHS = {
+    "win32": "\U000F0372",
+    "darwin": "\uF179",
+    "linux": "\uF313",  # NixOS carries \uF313; other Linux \uF31A
+}
+TUX = "\uF31A"
+INDICATOR = "\u276F"
+
+
+def glyph_for_host():
+    if sys.platform == "win32":
+        return GLYPHS["win32"]
+    if sys.platform == "darwin":
+        return GLYPHS["darwin"]
+    return GLYPHS["linux"] if Path("/etc/NIXOS").exists() else TUX
+
+
+def probe(env, glyph, host, other_glyph=None):
     env = dict(env)
     env["PROBE_GLYPH"] = glyph
+    env["PROBE_GLYPH_OTHER"] = other_glyph or ""
+    env["PROBE_GLYPH_IND"] = INDICATOR
     env["PROBE_HOST"] = host
     script = """
 let prompt = (do $env.PROMPT_COMMAND)
@@ -67,8 +89,15 @@ let prompt = (do $env.PROMPT_COMMAND)
     | get event
     | all {|event| $event == null }),
   glyph: ($prompt | str contains $env.PROBE_GLYPH),
+  glyph_other: ($prompt | str contains $env.PROBE_GLYPH_OTHER),
   host: ($prompt | str contains $env.PROBE_HOST),
+  fqdn: ($prompt | str contains ($env.PROBE_HOST + '.')),
   localhost: ($prompt | str contains 'localhost'),
+  vi_indicators: ([$env.PROMPT_INDICATOR_VI_INSERT? $env.PROMPT_INDICATOR_VI_NORMAL?
+    $env.PROMPT_INDICATOR_VI_VISUAL?] | all {|i| $i != null and (do $i | ansi strip | str contains $env.PROBE_GLYPH_IND)}),
+  vi_default_left: ([$env.PROMPT_INDICATOR_VI_INSERT? $env.PROMPT_INDICATOR_VI_NORMAL?]
+    | any {|i| $i == null or (do $i | ansi strip) == ': ' or (do $i | ansi strip) == '> '}),
+  info_line_last: ($prompt | str ends-with "\n"),
 } | to json -r
 """
     result = subprocess.run(
@@ -109,22 +138,41 @@ class PromptAndAtuinTests(unittest.TestCase):
             "$env.config.hooks.pre_execution = ([] | append {|| null })\n"
             "$env.config.hooks.pre_prompt = ([] | append {|| null })\n"
         )
-        self.glyph = "󰍲" if sys.platform == "win32" else ""
-        self.host = socket.gethostname()
+        self.glyph = glyph_for_host()
+        # The prompt shows the short name; `sys host` may return an FQDN.
+        self.host = socket.gethostname().split(".")[0]
+        self.other = TUX if self.glyph != TUX else GLYPHS["darwin"]
 
     def test_native_prompt_and_atuin_are_defaults(self):
-        default = probe(self.env, self.glyph, self.host)
+        default = probe(self.env, self.glyph, self.host, self.other)
         opt_out_env = dict(self.env)
         opt_out_env["DOTFILES_NU_ATUIN"] = "0"
-        opt_out = probe(opt_out_env, self.glyph, self.host)
+        opt_out = probe(opt_out_env, self.glyph, self.host, self.other)
         self.assertEqual(default["hooks"], 1, "Atuin hooks must load by default")
         self.assertEqual(default["pre_prompt"], opt_out["pre_prompt"] + 1,
                          "Atuin pre_prompt hook must load by default")
         self.assertTrue(default["history_menu_null"], "Atuin must own Ctrl-R by default")
         self.assertFalse(opt_out["history_menu_null"], "opt-out must keep Nu's own Ctrl-R")
-        self.assertTrue(default["glyph"], "native prompt must show the OS glyph")
+        self.assertTrue(default["glyph"], f"native prompt must show glyph {self.glyph!r}")
+        self.assertFalse(
+            default["glyph_other"],
+            f"native prompt must not show another platform's glyph {self.other!r}",
+        )
         self.assertTrue(default["host"], f"native prompt must show hostname {self.host!r}")
+        self.assertFalse(default["fqdn"], "native prompt must show the short hostname")
         self.assertFalse(default["localhost"], "native prompt must not fall back to localhost")
+        self.assertTrue(
+            default["vi_indicators"],
+            "edit_mode is vi, so the VI_* indicators must exist and show the prompt glyph",
+        )
+        self.assertFalse(
+            default["vi_default_left"],
+            "unset VI indicators fall back to nushell's own ': ' / '> ' leader",
+        )
+        self.assertTrue(
+            default["info_line_last"],
+            "native prompt must end with a newline so the indicator gets its own line",
+        )
 
     def test_atuin_opt_out_skips_integration(self):
         env = dict(self.env)
