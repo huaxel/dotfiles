@@ -49,7 +49,14 @@ Which machine owns the hub is decided by identity, not by the tree existing: eve
 Linux replica keeps one at the same path, so the fleet driver only merges into it
 when the hub is spelled as a local path, when the host label matches this machine,
 or when `PI_SESSIONS_HUB_HERE=1` says so. Otherwise it says which tree it found
-and treats the hub as remote.
+and treats the hub as remote. A Windows drive path (`C:\...`, `C:/...`) counts as
+a local path, not as `host:path`.
+
+`PI_SESSIONS_SSH` replaces the `ssh` command for every connection the tools make
+(parsed like a shell line), for a wrapper such as a jump host or for a host where
+an extensionless shim on `PATH` is not executable by name. The suite arrives at
+its fake ssh that way; it skips transfers where `rsync` is absent and the link
+cases where creating symlinks is not permitted.
 
 A replica is only overwritten once its copy is proven to be a prefix of the hub's,
 byte for byte, so anything the replica holds that the hub does not is reported as

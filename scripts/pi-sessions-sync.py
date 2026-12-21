@@ -55,6 +55,17 @@ SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15"]
 CHUNK_SIZE = 1024 * 1024
 
 
+def ssh_command() -> list[str]:
+    """Command prefix that opens an SSH connection (PI_SESSIONS_SSH overrides
+    the binary; see pi_sessions_lib.ssh_command for why)."""
+    override = os.environ.get("PI_SESSIONS_SSH")
+    return shlex.split(override) if override else ["ssh"]
+
+
+def rsync_remote_shell() -> str:
+    return " ".join(shlex.quote(item) for item in [*ssh_command(), *SSH_OPTIONS])
+
+
 def is_excluded(relpath: str) -> bool:
     name = relpath.rsplit("/", 1)[-1]
     return any(fnmatch.fnmatch(name, pattern) for pattern in EXCLUDE_GLOBS)
@@ -259,7 +270,7 @@ def remote_request(host: str, request: dict) -> dict:
     )
     try:
         completed = subprocess.run(
-            ["ssh", *SSH_OPTIONS, host, "python3", "-"],
+            [*ssh_command(), *SSH_OPTIONS, host, "python3", "-"],
             input=payload,
             text=True,
             capture_output=True,
@@ -408,7 +419,7 @@ def rsync_files(source: str, destination: str, relpaths: list[str], remote: bool
         args = ["rsync", "-a", "--append-verify", "--partial", "--compress",
                 f"--timeout={io_timeout}", "--files-from=-"]
         if remote:
-            args.extend(["-e", "ssh " + " ".join(shlex.quote(item) for item in SSH_OPTIONS)])
+            args.extend(["-e", rsync_remote_shell()])
         if dry_run:
             args.append("--dry-run")
         args.extend([source, destination])
@@ -449,7 +460,7 @@ def rsync_single(source: str, destination: str, src_rel: str, dest_rel: str, rem
                  io_timeout: int = 300) -> None:
     args = ["rsync", "-a", "--append-verify", "--partial", "--compress", f"--timeout={io_timeout}"]
     if remote:
-        args.extend(["-e", "ssh " + " ".join(shlex.quote(item) for item in SSH_OPTIONS)])
+        args.extend(["-e", rsync_remote_shell()])
     if dry_run:
         args.append("--dry-run")
     args.extend([source + src_rel, destination + dest_rel])
@@ -460,7 +471,10 @@ def rsync_single(source: str, destination: str, src_rel: str, dest_rel: str, rem
 
 
 def parse_hub(value: str) -> tuple[bool, str, str]:
-    if ":" in value and not value.startswith("/") and not value.startswith("."):
+    # A Windows drive path is local: splitting "C:\\dir" on the colon would make
+    # host "C" and send every local hub through ssh.
+    drive = len(value) > 2 and value[0].isalpha() and value[1] == ":" and value[2] in "\\/"
+    if ":" in value and not value.startswith("/") and not value.startswith(".") and not drive:
         host, path = value.split(":", 1)
         if not host or not path:
             raise SystemExit(f"invalid hub specification: {value}")

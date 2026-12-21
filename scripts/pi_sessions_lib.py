@@ -26,6 +26,19 @@ import tempfile
 import time
 
 SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
+
+
+def ssh_command() -> list[str]:
+    """Command prefix that opens an SSH connection.
+
+    PI_SESSIONS_SSH overrides the binary, parsed the way a shell would: a
+    wrapper for a jump host, or the interpreter-plus-script shim the tests use
+    on hosts where an extensionless script on PATH is not executable by name.
+    """
+    override = os.environ.get("PI_SESSIONS_SSH")
+    return shlex.split(override) if override else ["ssh"]
+
+
 PROBE_TIMEOUT = 90
 PROBE_DEADLINE = 150
 # A first merge of a multi-GB replica is minutes to an hour of rsync; the
@@ -348,7 +361,10 @@ def scratch_dir(prefix: str):
 
 
 def parse_hub(value: str) -> tuple[bool, str, str]:
-    if ":" in value and not value.startswith("/") and not value.startswith("."):
+    # A Windows drive path is local: splitting "C:\\dir" on the colon would make
+    # host "C" and send every local hub through ssh.
+    drive = len(value) > 2 and value[0].isalpha() and value[1] == ":" and value[2] in "\\/"
+    if ":" in value and not value.startswith("/") and not value.startswith(".") and not drive:
         host, path = value.split(":", 1)
         return True, host, path
     return False, "", os.path.expanduser(value)
@@ -400,13 +416,13 @@ def run(args: list[str], *, timeout: int, stdin: str | None = None,
 
 
 def ssh_text(target: str, script: str, timeout: int = PROBE_TIMEOUT) -> str:
-    return run(["ssh", *SSH_OPTIONS, target, "bash -s"], timeout=timeout, stdin=script,
+    return run([*ssh_command(), *SSH_OPTIONS, target, "bash -s"], timeout=timeout, stdin=script,
                what=f"probe of {target}")
 
 
 def ssh_python(target: str, script_path: Path, args: list[str],
                timeout: int = PROBE_DEADLINE) -> str:
-    return run(["ssh", *SSH_OPTIONS, target, "python3", "-", *args], timeout=timeout,
+    return run([*ssh_command(), *SSH_OPTIONS, target, "python3", "-", *args], timeout=timeout,
                stdin=script_path.read_text(), what=f"{script_path.name} on {target}")
 
 

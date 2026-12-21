@@ -4,6 +4,8 @@ import importlib.util
 import json
 import os
 from pathlib import Path
+import shlex
+import shutil
 import stat
 import socket
 import subprocess
@@ -24,12 +26,33 @@ STATUS = ROOT / "scripts/pi-sessions-status.py"
 LINEAGE = ROOT / "scripts/pi-sessions-lineage.py"
 SYNC_ALL = ROOT / "scripts/pi-sessions-sync-all.py"
 
+# Transfers shell out to rsync, and the link steps create symlinks; Windows
+# grants neither by default. Probe once and skip only the cases that need them.
+HAVE_RSYNC = shutil.which("rsync") is not None
+
+
+def symlinks_supported() -> bool:
+    with tempfile.TemporaryDirectory() as folder:
+        target = Path(folder, "target.jsonl")
+        target.write_text("{}\n")
+        try:
+            os.symlink(target, Path(folder, "link.jsonl"))
+        except (OSError, NotImplementedError):
+            return False
+    return True
+
+
+HAVE_SYMLINKS = symlinks_supported()
+needs_rsync = unittest.skipUnless(HAVE_RSYNC, "rsync is required for session transfers")
+needs_symlinks = unittest.skipUnless(HAVE_SYMLINKS, "creating symlinks is not permitted on this host")
+
 
 def write(path: Path, data: bytes) -> None:
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
 
 
+@needs_rsync
 class PiSessionSyncTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
@@ -43,11 +66,12 @@ class PiSessionSyncTests(unittest.TestCase):
 
     def sync(self, *extra, env=None):
         return subprocess.run(
-            ["python3", str(SYNC), "--local", str(self.local), "--hub", str(self.hub),
+            [sys.executable, str(SYNC), "--local", str(self.local), "--hub", str(self.hub),
              "--host-label", "testhost", *extra],
             text=True, capture_output=True, check=False, env=env or self.env,
         )
 
+    @needs_symlinks
     def test_union_transfer_excludes_sidecars_and_symlinks(self):
         write(self.local / "a.jsonl", b"local a\n")
         write(self.local / "nested/b.jsonl", b"local b\n")
@@ -152,24 +176,30 @@ class PiSessionSyncTests(unittest.TestCase):
         hub_file = self.hub / "-Projects-demo" / "s.jsonl"
         write(local_file, b"same\n")
         write(hub_file, b"same\n")
+        def spellings(root: Path, name: str) -> list[str]:
+            # A case-insensitive filesystem resolves any spelling to one entry,
+            # so listing the directory is the only honest way to see a second.
+            return sorted(entry.name for entry in root.iterdir()
+                          if entry.name.casefold() == name.casefold())
+
         result = self.sync("--case-insensitive-local")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("pull=0 push=0", result.stdout)
-        self.assertFalse((self.hub / "-projects-demo").exists())
+        self.assertEqual(spellings(self.hub, "-projects-demo"), ["-Projects-demo"])
 
         # Remote appends: pull into the existing local spelling.
         write(hub_file, b"same\nextra\n")
         result = self.sync("--case-insensitive-local")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(local_file.read_bytes(), b"same\nextra\n")
-        self.assertFalse((self.local / "-Projects-demo").exists())
+        self.assertEqual(spellings(self.local, "-projects-demo"), ["-projects-demo"])
 
         # Local appends: push to the existing hub spelling without duplicating.
         write(local_file, b"same\nextra\nlocal\n")
         result = self.sync("--case-insensitive-local")
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertEqual(hub_file.read_bytes(), b"same\nextra\nlocal\n")
-        self.assertFalse((self.hub / "-projects-demo").exists())
+        self.assertEqual(spellings(self.hub, "-projects-demo"), ["-Projects-demo"])
 
         again = self.sync("--case-insensitive-local", "--dry-run")
         self.assertEqual(again.returncode, 0, again.stderr)
@@ -200,10 +230,9 @@ class PiSessionSyncTests(unittest.TestCase):
             "    sys.exit(2)\n"
             "os.execvp(cmd[0], cmd)\n"
         )
-        fake_ssh.chmod(0o755)
-        env = dict(self.env, PATH=f"{fakebin}:{os.environ['PATH']}")
+        env = dict(self.env, PI_SESSIONS_SSH=shlex.join([sys.executable, str(fake_ssh)]))
         result = subprocess.run(
-            ["python3", str(SYNC), "--local", str(self.local), "--hub", f"fakehost:{self.hub}",
+            [sys.executable, str(SYNC), "--local", str(self.local), "--hub", f"fakehost:{self.hub}",
              "--host-label", "testhost"],
             text=True, capture_output=True, check=False, env=env,
         )
@@ -222,10 +251,11 @@ class PiSessionLegacyLinkTests(unittest.TestCase):
 
     def run_link(self, *extra):
         return subprocess.run(
-            ["python3", str(LINK), "--root", str(self.root), *extra],
+            [sys.executable, str(LINK), "--root", str(self.root), *extra],
             text=True, capture_output=True, check=False,
         )
 
+    @needs_symlinks
     def test_links_legacy_sessions_idempotently(self):
         legacy = self.root / "--home-juan-projects-demo--"
         write(legacy / self.NAME, b'{"type":"session","version":3,"id":"019f5bf7-c47a-79b5-a514-41d159b76c84"}\n')
@@ -252,6 +282,7 @@ class PiSessionLegacyLinkTests(unittest.TestCase):
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertIn("linked=0 already_linked=1", again.stdout)
 
+    @needs_symlinks
     def test_colliding_basenames_link_under_their_header_ids(self):
         # Real case from the merged tree: two different sessions share a filename.
         canonical_id = "019f5bf7-c47a-79b5-a514-41d159b76c84"
@@ -278,6 +309,7 @@ class PiSessionLegacyLinkTests(unittest.TestCase):
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertIn("linked=0 already_linked=2", again.stdout)
 
+    @needs_symlinks
     def test_same_header_id_duplicate_gets_one_link(self):
         session_id = "019f5bf7-c47a-79b5-a514-41d159b76c84"
         body = b'{"type":"session","version":3,"id":"' + session_id.encode() + b'"}\n'
@@ -315,7 +347,7 @@ class PiSessionLockTests(unittest.TestCase):
 
     def sync(self, *extra):
         return subprocess.run(
-            ["python3", str(SYNC), "--local", str(self.local), "--hub", str(self.hub),
+            [sys.executable, str(SYNC), "--local", str(self.local), "--hub", str(self.hub),
              "--host-label", "testhost", *extra],
             text=True, capture_output=True, check=False, env=self.env,
         )
@@ -338,6 +370,7 @@ class PiSessionLockTests(unittest.TestCase):
         self.assertIn("otherhost", result.stderr)
         self.assertFalse((self.hub / "a.jsonl").exists())
 
+    @needs_rsync
     def test_stale_lock_is_broken_and_the_run_proceeds(self):
         write(self.local / "a.jsonl", b"local a\n")
         lock = self.hold_lock(age_seconds=7200)
@@ -348,6 +381,7 @@ class PiSessionLockTests(unittest.TestCase):
         self.assertEqual((self.hub / "a.jsonl").read_bytes(), b"local a\n")
         self.assertFalse(lock.exists())
 
+    @needs_rsync
     def test_break_lock_overrides_a_live_lock(self):
         write(self.local / "a.jsonl", b"local a\n")
         self.hold_lock()
@@ -357,6 +391,7 @@ class PiSessionLockTests(unittest.TestCase):
         self.assertEqual((self.hub / "a.jsonl").read_bytes(), b"local a\n")
         self.assertFalse((self.hub / self.LOCK).exists())
 
+    @needs_rsync
     def test_lock_is_released_and_never_transferred(self):
         write(self.local / "a.jsonl", b"local a\n")
         result = self.sync()
@@ -370,6 +405,7 @@ class PiSessionLockTests(unittest.TestCase):
         self.assertFalse((self.local / self.LOCK).exists())
 
 
+    @needs_rsync
     def test_sigterm_releases_the_hub_lock(self):
         write(self.local / "a.jsonl", b"local a\n")
         fakebin = self.base / "bin"
@@ -377,10 +413,10 @@ class PiSessionLockTests(unittest.TestCase):
         slow_rsync = fakebin / "rsync"
         slow_rsync.write_text("#!/bin/sh\nsleep 30\n")
         slow_rsync.chmod(0o755)
-        env = dict(self.env, PATH=f"{fakebin}:{os.environ['PATH']}")
+        env = dict(self.env, PATH=f"{fakebin}{os.pathsep}{os.environ['PATH']}")
 
         proc = subprocess.Popen(
-            ["python3", str(SYNC), "--local", str(self.local), "--hub", str(self.hub),
+            [sys.executable, str(SYNC), "--local", str(self.local), "--hub", str(self.hub),
              "--host-label", "testhost"],
             text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
         )
@@ -397,6 +433,7 @@ class PiSessionLockTests(unittest.TestCase):
         self.assertFalse(lock.exists(), "SIGTERM must release the hub lock")
 
 
+    @needs_rsync
     def test_rsync_failure_releases_the_hub_lock(self):
         write(self.local / "a.jsonl", b"local a\n")
         fakebin = self.base / "bin"
@@ -404,7 +441,7 @@ class PiSessionLockTests(unittest.TestCase):
         broken_rsync = fakebin / "rsync"
         broken_rsync.write_text("#!/bin/sh\necho 'rsync: connection unexpectedly closed' >&2\nexit 12\n")
         broken_rsync.chmod(0o755)
-        env = dict(self.env, PATH=f"{fakebin}:{os.environ['PATH']}")
+        env = dict(self.env, PATH=f"{fakebin}{os.pathsep}{os.environ['PATH']}")
 
         result = self.sync_in(env)
         self.assertNotEqual(result.returncode, 0)
@@ -413,7 +450,7 @@ class PiSessionLockTests(unittest.TestCase):
 
     def sync_in(self, env):
         return subprocess.run(
-            ["python3", str(SYNC), "--local", str(self.local), "--hub", str(self.hub),
+            [sys.executable, str(SYNC), "--local", str(self.local), "--hub", str(self.hub),
              "--host-label", "testhost"],
             text=True, capture_output=True, check=False, env=env,
         )
@@ -435,13 +472,15 @@ class PiSessionStatusTests(unittest.TestCase):
         self.root = Path(self.temp.name) / "sessions"
         write(self.root / f"2026-01-01T00-00-00-000Z_{'a' * 8}.jsonl", b'{"type":"session"}\n')
         write(self.root / "--projects-demo--" / "s.jsonl", b'{"type":"session"}\n')
+        if not HAVE_SYMLINKS:
+            self.skipTest("creating symlinks is not permitted on this host")
         os.symlink("--projects-demo--/s.jsonl", self.root / "linked.jsonl")
 
     def run_status(self, *extra):
         env = dict(os.environ, PI_CODING_AGENT_SESSION_DIR=str(self.root),
                    PI_SESSION_FILE=str(self.root / "none.jsonl"))
         return subprocess.run(
-            ["python3", str(STATUS), "--no-rex", "--only", "framearch", *extra],
+            [sys.executable, str(STATUS), "--no-rex", "--only", "framearch", *extra],
             text=True, capture_output=True, check=False, env=env,
         )
 
@@ -480,10 +519,32 @@ class PiSessionStatusTests(unittest.TestCase):
         row = next(line for line in lines if line.startswith("framearch"))
         self.assertIn("hub (canonical)", row)
 
+class ParseHubTests(unittest.TestCase):
+    """A colon separates host from path only when it is not a Windows drive."""
+
+    def modules(self):
+        spec = importlib.util.spec_from_file_location("pi_sessions_sync_parse", SYNC)
+        sync = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(sync)
+        return (sync, pi_sessions_lib)
+
+    def test_windows_drive_paths_are_local_hubs(self):
+        for module in self.modules():
+            for value in (r"C:\Users\juan\hub", "C:/Users/juan/hub"):
+                self.assertEqual(module.parse_hub(value), (False, "", value), f"{module.__name__}: {value}")
+
+    def test_posix_and_remote_specs_keep_their_meaning(self):
+        for module in self.modules():
+            self.assertEqual(module.parse_hub("/home/juan/hub"), (False, "", "/home/juan/hub"))
+            self.assertEqual(module.parse_hub("~/hub"), (False, "", os.path.expanduser("~/hub")))
+            self.assertEqual(module.parse_hub("framearch-juan:/home/juan/hub"),
+                             (True, "framearch-juan", "/home/juan/hub"))
+
+
 class PiSessionFleetTests(unittest.TestCase):
     def run_fleet(self, *extra, env=None):
         return subprocess.run(
-            ["python3", str(SYNC_ALL), "--hub", str(ROOT / "pi/agent/sessions"), *extra],
+            [sys.executable, str(SYNC_ALL), "--hub", str(ROOT / "pi/agent/sessions"), *extra],
             text=True, capture_output=True, check=False, env=env,
         )
 
@@ -495,7 +556,7 @@ class PiSessionFleetTests(unittest.TestCase):
 
     def test_missing_local_hub_is_rejected(self):
         result = subprocess.run(
-            ["python3", str(SYNC_ALL), "--hub", str(ROOT / "does-not-exist"), "--dry-run"],
+            [sys.executable, str(SYNC_ALL), "--hub", str(ROOT / "does-not-exist"), "--dry-run"],
             text=True, capture_output=True, check=False,
         )
         self.assertNotEqual(result.returncode, 0)
@@ -520,6 +581,7 @@ class PiSessionFleetTests(unittest.TestCase):
         self.assertIn("would relink legacy sessions", result.stdout)
         self.assertIn("hosts ok", result.stdout)
 
+@needs_rsync
 class StagedMergeTests(unittest.TestCase):
     """Exercise the staged path with Rex stubbed, since it is the destructive one."""
 
@@ -558,7 +620,7 @@ class StagedMergeTests(unittest.TestCase):
 
     def merge(self, push_back=True):
         host = {"name": "fake-rex", "kind": "rex", "target": "https://fake", "path": str(self.remote)}
-        with mock.patch.dict(os.environ, {"PATH": f"{self.base}:{os.environ['PATH']}"}):
+        with mock.patch.dict(os.environ, {"PATH": f"{self.base}{os.pathsep}{os.environ['PATH']}"}):
             return self.module.merge_staged(host, str(self.hub), True, str(self.hub), 1,
                                             SYNC, LINK, LINEAGE, push_back, False, False, 0)
 
@@ -711,7 +773,8 @@ class FleetDriverTests(unittest.TestCase):
         module = importlib.util.module_from_spec(spec)
         spec.loader.exec_module(module)
         host = {"name": "fakehost", "kind": "ssh", "target": "fakehost", "path": str(self.remote)}
-        with mock.patch.dict(os.environ, {"PATH": f"{self.bin}:{os.environ['PATH']}"}):
+        shim = shlex.join([sys.executable, str(self.bin / "ssh")])
+        with mock.patch.dict(os.environ, {"PI_SESSIONS_SSH": shim}):
             return module.merge_ssh(host, str(self.hub), 1, SYNC, LINK, LINEAGE, False)
 
     def test_every_ssh_pass_gets_the_merge_budget(self):
@@ -741,6 +804,7 @@ class FleetDriverTests(unittest.TestCase):
         self.assertEqual(module.MERGE_TIMEOUT, 3600)
         self.assertEqual(module.merge_ssh.__defaults__[-1], module.MERGE_TIMEOUT)
 
+    @needs_rsync
     def test_merge_reports_what_the_lineage_pass_did(self):
         write(self.remote / "2026-01-02T00-00-00-000Z_01a0e97b-301d-76da-8285-7929e713dacb.jsonl",
               b'{"type":"session","version":3,"id":"01a0e97b-301d-76da-8285-7929e713dacb"}\n')
@@ -749,6 +813,7 @@ class FleetDriverTests(unittest.TestCase):
         self.assertIn("Legacy Pi sessions", summary)
         self.assertIn("lineage ", summary)
 
+    @needs_rsync
     def test_lineage_failure_is_reported_and_does_not_fail_the_merge(self):
         write(self.remote / "2026-01-02T00-00-00-000Z_01a0e97b-301d-76da-8285-7929e713dacb.jsonl",
               b'{"type":"session","version":3,"id":"01a0e97b-301d-76da-8285-7929e713dacb"}\n')
@@ -809,6 +874,7 @@ class LineageRepairTests(unittest.TestCase):
             capture_output=True, text=True, check=True,
         )
 
+    @needs_symlinks
     def test_links_a_missing_parent_that_exists_elsewhere_in_the_tree(self):
         uuid = "01a0e97b-301d-76da-8285-7929e713dacb"
         name = f"2026-01-02T00-00-00-000Z_{uuid}.jsonl"
@@ -858,6 +924,7 @@ class LineageRepairTests(unittest.TestCase):
         self.assertEqual([entry["path"] for entry in plan["unreachable"]], [str(foreign)])
         self.assertFalse(foreign.exists())
 
+    @needs_symlinks
     def test_repairs_a_link_that_dangles_instead_of_calling_it_present(self):
         uuid = "01a0e97b-301d-76da-8285-7929e713dacb"
         name = f"2026-01-02T00-00-00-000Z_{uuid}.jsonl"
@@ -1066,6 +1133,7 @@ class LibManifestTests(unittest.TestCase):
         with mock.patch.dict(os.environ, {"PI_SESSIONS_HUB_HERE": "1"}):
             self.assertTrue(pi_sessions_lib.hub_is_local(True, "framearch-juan", str(base)))
 
+    @needs_symlinks
     def test_local_manifest_matches_what_the_sync_would_send(self):
         root = Path(self._tempdir()) / "sessions"
         write(root / "one.jsonl", b"x" * 10)
