@@ -29,7 +29,7 @@ import tempfile
 import time
 
 from pi_sessions_lib import (HOSTS, local_manifest, needed_from_remote, parse_hub, rex,
-                             rex_copy_files, rex_manifest, ssh_python)
+                             rex_copy_files, rex_manifest, rex_push_files, ssh_python)
 
 DEFAULT_HUB = "framearch-juan:/home/juan/dotfiles/pi/agent/sessions"
 DEFAULT_REPO = Path(__file__).resolve().parents[1]
@@ -41,7 +41,8 @@ def describe(host: dict, push_back: bool, full_stage: bool) -> str:
         return "merge over ssh, then relink locally"
     if kind == "rex":
         how = "stage the whole tree" if full_stage else "fetch only the sessions the hub lacks"
-        return f"{how} through rex, merge into the hub" + (", push the hub tree back" if push_back else "")
+        tail = ", then send it the sessions it lacks" if push_back else ""
+        return f"{how} through rex, merge into the hub{tail}"
     if kind == "rex-win":
         return "stage with rex, merge into the hub (no push back: no rsync)"
     return "no work: this is the hub"
@@ -86,6 +87,23 @@ def stage_tree(host: dict, staged_root: Path, full_stage: bool, hub_here: bool,
     return "staged the whole tree"
 
 
+def push_back_to(host: dict, hub_path: str) -> str:
+    """Send the replica the sessions it lacks, without rewriting what it has."""
+    try:
+        remote_manifest = rex_manifest(host["target"], host["path"], host["name"])
+        needed = needed_from_remote(remote_manifest, local_manifest(Path(hub_path)))
+        if not needed:
+            return f"replica already holds all {len(remote_manifest)} files"
+        pushed = rex_push_files(host["target"], host["path"], needed, Path(hub_path), host["name"])
+        return f"pushed {pushed} file(s) to the replica"
+    except SystemExit as exc:
+        print(f"  incremental push-back unavailable ({str(exc).splitlines()[0]}); copying the tree",
+              file=sys.stderr)
+        rex("-S", host["target"], "cp", "-r", hub_path, f":{Path(host['path']).parent}",
+            timeout=3600)
+        return "hub tree copied wholesale"
+
+
 def merge_staged(host: dict, hub: str, hub_here: bool, hub_path: str, jobs: int,
                  sync_script: Path, link_script: Path, push_back: bool, dry_run: bool,
                  full_stage: bool) -> str:
@@ -98,32 +116,31 @@ def merge_staged(host: dict, hub: str, hub_here: bool, hub_path: str, jobs: int,
         staged_root.mkdir()
         note = stage_tree(host, staged_root, full_stage, hub_here, hub_path)
         if note.startswith("already up to date"):
-            return note
+            summary = note
+        else:
+            # Push-only: a staged copy is thrown away, so pulling the archive into
+            # it would copy gigabytes for nothing.
+            args = ["--local", str(staged_root), "--hub", hub, "--host-label", host["name"],
+                    "--push-only", "--jobs", str(jobs)]
+            completed = subprocess.run([sys.executable, str(sync_script), *args], text=True,
+                                       capture_output=True, check=False)
+            if completed.returncode != 0:
+                detail = completed.stderr.strip() or completed.stdout.strip()
+                raise SystemExit(f"merge from staging failed: {detail.splitlines()[0]}")
+            merged = completed.stdout.splitlines()[0] if completed.stdout.strip() else "no output"
+            summary = f"{note}; {merged}"
 
-        # Push-only: a staged copy is thrown away, so pulling the archive into it
-        # would copy gigabytes for nothing.
-        args = ["--local", str(staged_root), "--hub", hub, "--host-label", host["name"],
-                "--push-only", "--jobs", str(jobs)]
-        completed = subprocess.run([sys.executable, str(sync_script), *args], text=True,
-                                   capture_output=True, check=False)
-        if completed.returncode != 0:
-            detail = completed.stderr.strip() or completed.stdout.strip()
-            raise SystemExit(f"merge from staging failed: {detail.splitlines()[0]}")
-        summary = completed.stdout.splitlines()[0] if completed.stdout.strip() else "no output"
-        summary = f"{note}; {summary}"
+            if hub_here and link_script.is_file():
+                linked = subprocess.run([sys.executable, str(link_script), "--root", hub_path,
+                                         "--apply"], text=True, capture_output=True, check=False)
+                if linked.returncode == 0 and linked.stdout.strip():
+                    summary += "; " + linked.stdout.strip().splitlines()[-1]
+            elif not hub_here:
+                summary += "; relink the hub on its own host"
 
-        if hub_here and link_script.is_file():
-            linked = subprocess.run([sys.executable, str(link_script), "--root", hub_path, "--apply"],
-                                    text=True, capture_output=True, check=False)
-            if linked.returncode == 0 and linked.stdout.strip():
-                summary += "; " + linked.stdout.strip().splitlines()[-1]
-        elif not hub_here:
-            summary += "; relink the hub on its own host"
-
+        # A replica can be behind even when it had nothing new to send.
         if push_back and host["kind"] == "rex" and hub_here:
-            rex("-S", host["target"], "cp", "-r", hub_path, f":{Path(host['path']).parent}",
-                timeout=3600)
-            summary += "; hub tree pushed back"
+            summary += "; " + push_back_to(host, hub_path)
         return summary
     finally:
         shutil.rmtree(staging, ignore_errors=True)

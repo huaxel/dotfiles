@@ -31,7 +31,9 @@ just pi-sessions-link-legacy     # expose legacy per-cwd sessions in the flat ro
 ```
 
 `--only HOST` restricts the fleet command; `--jobs N` fans transfers out;
-`--push-back` also copies the hub tree onto Rex replicas (heavy, off by default);
+`--push-back` also sends a Rex replica the sessions it lacks (off by default, and
+incremental: it asks for a manifest first and transfers nothing when the replica
+is complete);
 `--full-stage` copies a Rex host's whole tree instead of only the sessions the hub
 lacks (the fallback when a host has no GNU `find -printf`).
 

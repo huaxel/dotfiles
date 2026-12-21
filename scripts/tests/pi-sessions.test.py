@@ -529,6 +529,19 @@ class LibManifestTests(unittest.TestCase):
         remote = {"behind.jsonl": (100, 800.0)}
         self.assertEqual(pi_sessions_lib.needed_from_remote(hub, remote), [])
 
+
+    def test_reverse_diff_selects_what_the_replica_lacks(self):
+        # push_back reuses the same rule with the roles swapped: the replica is
+        # the "hub" argument, so only files it lacks or holds an older copy of
+        # come back.
+        replica = {"shared.jsonl": (100, 900.0), "ahead.jsonl": (120, 950.0)}
+        hub = {"shared.jsonl": (100, 900.0), "ahead.jsonl": (120, 950.0),
+               "new-on-hub.jsonl": (40, 100.0), "hub-continued.jsonl": (300, 950.0)}
+        self.assertEqual(
+            sorted(pi_sessions_lib.needed_from_remote(replica, hub)),
+            ["hub-continued.jsonl", "new-on-hub.jsonl"],
+        )
+
     def test_local_manifest_matches_what_the_sync_would_send(self):
         root = Path(self._tempdir()) / "sessions"
         write(root / "one.jsonl", b"x" * 10)

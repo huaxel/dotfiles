@@ -336,6 +336,19 @@ def rex_copy_files(url: str, remote_root: str, rels: list[str], dest_root: Path,
     return copied
 
 
+def rex_push_files(url: str, remote_root: str, rels: list[str], hub_root: Path,
+                   name: str) -> int:
+    """Send these files to a remote tree, keeping their relative paths."""
+    pushed = 0
+    for rel in rels:
+        source = hub_root / rel
+        if not source.is_file():
+            continue
+        rex("-S", url, "cp", str(source), f":{remote_root.rstrip('/')}/{rel}", timeout=300)
+        pushed += 1
+    return pushed
+
+
 def rex_probe(host: dict, hub: str, sync_script: Path) -> tuple[dict, str]:
     """Counts plus a sync dry-run for a host reached only through Rex."""
     name = host["name"]
