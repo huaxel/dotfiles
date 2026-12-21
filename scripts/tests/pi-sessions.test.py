@@ -508,6 +508,89 @@ class LibScratchTests(unittest.TestCase):
         error = pi_sessions_lib.pending_line("done\nssh: Could not resolve hostname x\nDONE\n")
         self.assertEqual(error, "no plan: ssh: Could not resolve hostname x")
 
+class LineageRepairTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.root = self.base / "sessions"
+        self.home = self.base / "home"
+        self.root.mkdir()
+        self.home.mkdir()
+        self.lineage = ROOT / "scripts/pi-sessions-lineage.py"
+
+    def session(self, path: Path, session_id: str, parent: str | None = None) -> None:
+        header = {"type": "session", "version": 3, "id": session_id}
+        if parent is not None:
+            header["parentSession"] = parent
+        write(path, (json.dumps(header) + "\n").encode())
+
+    def run_lineage(self, *extra):
+        return subprocess.run(
+            [sys.executable, str(self.lineage), "--root", str(self.root),
+             "--home", str(self.home), "--json", *extra],
+            capture_output=True, text=True, check=True,
+        )
+
+    def test_links_a_missing_parent_that_exists_elsewhere_in_the_tree(self):
+        uuid = "01a0e97b-301d-76da-8285-7929e713dacb"
+        name = f"2026-01-02T00-00-00-000Z_{uuid}.jsonl"
+        self.session(self.root / name, uuid)
+        moved = self.home / ".pi" / "agent" / "sessions" / "--demo--" / name
+        child = self.root / "--demo--" / "2026-01-03T00-00-00-000Z_01a0e97c-301d-76da-8285-7929e713dacb.jsonl"
+        self.session(child, "01a0e97c-301d-76da-8285-7929e713dacb", str(moved))
+
+        plan = json.loads(self.run_lineage().stdout)
+        self.assertEqual(len(plan["resolvable"]), 1)
+        self.assertFalse(moved.exists())
+
+        applied = json.loads(self.run_lineage("--apply").stdout)
+        self.assertEqual(len(applied["resolvable"]), 1)
+        self.assertTrue(moved.is_symlink())
+        self.assertEqual(Path(os.path.realpath(moved)), self.root / name)
+
+        again = json.loads(self.run_lineage("--apply").stdout)
+        self.assertEqual(len(again["resolvable"]), 0)
+
+    def test_refuses_when_the_name_matches_a_session_with_another_id(self):
+        # Two different sessions can share a legacy filename; linking the wrong
+        # one would silently mis-parent the tree, so it is reported instead.
+        wanted_id = "01a0e97b-301d-76da-8285-7929e713dacb"
+        other_id = "01a0e97b-301d-76da-8285-7929e713dacc"
+        name = f"2026-01-02T00-00-00-000Z_{wanted_id}.jsonl"
+        self.session(self.root / "--kept--" / name, other_id)
+        moved = self.home / "old" / name
+        child = self.root / "--demo--" / "2026-01-03T00-00-00-000Z_01a0e97c-301d-76da-8285-7929e713dacb.jsonl"
+        self.session(child, "01a0e97c-301d-76da-8285-7929e713dacb", str(moved))
+
+        plan = json.loads(self.run_lineage("--apply").stdout)
+        self.assertEqual(plan["resolvable"], {})
+        self.assertEqual([entry["path"] for entry in plan["ambiguous"]], [str(moved)])
+        self.assertFalse(moved.exists())
+
+    def test_never_creates_a_path_outside_the_given_home(self):
+        uuid = "01a0e97b-301d-76da-8285-7929e713dacb"
+        name = f"2026-01-02T00-00-00-000Z_{uuid}.jsonl"
+        self.session(self.root / name, uuid)
+        foreign = self.base / "elsewhere" / name
+        child = self.root / "2026-01-03T00-00-00-000Z_01a0e97c-301d-76da-8285-7929e713dacb.jsonl"
+        self.session(child, "01a0e97c-301d-76da-8285-7929e713dacb", str(foreign))
+
+        plan = json.loads(self.run_lineage("--apply").stdout)
+        self.assertEqual(plan["resolvable"], {})
+        self.assertEqual([entry["path"] for entry in plan["unreachable"]], [str(foreign)])
+        self.assertFalse(foreign.exists())
+
+    def test_reports_a_parent_this_tree_does_not_hold(self):
+        child = self.root / "2026-01-03T00-00-00-000Z_01a0e97c-301d-76da-8285-7929e713dacb.jsonl"
+        gone = self.home / "old" / "2026-01-01T00-00-00-000Z_01a0e97a-301d-76da-8285-7929e713dacb.jsonl"
+        self.session(child, "01a0e97c-301d-76da-8285-7929e713dacb", str(gone))
+
+        plan = json.loads(self.run_lineage("--apply").stdout)
+        self.assertEqual(plan["resolvable"], {})
+        self.assertEqual([entry["path"] for entry in plan["absent"]], [str(gone)])
+
+
 class LibManifestTests(unittest.TestCase):
     def test_needed_from_remote_skips_sidecars_and_unchanged_files(self):
         hub = {"a.jsonl": (10, 100.0), "b.jsonl": (20, 100.0)}

@@ -105,6 +105,30 @@ header id keeps the name and the other is linked as
   duplicate groups worth 0.1 MB. Nothing worth reclaiming: the tree is real
   content, not copies.
 
+## Session lineage
+
+A session header names its parent as an absolute path (`parentSession`), and Pi
+joins the `/resume` tree by comparing resolved paths. So the nesting survives a
+sync only if that exact path exists on the host that reads it:
+
+- sessions written before the tree moved to `~/dotfiles/pi/agent/sessions` name
+  `~/.pi/agent/sessions/...`, which now holds nothing, and appear as roots;
+- a session written on macOS names `/Users/...`, a Windows one names a
+  drive path, and neither exists on Linux.
+
+`just pi-sessions-lineage` reports all three cases and, with `--apply`, recreates
+a missing in-home parent path as a symlink to the file the tree actually holds.
+Session files are never edited, and the link is undone by `rm`. It only links
+when the header id agrees with the id in the filename, since a legacy filename
+can name two different sessions. Paths outside `$HOME` are reported, never
+created: a Linux box claiming `/Users/...` would be lying about which host
+it is.
+
+Measured on 2026-12-21 over 7,065 sessions: 840 name a parent, 162 of those
+paths did not resolve, of which 63 were fixed by linking (the old home) and 93
+remain because they name another OS's home. Run the recipe on each machine that
+reads the tree.
+
 ## Backups
 
 `scripts/backup-to-kingston.sh` includes the whole session tree, and the

@@ -286,6 +286,10 @@ pi-sessions-link-legacy *ARGS:
 pi-sessions-status *ARGS:
     python3 scripts/pi-sessions-status.py {{ARGS}}
 
+# Make stored parentSession paths resolve again so /resume nests them (dry-run by default).
+pi-sessions-lineage *ARGS:
+    python3 scripts/pi-sessions-lineage.py {{ARGS}}
+
 # Merge every machine's Pi sessions into the hub and relink (try --dry-run first).
 pi-sessions-sync-all *ARGS:
     python3 scripts/pi-sessions-sync-all.py {{ARGS}}
