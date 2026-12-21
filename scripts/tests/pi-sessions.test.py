@@ -1,15 +1,18 @@
 #!/usr/bin/env python3
 """Exercise Pi session sync conflict handling and legacy symlink exposure."""
+import json
 import os
 from pathlib import Path
 import stat
 import subprocess
 import tempfile
+import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
 SYNC = ROOT / "scripts/pi-sessions-sync.py"
 LINK = ROOT / "scripts/pi-sessions-link-legacy.py"
+STATUS = ROOT / "scripts/pi-sessions-status.py"
 
 
 def write(path: Path, data: bytes) -> None:
@@ -263,6 +266,123 @@ class PiSessionLegacyLinkTests(unittest.TestCase):
         self.assertFalse((self.root / self.NAME).is_symlink())
         self.assertEqual((self.root / self.NAME).read_bytes(), b"flat\n")
         self.assertIn("existing=1", result.stdout)
+
+class PiSessionLockTests(unittest.TestCase):
+    LOCK = ".pi-sessions-sync.lock"
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.local = self.base / "local"
+        self.hub = self.base / "hub"
+        self.local.mkdir()
+        self.hub.mkdir()
+        self.env = {k: v for k, v in os.environ.items() if k != "PI_SESSION_FILE"}
+
+    def sync(self, *extra):
+        return subprocess.run(
+            ["python3", str(SYNC), "--local", str(self.local), "--hub", str(self.hub),
+             "--host-label", "testhost", *extra],
+            text=True, capture_output=True, check=False, env=self.env,
+        )
+
+    def hold_lock(self, *, age_seconds=0):
+        lock = self.hub / self.LOCK
+        lock.write_text("pid=1 host=otherhost started=2026-01-01T00:00:00Z\n")
+        if age_seconds:
+            stamp = time.time() - age_seconds
+            os.utime(lock, (stamp, stamp))
+        return lock
+
+    def test_live_lock_blocks_a_real_run(self):
+        write(self.local / "a.jsonl", b"local a\n")
+        self.hold_lock()
+
+        result = self.sync()
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("hub lock is held", result.stderr)
+        self.assertIn("otherhost", result.stderr)
+        self.assertFalse((self.hub / "a.jsonl").exists())
+
+    def test_stale_lock_is_broken_and_the_run_proceeds(self):
+        write(self.local / "a.jsonl", b"local a\n")
+        lock = self.hold_lock(age_seconds=7200)
+
+        result = self.sync("--lock-timeout", "60")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("broke a stale hub lock", result.stderr)
+        self.assertEqual((self.hub / "a.jsonl").read_bytes(), b"local a\n")
+        self.assertFalse(lock.exists())
+
+    def test_break_lock_overrides_a_live_lock(self):
+        write(self.local / "a.jsonl", b"local a\n")
+        self.hold_lock()
+
+        result = self.sync("--break-lock")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.hub / "a.jsonl").read_bytes(), b"local a\n")
+        self.assertFalse((self.hub / self.LOCK).exists())
+
+    def test_lock_is_released_and_never_transferred(self):
+        write(self.local / "a.jsonl", b"local a\n")
+        result = self.sync()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertFalse((self.hub / self.LOCK).exists())
+        self.assertFalse((self.local / self.LOCK).exists())
+
+        again = self.sync()
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn("pull=0 push=0", again.stdout)
+        self.assertFalse((self.local / self.LOCK).exists())
+
+    def test_dry_run_reports_a_held_lock_without_writing(self):
+        write(self.local / "a.jsonl", b"local a\n")
+        lock = self.hold_lock()
+
+        result = self.sync("--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("hub lock held", result.stderr)
+        self.assertFalse((self.hub / "a.jsonl").exists())
+        self.assertTrue(lock.exists())
+
+class PiSessionStatusTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / "sessions"
+        write(self.root / f"2026-01-01T00-00-00-000Z_{'a' * 8}.jsonl", b'{"type":"session"}\n')
+        write(self.root / "--projects-demo--" / "s.jsonl", b'{"type":"session"}\n')
+        os.symlink("--projects-demo--/s.jsonl", self.root / "linked.jsonl")
+
+    def run_status(self, *extra):
+        env = dict(os.environ, PI_CODING_AGENT_SESSION_DIR=str(self.root),
+                   PI_SESSION_FILE=str(self.root / "none.jsonl"))
+        return subprocess.run(
+            ["python3", str(STATUS), "--no-rex", "--only", "framearch", *extra],
+            text=True, capture_output=True, check=False, env=env,
+        )
+
+    def test_reports_local_counts_as_json(self):
+        result = self.run_status("--json")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        report = json.loads(result.stdout)
+        host = report["hosts"][0]
+        self.assertEqual(host["host"], "framearch")
+        self.assertEqual(host["files"], "2")
+        self.assertEqual(host["links"], "1")
+        self.assertEqual(host["broken"], "0")
+        self.assertRegex(host["size"], r"^\d+[KMGT]$")
+        self.assertEqual(host["pending"], "hub (canonical)")
+
+    def test_prints_a_table_without_json(self):
+        result = self.run_status()
+        self.assertEqual(result.returncode, 0, result.stderr)
+        lines = result.stdout.splitlines()
+        self.assertTrue(lines[0].startswith("hub:"))
+        self.assertIn("host", lines[1])
+        row = next(line for line in lines if line.startswith("framearch"))
+        self.assertIn("hub (canonical)", row)
 
 
 if __name__ == "__main__":

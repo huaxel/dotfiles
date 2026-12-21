@@ -40,6 +40,7 @@ just pi-healthcheck     # check Pi setup (--json supported)
 just pi-sessions-sync --dry-run  # preview merging Pi sessions with framearch hub
 just pi-sessions-sync   # pull/push sessions; conflicts kept as .conflict-<host>
 just pi-sessions-link-legacy  # preview symlinks for legacy per-cwd sessions
+just pi-sessions-status # per-host counts and pending sync work (read-only)
 just check-windows      # static Windows/WSL checks
 ```
 

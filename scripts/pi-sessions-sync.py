@@ -15,12 +15,17 @@ No file is ever deleted. Machine-local sidecars are excluded, symlinks are
 ignored (use pi-sessions-link-legacy.py on each host), and the session file
 currently named by PI_SESSION_FILE is never read or overwritten.
 
+A real run holds a lock file inside the hub directory so two machines cannot
+merge into it at once. A lock left behind by a killed run is broken once it is
+older than --lock-timeout, and --break-lock breaks it immediately.
+
 Example:
     scripts/pi-sessions-sync.py --hub framearch-juan:/home/juan/dotfiles/pi/agent/sessions --dry-run
 """
 from __future__ import annotations
 
 import argparse
+import atexit
 import base64
 from concurrent.futures import ThreadPoolExecutor
 import fnmatch
@@ -32,14 +37,17 @@ import shlex
 import socket
 import subprocess
 import sys
+import time
 
 DEFAULT_HUB = "framearch-juan:/home/juan/dotfiles/pi/agent/sessions"
+LOCK_NAME = ".pi-sessions-sync.lock"
 EXCLUDE_GLOBS = (
     "*.shepherdr-*",
     ".last-cleanup",
     ".DS_Store",
     "*.tmp",
     "*.part",
+    LOCK_NAME,
 )
 SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15"]
 CHUNK_SIZE = 1024 * 1024
@@ -98,6 +106,7 @@ REMOTE_HELPER = r"""
 import fnmatch
 import hashlib
 import os
+import time
 from pathlib import Path
 
 EXCLUDE_GLOBS = __EXCLUDE__
@@ -169,6 +178,54 @@ elif REQUEST["op"] == "hashes":
         limit = int(limit)
         out.append({"path": rel, "limit": limit, "sha256": digest(path, limit or None)})
     RESULT = {"hashes": out}
+elif REQUEST["op"] == "lock_status":
+    lock = Path(REQUEST["path"])
+    try:
+        age = int(time.time() - lock.stat().st_mtime)
+    except OSError:
+        RESULT = {"held": False}
+    else:
+        try:
+            holder = lock.read_text(encoding="utf-8", errors="replace").strip()
+        except OSError:
+            holder = ""
+        RESULT = {"held": True, "holder": holder, "age": age}
+elif REQUEST["op"] == "lock":
+    lock = Path(REQUEST["path"])
+    info = REQUEST["info"]
+    try:
+        fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    except FileExistsError:
+        try:
+            age = int(time.time() - lock.stat().st_mtime)
+        except OSError:
+            age = 0
+        if REQUEST["force"] or age > REQUEST["stale_seconds"]:
+            lock.write_text(info, encoding="utf-8")
+            RESULT = {"acquired": True, "stale": age > REQUEST["stale_seconds"] and not REQUEST["force"]}
+        else:
+            try:
+                holder = lock.read_text(encoding="utf-8", errors="replace").strip()
+            except OSError:
+                holder = ""
+            RESULT = {"acquired": False, "holder": holder, "age": age}
+    else:
+        os.write(fd, info.encode())
+        os.close(fd)
+        RESULT = {"acquired": True, "stale": False}
+elif REQUEST["op"] == "unlock":
+    lock = Path(REQUEST["path"])
+    info = REQUEST["info"]
+    try:
+        holder = lock.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        RESULT = {"released": False, "reason": "missing"}
+    else:
+        if REQUEST["force"] or info in holder:
+            lock.unlink()
+            RESULT = {"released": True}
+        else:
+            RESULT = {"released": False, "reason": "held by another run", "holder": holder.strip()}
 else:
     raise SystemExit("unknown operation")
 """
@@ -201,6 +258,51 @@ def remote_request(host: str, request: dict) -> dict:
         raise SystemExit(f"remote response from {host} is not JSON: {completed.stdout!r}") from exc
 
 
+def lock_info(host_label: str) -> str:
+    stamp = time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())
+    return f"pid={os.getpid()} host={host_label} started={stamp}"
+
+
+def local_lock_status(path: Path) -> dict:
+    try:
+        age = int(time.time() - path.stat().st_mtime)
+    except OSError:
+        return {"held": False}
+    try:
+        holder = path.read_text(encoding="utf-8", errors="replace").strip()
+    except OSError:
+        holder = ""
+    return {"held": True, "holder": holder, "age": age}
+
+
+def local_lock_acquire(path: Path, info: str, stale_seconds: int, force: bool) -> dict:
+    try:
+        fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    except FileExistsError:
+        status = local_lock_status(path)
+        age = status.get("age", 0)
+        if force or age > stale_seconds:
+            path.write_text(info, encoding="utf-8")
+            return {"acquired": True, "stale": age > stale_seconds and not force}
+        return {"acquired": False, "holder": status.get("holder", ""), "age": age}
+    os.write(fd, info.encode())
+    os.close(fd)
+    return {"acquired": True, "stale": False}
+
+
+def local_lock_release(path: Path, info: str, force: bool) -> dict:
+    status = local_lock_status(path)
+    if not status.get("held"):
+        return {"released": False, "reason": "missing"}
+    if force or info in status.get("holder", ""):
+        try:
+            path.unlink()
+        except OSError:
+            return {"released": False, "reason": "unlink failed"}
+        return {"released": True}
+    return {"released": False, "reason": "held by another run", "holder": status.get("holder", "")}
+
+
 def unique_conflict_path(local_root: Path, rel: str, host_label: str) -> str:
     base = f"{rel}.conflict-{host_label}"
     candidate = base
@@ -214,14 +316,16 @@ def unique_conflict_path(local_root: Path, rel: str, host_label: str) -> str:
     return candidate
 
 
-def rsync_files(source: str, destination: str, relpaths: list[str], remote: bool, dry_run: bool, jobs: int = 1) -> None:
+def rsync_files(source: str, destination: str, relpaths: list[str], remote: bool, dry_run: bool,
+                jobs: int = 1, io_timeout: int = 300) -> None:
     if not relpaths:
         return
 
     def run_chunk(chunk: list[str]) -> None:
         if not chunk:
             return
-        args = ["rsync", "-a", "--append-verify", "--partial", "--compress", "--files-from=-"]
+        args = ["rsync", "-a", "--append-verify", "--partial", "--compress",
+                f"--timeout={io_timeout}", "--files-from=-"]
         if remote:
             args.extend(["-e", "ssh " + " ".join(shlex.quote(item) for item in SSH_OPTIONS)])
         if dry_run:
@@ -260,8 +364,9 @@ def local_is_case_insensitive(root: Path) -> bool:
         return False
 
 
-def rsync_single(source: str, destination: str, src_rel: str, dest_rel: str, remote: bool, dry_run: bool) -> None:
-    args = ["rsync", "-a", "--append-verify", "--partial", "--compress"]
+def rsync_single(source: str, destination: str, src_rel: str, dest_rel: str, remote: bool, dry_run: bool,
+                 io_timeout: int = 300) -> None:
+    args = ["rsync", "-a", "--append-verify", "--partial", "--compress", f"--timeout={io_timeout}"]
     if remote:
         args.extend(["-e", "ssh " + " ".join(shlex.quote(item) for item in SSH_OPTIONS)])
     if dry_run:
@@ -293,9 +398,19 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--case-insensitive-local", action="store_true",
                         help="force case-insensitive path matching (auto-detected normally)")
     parser.add_argument("--dry-run", action="store_true", help="report the plan without changing files")
+    parser.add_argument("--lock-timeout", type=int, default=900,
+                        help="seconds after which a hub lock left by a killed run is broken (default: 900)")
+    parser.add_argument("--break-lock", action="store_true",
+                        help="break a hub lock immediately, even when another run may hold it")
+    parser.add_argument("--io-timeout", type=int, default=300,
+                        help="seconds an rsync transfer may stall before it aborts (default: 300)")
     args = parser.parse_args(argv)
     if args.jobs < 1 or args.jobs > 16:
         raise SystemExit("--jobs must be between 1 and 16")
+    if args.lock_timeout < 0:
+        raise SystemExit("--lock-timeout must not be negative")
+    if args.io_timeout < 0:
+        raise SystemExit("--io-timeout must not be negative")
 
     local_root = Path(os.path.expanduser(args.local)).resolve()
     if not local_root.is_dir():
@@ -312,6 +427,57 @@ def main(argv: list[str]) -> int:
             active_rel = active_path.relative_to(local_root).as_posix()
         except (OSError, ValueError):
             active_rel = None
+
+    # A real run takes the hub lock so two machines cannot merge into it at once.
+    # The lock lives inside the hub directory, which is where both writers agree,
+    # and the manifest skips it by name.
+    lock_path = f"{hub_path.rstrip('/')}/{LOCK_NAME}"
+    info = lock_info(host_label)
+    lock_state = {"held": False}
+
+    def dispatch_lock(op: str, force: bool) -> dict:
+        request = {"op": op, "root": hub_path, "path": lock_path, "info": info,
+                   "stale_seconds": args.lock_timeout, "force": force}
+        if remote:
+            return remote_request(hub_host, request)
+        if op == "lock":
+            return local_lock_acquire(Path(lock_path), info, args.lock_timeout, force)
+        if op == "unlock":
+            return local_lock_release(Path(lock_path), info, force)
+        return local_lock_status(Path(lock_path))
+
+    def release_lock() -> None:
+        if not lock_state["held"]:
+            return
+        lock_state["held"] = False
+        try:
+            released = dispatch_lock("unlock", False)
+        except SystemExit as exc:
+            print(f"warning: could not release the hub lock: {exc}", file=sys.stderr)
+            return
+        if not released.get("released"):
+            print(f"warning: hub lock not released: {released.get('reason')}", file=sys.stderr)
+
+    if args.dry_run:
+        status = dispatch_lock("lock_status", False)
+        if status.get("held"):
+            print(
+                f"warning: hub lock held for {status.get('age', 0)}s by "
+                f"{status.get('holder') or 'an unknown run'}; a real sync would wait",
+                file=sys.stderr,
+            )
+    else:
+        acquired = dispatch_lock("lock", args.break_lock)
+        if not acquired.get("acquired"):
+            raise SystemExit(
+                f"hub lock is held for {acquired.get('age', 0)}s by "
+                f"{acquired.get('holder') or 'another run'}; wait for it, or pass --break-lock "
+                "if that run died"
+            )
+        if acquired.get("stale"):
+            print("warning: broke a stale hub lock left by a killed run", file=sys.stderr)
+        lock_state["held"] = True
+        atexit.register(release_lock)
 
     if remote:
         remote_manifest = remote_request(hub_host, {"op": "manifest", "root": hub_path})["files"]
@@ -480,21 +646,26 @@ def main(argv: list[str]) -> int:
     if remote:
         hub_spec = f"{hub_host}:{hub_path}/"
         local_spec = str(local_root) + "/"
-        rsync_files(hub_spec, local_spec, pulls_same, remote=True, dry_run=False, jobs=args.jobs)
+        rsync_files(hub_spec, local_spec, pulls_same, remote=True, dry_run=False, jobs=args.jobs,
+                    io_timeout=args.io_timeout)
         for src, dest in pulls_rename:
-            rsync_single(hub_spec, local_spec, src, dest, remote=True, dry_run=False)
-        rsync_files(local_spec, hub_spec, pushes_same, remote=True, dry_run=False, jobs=args.jobs)
+            rsync_single(hub_spec, local_spec, src, dest, remote=True, dry_run=False, io_timeout=args.io_timeout)
+        rsync_files(local_spec, hub_spec, pushes_same, remote=True, dry_run=False, jobs=args.jobs,
+                    io_timeout=args.io_timeout)
         for src, dest in pushes_rename:
-            rsync_single(local_spec, hub_spec, src, dest, remote=True, dry_run=False)
+            rsync_single(local_spec, hub_spec, src, dest, remote=True, dry_run=False, io_timeout=args.io_timeout)
     else:
         hub_spec = str(Path(hub_path).resolve()) + "/"
         local_spec = str(local_root) + "/"
-        rsync_files(hub_spec, local_spec, pulls_same, remote=False, dry_run=False, jobs=args.jobs)
+        rsync_files(hub_spec, local_spec, pulls_same, remote=False, dry_run=False, jobs=args.jobs,
+                    io_timeout=args.io_timeout)
         for src, dest in pulls_rename:
-            rsync_single(hub_spec, local_spec, src, dest, remote=False, dry_run=False)
-        rsync_files(local_spec, hub_spec, pushes_same, remote=False, dry_run=False, jobs=args.jobs)
+            rsync_single(hub_spec, local_spec, src, dest, remote=False, dry_run=False, io_timeout=args.io_timeout)
+        rsync_files(local_spec, hub_spec, pushes_same, remote=False, dry_run=False, jobs=args.jobs,
+                    io_timeout=args.io_timeout)
         for src, dest in pushes_rename:
-            rsync_single(local_spec, hub_spec, src, dest, remote=False, dry_run=False)
+            rsync_single(local_spec, hub_spec, src, dest, remote=False, dry_run=False, io_timeout=args.io_timeout)
+    release_lock()
     return 0
 
 
