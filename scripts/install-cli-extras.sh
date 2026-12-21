@@ -53,7 +53,7 @@ if command -v pnpm &>/dev/null; then
 
     for pkg in "${PNPM_PACKAGES[@]}"; do
         name=$(basename "$pkg")
-        if pnpm list -g --depth=0 2>/dev/null | grep -q "$pkg"; then
+        if pnpm list -g --depth=0 2>/dev/null | grep "$pkg" >/dev/null; then
             info "✅ $pkg already installed (pnpm)"
         else
             info "Installing $pkg via pnpm..."
@@ -70,7 +70,7 @@ fi
 if [[ "$os" == Darwin ]]; then
     if ! command -v uv &>/dev/null; then
         warn "uv not available — skipping osxphotos"
-    elif uv tool list 2>/dev/null | grep -q '^osxphotos '; then
+    elif uv tool list 2>/dev/null | grep '^osxphotos ' >/dev/null; then
         info "✅ osxphotos already installed (uv)"
     elif uv tool install osxphotos; then
         info "  ✅ osxphotos"

@@ -614,7 +614,7 @@ fi
 
 # Optionally sync the memory repo (no-op unless it is a git repo with a remote).
 if (( ! DRY_RUN )) && [[ -z "${PI_DREAM_NO_GIT:-}" ]] && git -C "$MEM_DIR" rev-parse --git-dir >/dev/null 2>&1; then
-  if git -C "$MEM_DIR" remote | grep -q .; then
+  if git -C "$MEM_DIR" remote | grep . >/dev/null; then
     if ! PI_MEMORY_DIR="$MEM_DIR" "$SKILL_DIR/scripts/memory-sync.sh" >>"$RUN_LOG" 2>&1; then
       log "memory sync failed; inspect $RUN_LOG before retrying"
       rc=1

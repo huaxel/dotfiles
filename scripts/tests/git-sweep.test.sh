@@ -195,7 +195,7 @@ refute_row() {  # $1 = output file, $2 = ERE
 ref_exists() { git -C "$repo" show-ref --quiet --verify "$1"; }
 ref_snapshot() { git -C "$repo" for-each-ref --format='%(refname) %(objectname)' | LC_ALL=C sort; }
 remote_heads() { git ls-remote --heads "$remote" | LC_ALL=C sort; }
-remote_has() { git ls-remote --heads "$remote" "refs/heads/$1" | grep -q .; }
+remote_has() { git ls-remote --heads "$remote" "refs/heads/$1" | grep . >/dev/null; }
 
 # new_case NAME: a bare remote and a work clone, both inside the fixture.
 new_case() {

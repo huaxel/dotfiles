@@ -32,7 +32,7 @@ done
 
 cd "$MEM_DIR" || { echo "memory-sync: no such directory: $MEM_DIR" >&2; exit 1; }
 git rev-parse --git-dir >/dev/null 2>&1 || { echo "memory-sync: $MEM_DIR is not a git repo" >&2; exit 1; }
-git remote | grep -q . || { echo "memory-sync: no git remote configured" >&2; exit 1; }
+git remote | grep . >/dev/null || { echo "memory-sync: no git remote configured" >&2; exit 1; }
 
 # Local overrides also replace old daily-log union rules during rebase.
 python3 "$SKILL_DIR/scripts/configure-memory-merge.py"

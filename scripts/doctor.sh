@@ -25,7 +25,7 @@ if ! git rev-parse --git-dir >/dev/null 2>&1; then
 else
     branch=$(git branch --show-current 2>/dev/null || echo "?")
     echo "  branch: $branch ($(git log --oneline -1 | cut -c1-60))"
-    if git status --porcelain 2>/dev/null | grep -qv '^??'; then
+    if git status --porcelain 2>/dev/null | grep -v '^??' >/dev/null; then
         warn "uncommitted tracked changes — commit or stash before switching profiles"
     else
         ok "worktree clean"

@@ -14,7 +14,7 @@
 set -euo pipefail
 
 if command -v ss >/dev/null 2>&1 &&
-  ss -xl 2>/dev/null | grep -q '/tmp/\.X11-unix/X0'; then
+  ss -xl 2>/dev/null | grep '/tmp/\.X11-unix/X0' >/dev/null; then
   export DISPLAY=:0
 else
   unset DISPLAY

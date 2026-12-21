@@ -107,7 +107,7 @@ if (( APPLY )); then
     f="$d"; if [[ -d "$d" ]]; then f="$(find "$d" -maxdepth 1 -name '*.jsonl' | head -1)"; fi
     [[ -z "$f" || ! -f "$f" ]] && continue
     checked=$((checked + 1))
-    head -c 1 "$f" | grep -q '{' || { echo "  NOT JSON: $f"; bad=$((bad + 1)); }
+    head -c 1 "$f" | grep '{' >/dev/null || { echo "  NOT JSON: $f"; bad=$((bad + 1)); }
   done <"$TMP/copied"
   echo "  checked: $checked, invalid: $bad"
   echo

@@ -204,7 +204,7 @@ if [ "$WINDOWS_CLEANUP_ONLY" = false ]; then
     fi
 
     # Docker — prune dangling if docker is running
-    if command -v docker &>/dev/null && docker info 2>/dev/null | grep -q "Server Version"; then
+    if command -v docker &>/dev/null && docker info 2>/dev/null | grep "Server Version" >/dev/null; then
         DOCKER=$(disk_usage /var/lib/docker)
         info "Docker data: ${DOCKER} — pruning..."
         docker system prune -f 2>/dev/null && ok "Docker pruned" || warn "Docker prune skipped"
