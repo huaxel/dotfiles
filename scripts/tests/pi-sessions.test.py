@@ -479,8 +479,11 @@ class PiSessionStatusTests(unittest.TestCase):
     def run_status(self, *extra):
         env = dict(os.environ, PI_CODING_AGENT_SESSION_DIR=str(self.root),
                    PI_SESSION_FILE=str(self.root / "none.jsonl"))
+        args = [sys.executable, str(STATUS), "--no-rex", "--only", "framearch"]
+        if "--hub" not in extra:
+            args += ["--hub", str(self.root)]
         return subprocess.run(
-            [sys.executable, str(STATUS), "--no-rex", "--only", "framearch", *extra],
+            [*args, *extra],
             text=True, capture_output=True, check=False, env=env,
         )
 
@@ -890,7 +893,7 @@ class LineageRepairTests(unittest.TestCase):
         applied = json.loads(self.run_lineage("--apply").stdout)
         self.assertEqual(len(applied["resolvable"]), 1)
         self.assertTrue(moved.is_symlink())
-        self.assertEqual(Path(os.path.realpath(moved)), self.root / name)
+        self.assertEqual(Path(os.path.realpath(moved)), Path(os.path.realpath(self.root / name)))
 
         again = json.loads(self.run_lineage("--apply").stdout)
         self.assertEqual(len(again["resolvable"]), 0)
@@ -938,7 +941,7 @@ class LineageRepairTests(unittest.TestCase):
         applied = json.loads(self.run_lineage("--apply").stdout)
         self.assertEqual(len(applied["resolvable"]), 1)
         self.assertEqual(applied["applied"], [[str(moved), "linked"]])
-        self.assertEqual(Path(os.path.realpath(moved)), self.root / name)
+        self.assertEqual(Path(os.path.realpath(moved)), Path(os.path.realpath(self.root / name)))
 
     def test_a_parent_of_dotdot_cannot_escape_the_home(self):
         uuid = "01a0e97b-301d-76da-8285-7929e713dacb"

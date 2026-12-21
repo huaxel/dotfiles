@@ -133,7 +133,10 @@ def link(parent: str, target: Path) -> str:
     if destination.exists() or destination.is_symlink():
         return "kept"
     destination.parent.mkdir(parents=True, exist_ok=True)
-    os.symlink(os.path.relpath(target, destination.parent), destination)
+    # Resolve the destination's parent before computing a relative link: on macOS
+    # /var is a symlink to /private/var, so mixing a resolved target with an
+    # unresolved destination makes the link climb through /private twice.
+    os.symlink(os.path.relpath(target, destination.parent.resolve()), destination)
     return "linked"
 
 
