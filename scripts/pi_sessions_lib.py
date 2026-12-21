@@ -124,11 +124,15 @@ def audit_tree(root: Path) -> dict:
     Answers the question a growing archive invites ("is any of this wasted?")
     without deleting anything: content is grouped by size, and only the groups
     that collide are hashed, so a 12 GB tree is audited in seconds instead of
-    reading every byte.
+    reading every byte. `written` buckets files by modification time, which is
+    when a session was last appended to rather than when it was created, so an
+    old conversation resumed today counts as recent: it measures churn, not age.
     """
     total = 0
     groups: dict[str, list[int]] = {}
     paths_of_size: dict[int, list[Path]] = {}
+    written = {"last 7 days": 0, "last 30 days": 0, "older": 0}
+    now = time.time()
     lock = 0
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = sorted(name for name in dirnames if not name.startswith("."))
@@ -142,8 +146,16 @@ def audit_tree(root: Path) -> dict:
                 continue
             if is_sync_excluded(rel):
                 continue
-            size = path.stat().st_size
+            stat = path.stat()
+            size = stat.st_size
             total += size
+            age = now - stat.st_mtime
+            if age <= 7 * 86400:
+                written["last 7 days"] += size
+            elif age <= 30 * 86400:
+                written["last 30 days"] += size
+            else:
+                written["older"] += size
             parts = rel.split("/")
             if ".conflict-" in name:
                 bucket = "conflict copies"
@@ -187,6 +199,7 @@ def audit_tree(root: Path) -> dict:
                                                       key=lambda kv: -kv[1][1])},
         "duplicate_groups": duplicate_groups,
         "duplicate_bytes": duplicate_bytes,
+        "written": written,
         "stale_lock": lock,
         "largest": [{"bytes": size, "path": paths[0].relative_to(root).as_posix()}
                     for size, paths in largest],

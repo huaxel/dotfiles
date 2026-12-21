@@ -141,6 +141,11 @@ def main(argv: list[str]) -> int:
               " (sync-visible; machine-local sidecars excluded)")
         for name, values in audit["buckets"].items():
             print(f"  {name:<20} {values['files']:>6} files  {values['bytes'] / 1e9:>6.2f} GB")
+        written = audit["written"]
+        print(f"  written last 7 days       {written['last 7 days'] / 1e9:>6.2f} GB")
+        print(f"  written 8 to 30 days ago  {written['last 30 days'] / 1e9:>6.2f} GB")
+        print(f"  written over 30 days ago  {written['older'] / 1e9:>6.2f} GB")
+        print(f"  churn rate                {written['last 7 days'] / 1e9:>6.2f} GB/week")
         groups = audit["duplicate_groups"]
         print(f"  duplicate content    {len(groups)} group(s), "
               f"{audit['duplicate_bytes'] / 1e6:.1f} MB reclaimable")

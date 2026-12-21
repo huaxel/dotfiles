@@ -104,6 +104,12 @@ header id keeps the name and the other is linked as
   legacy per-cwd dirs, and 1.5 MB of subagent artifacts, with 14 byte-identical
   duplicate groups worth 0.1 MB. Nothing worth reclaiming: the tree is real
   content, not copies.
+- The same report buckets the tree by modification time, which is when a session
+  was last appended to, so an old conversation resumed today counts as recent.
+  That measures churn rather than age, and churn is what bounds the backup: on
+  2026-12-21, 0.60 GB of the 12.05 GB had been written in the previous week and
+  2.03 GB in the previous month, so a nightly incremental adds well under a
+  gigabyte after deduplication.
 
 ## Session lineage
 

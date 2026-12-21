@@ -646,6 +646,15 @@ class LibManifestTests(unittest.TestCase):
         self.assertEqual(audit["duplicate_bytes"], 100)
         self.assertEqual(len(audit["duplicate_groups"]), 1)
         self.assertEqual(len(audit["largest"][0]["path"]), len(flat))
+        # Modification time buckets measure churn, so a file touched now is
+        # recent whatever its age as a session.
+        self.assertEqual(sum(audit["written"].values()), audit["bytes"])
+        self.assertEqual(audit["written"]["last 7 days"], audit["bytes"])
+        old_file = root / "--demo--" / "artifacts" / "run" / "context" / "note.md"
+        os.utime(old_file, (time.time() - 40 * 86400,) * 2)
+        settled = pi_sessions_lib.audit_tree(root)
+        self.assertEqual(settled["written"]["older"], 5)
+        self.assertEqual(settled["written"]["last 7 days"], audit["bytes"] - 5)
 
     def test_settle_seconds_holds_back_a_file_still_being_written(self):
         # A session another Pi process is appending to is a moving target: a
