@@ -181,12 +181,15 @@ git config pull.rebase true
 # not now while writing the config value. clean strips machine-local entries on
 # commit; smudge puts them back from pi/agent/settings.local.json whenever git
 # rewrites the file, so a pull no longer silently drops them.
+# The smudge command falls back to cat on failure: during a fresh clone git
+# writes pi/agent/settings.json before scripts/ is on disk, so the script is
+# missing then and `required = true` would abort the checkout.
 # shellcheck disable=SC2016
 git config filter.strip-pi-machine-config.clean \
     'node "$(git rev-parse --show-toplevel)/scripts/strip-pi-machine-config.mjs"' 2>/dev/null || true
 # shellcheck disable=SC2016
 git config filter.strip-pi-machine-config.smudge \
-    'node "$(git rev-parse --show-toplevel)/scripts/pi-settings-merge.mjs" --smudge' 2>/dev/null || true
+    'node "$(git rev-parse --show-toplevel)/scripts/pi-settings-merge.mjs" --smudge 2>/dev/null || cat' 2>/dev/null || true
 
 step "3/8 — Age key (for secret decryption)"
 

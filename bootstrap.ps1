@@ -197,8 +197,10 @@ try {
     Assert-NativeSuccess "Configuring Pi clean filter"
     # Smudge re-applies the machine-local overlay (pi/agent/settings.local.json)
     # whenever git rewrites settings.json, so a pull or stash apply cannot drop
-    # it. Same relative-path constraint as the clean command above.
-    git config filter.strip-pi-machine-config.smudge 'node scripts/pi-settings-merge.mjs --smudge'
+    # it. Same relative-path constraint as the clean command above. The `|| cat`
+    # covers a fresh clone, where git writes settings.json before scripts/ is
+    # on disk and `required = true` would otherwise abort the checkout.
+    git config filter.strip-pi-machine-config.smudge 'node scripts/pi-settings-merge.mjs --smudge 2>/dev/null || cat'
     Assert-NativeSuccess "Configuring Pi smudge filter"
 
     Write-Host "`nDeploying native Windows configuration..." -ForegroundColor Yellow

@@ -4,8 +4,15 @@
  * and what the merge must not touch.
  */
 import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { dirname, join, resolve } from 'node:path';
 import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
 import { findDrift, mergeSettings, smudgeSettings } from '../pi-settings-merge.mjs';
+
+const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 
 const BASE = {
   packages: ['npm:pi-memory', 'git:github.com/x/y@abc', '../../../src/pi-graphs'],
@@ -101,4 +108,28 @@ test('smudge never aborts a checkout on bad input or a bad overlay', () => {
   assert.equal(smudgeSettings(broken, { packages: ['../../../src/pi-graphs'] }), broken);
   const blob = '{"packages":["npm:pi-memory"]}\n';
   assert.equal(smudgeSettings(blob, { packages: ['npm:pi-vibe-acp'] }), blob);
+});
+
+test('the shipped smudge command survives a fresh clone', () => {
+  // During clone checkout git writes pi/agent/settings.json before scripts/ is
+  // on disk, and the filter is required = true: a smudge that fails here aborts
+  // the whole checkout. Run the exact command each bootstrap writes, in a repo
+  // whose scripts/ directory does not have the merge script yet.
+  const work = mkdtempSync(join(tmpdir(), 'pi-smudge-'));
+  try {
+    execFileSync('git', ['init', '-q'], { cwd: work });
+    for (const file of ['bootstrap.sh', 'bootstrap.ps1']) {
+      const line = readFileSync(resolve(ROOT, file), 'utf8')
+        .split('\n')
+        .find((l) => l.includes('smudge') && l.includes('pi-settings-merge.mjs'));
+      assert.ok(line, `${file} wires the smudge filter`);
+      const command = line.match(/'(node [^']+)'/)[1];
+      assert.match(command, /\|\|\s*cat/, `${file}: smudge must fall back to cat`);
+      const blob = '{"theme":"dark"}\n';
+      const out = execFileSync('sh', ['-c', command], { cwd: work, input: blob, encoding: 'utf8' });
+      assert.equal(out, blob, `${file}: smudge must pass the blob through when scripts are absent`);
+    }
+  } finally {
+    rmSync(work, { recursive: true, force: true });
+  }
 });
