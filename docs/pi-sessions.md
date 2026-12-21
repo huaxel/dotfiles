@@ -194,6 +194,36 @@ appends `lineage linked N path(s)` to that host's line. A lineage failure is
 reported on that host and never fails the sync. Until 2026-12-21 this only ran by
 hand, which is why a host could merge for weeks and still show orphaned roots.
 
+## What the picker actually shows
+
+`/resume` lists the direct children of the session directory, keeps the ones
+ending in `.jsonl`, and drops any whose first line is not a session header. So
+the set that matters is not the file count but the set of header ids each host can
+parse, and a symlink into a legacy directory only contributes if its target is
+readable.
+
+Measured on 2026-12-21 on every reachable host, using that rule rather than the
+sync tooling (a plain `os.listdir` plus `json.loads` of each first line):
+
+| host | entries | listed | unreadable |
+|---|---|---|---|
+| framearch (hub) | 6,551 | 6,508 | 43 |
+| acerpepe | 6,551 | 6,508 | 43 |
+| mac-juan | 6,551 | 6,508 | 43 |
+| nixos-wsl | 6,550 | 6,507 | 43 |
+
+The id sets carry the same content, not merely the same size: the sorted ids hash
+to one value on framearch, acerpepe and mac-juan, and WSL's set differs from it by
+exactly one id, the session being written at that moment. The 43 unreadable
+entries are the NUL family the audit reports, invisible on every host alike, which
+is consistency rather than a per-host defect. There are no dangling links and no
+`.conflict-*` copies anywhere in the tree, so no session is hidden behind a link
+that does not resolve.
+
+bf-win is absent from that table on purpose: it holds 54 files and lists its own
+47 ids, which is the contributor role rather than a partial replica of the
+archive.
+
 ## Backups
 
 `scripts/backup-to-kingston.sh` includes the whole session tree, and the
