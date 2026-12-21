@@ -324,6 +324,11 @@ in
       wayland
       libbsd
       libffi
+      # Blender's GPU backend dlopens libvulkan.so.1; without it EEVEE fails
+      # with "No GPU backend could be initialised" even though the Mesa RADV
+      # ICD in /run/opengl-driver is reachable. Measured on Baku 0.7.5 with
+      # Blender 5.3: EEVEE renders on /dev/dri/renderD128 once this is present.
+      vulkan-loader
     ]);
   };
   environment.localBinInPath = true;
