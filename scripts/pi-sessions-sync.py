@@ -34,6 +34,7 @@ import json
 import os
 from pathlib import Path
 import shlex
+import signal
 import socket
 import subprocess
 import sys
@@ -303,6 +304,27 @@ def local_lock_release(path: Path, info: str, force: bool) -> dict:
     return {"released": False, "reason": "held by another run", "holder": status.get("holder", "")}
 
 
+def install_termination_handlers(release) -> None:
+    """Release the hub lock when the run is interrupted.
+
+    atexit covers a normal exit and SystemExit, but not SIGTERM or Ctrl-C, and a
+    run killed mid-transfer would otherwise park the lock until it goes stale.
+    """
+
+    def handler(signum, _frame):
+        release()
+        raise SystemExit(128 + signum)
+
+    for name in ("SIGTERM", "SIGINT", "SIGHUP"):
+        sig = getattr(signal, name, None)
+        if sig is None:
+            continue
+        try:
+            signal.signal(sig, handler)
+        except (OSError, ValueError):
+            pass
+
+
 def unique_conflict_path(local_root: Path, rel: str, host_label: str) -> str:
     base = f"{rel}.conflict-{host_label}"
     candidate = base
@@ -481,6 +503,7 @@ def main(argv: list[str]) -> int:
             print("warning: broke a stale hub lock left by a killed run", file=sys.stderr)
         lock_state["held"] = True
         atexit.register(release_lock)
+        install_termination_handlers(release_lock)
 
     if remote:
         remote_manifest = remote_request(hub_host, {"op": "manifest", "root": hub_path})["files"]

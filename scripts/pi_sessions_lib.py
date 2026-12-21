@@ -11,10 +11,12 @@ Nothing here writes to a session directory; the callers decide that.
 from __future__ import annotations
 
 import base64
+from contextlib import contextmanager
 import json
 import os
 from pathlib import Path
 import shlex
+import shutil
 import subprocess
 import tempfile
 import time
@@ -64,6 +66,20 @@ $lines += "kbytes=$([int]($bytes / 1kb))"
 $lines += "DONE"
 $lines -join "`r`n" | Set-Content -LiteralPath $out -Encoding ASCII
 """
+
+
+@contextmanager
+def scratch_dir(prefix: str):
+    """A temp directory that is always removed, including on failure.
+
+    Probes land a report file here; leaving one directory per probe behind per
+    run would quietly fill the temp directory.
+    """
+    path = Path(tempfile.mkdtemp(prefix=prefix))
+    try:
+        yield path
+    finally:
+        shutil.rmtree(path, ignore_errors=True)
 
 
 def parse_hub(value: str) -> tuple[bool, str, str]:
@@ -140,10 +156,14 @@ def counts_for(kind: str, path: str, target: str | None = None) -> dict:
         return read_counts(local_text(path))
     if kind == "ssh":
         return read_counts(ssh_text(target or "", PROBE.format(path=shlex.quote(path))))
-    local_copy = Path(tempfile.mkdtemp(prefix="pi-count-")) / "report.txt"
+    with scratch_dir("pi-count-") as scratch:
+        return _rex_counts(kind, path, target or "", scratch / "report.txt")
+
+
+def _rex_counts(kind: str, path: str, target: str, local_copy: Path) -> dict:
     if kind == "rex-win":
         encoded = base64.b64encode(WINDOWS_PROBE.encode("utf-16le")).decode()
-        session_id = rex_session(target or "", f"pi-count-{os.getpid()}",
+        session_id = rex_session(target, f"pi-count-{os.getpid()}",
                                  f"powershell.exe -NoProfile -NonInteractive -EncodedCommand {encoded}")
         remote_report = "pi-sessions-status.txt"
     else:
@@ -158,11 +178,11 @@ def counts_for(kind: str, path: str, target: str | None = None) -> dict:
             f"echo kbytes=$(du -sk \"$p\" 2>/dev/null | cut -f1) >> {quoted_report}; "
             f"echo DONE >> {quoted_report}"
         )
-        session_id = rex_session(target or "", f"pi-count-{os.getpid()}", command)
+        session_id = rex_session(target, f"pi-count-{os.getpid()}", command)
     try:
-        text = rex_collect(target or "", remote_report, local_copy)
+        text = rex_collect(target, remote_report, local_copy)
     finally:
-        rex_kill(target or "", session_id)
+        rex_kill(target, session_id)
     return read_counts(text)
 
 
@@ -206,7 +226,6 @@ def rex_probe(host: dict, hub: str, sync_script: Path) -> tuple[dict, str]:
     remote_script = f"/tmp/pi-sessions-sync-status-{name}.py"
     quoted_report = shlex.quote(remote_report)
     quoted_path = shlex.quote(host["path"])
-    local_copy = Path(tempfile.mkdtemp(prefix="pi-status-")) / "report.txt"
     command = (
         f"p={quoted_path}; "
         f"cp /dev/null {quoted_report}; "
@@ -217,10 +236,12 @@ def rex_probe(host: dict, hub: str, sync_script: Path) -> tuple[dict, str]:
         f"python3 {remote_script} --local {quoted_path} --hub {shlex.quote(hub)} "
         f"--host-label {name} --dry-run >> {quoted_report} 2>&1; echo DONE >> {quoted_report}"
     )
-    rex("-S", url, "cp", str(sync_script), f":{remote_script}", timeout=60)
-    session_id = rex_session(url, f"pi-status-{name}-{os.getpid()}", command)
-    try:
-        text = rex_collect(url, remote_report, local_copy)
-    finally:
-        rex_kill(url, session_id)
+    with scratch_dir("pi-status-") as scratch:
+        local_copy = scratch / "report.txt"
+        rex("-S", url, "cp", str(sync_script), f":{remote_script}", timeout=60)
+        session_id = rex_session(url, f"pi-status-{name}-{os.getpid()}", command)
+        try:
+            text = rex_collect(url, remote_report, local_copy)
+        finally:
+            rex_kill(url, session_id)
     return read_counts(text), text

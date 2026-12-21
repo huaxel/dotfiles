@@ -5,11 +5,15 @@ import os
 from pathlib import Path
 import stat
 import subprocess
+import sys
 import tempfile
 import time
 import unittest
 
 ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "scripts"))
+
+import pi_sessions_lib  # noqa: E402 - resolved through the path above
 SYNC = ROOT / "scripts/pi-sessions-sync.py"
 LINK = ROOT / "scripts/pi-sessions-link-legacy.py"
 STATUS = ROOT / "scripts/pi-sessions-status.py"
@@ -360,6 +364,33 @@ class PiSessionLockTests(unittest.TestCase):
         self.assertIn("pull=0 push=0", again.stdout)
         self.assertFalse((self.local / self.LOCK).exists())
 
+
+    def test_sigterm_releases_the_hub_lock(self):
+        write(self.local / "a.jsonl", b"local a\n")
+        fakebin = self.base / "bin"
+        fakebin.mkdir()
+        slow_rsync = fakebin / "rsync"
+        slow_rsync.write_text("#!/bin/sh\nsleep 30\n")
+        slow_rsync.chmod(0o755)
+        env = dict(self.env, PATH=f"{fakebin}:{os.environ['PATH']}")
+
+        proc = subprocess.Popen(
+            ["python3", str(SYNC), "--local", str(self.local), "--hub", str(self.hub),
+             "--host-label", "testhost"],
+            text=True, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL, env=env,
+        )
+        self.addCleanup(proc.kill)
+        lock = self.hub / self.LOCK
+        deadline = time.monotonic() + 15
+        while time.monotonic() < deadline and not lock.exists():
+            time.sleep(0.05)
+        self.assertTrue(lock.exists(), "the run should hold the lock before transferring")
+
+        proc.terminate()
+        proc.wait(timeout=20)
+        self.assertNotEqual(proc.returncode, 0)
+        self.assertFalse(lock.exists(), "SIGTERM must release the hub lock")
+
     def test_dry_run_reports_a_held_lock_without_writing(self):
         write(self.local / "a.jsonl", b"local a\n")
         lock = self.hold_lock()
@@ -428,6 +459,22 @@ class PiSessionFleetTests(unittest.TestCase):
         self.assertIn("would merge over ssh", result.stdout)
         self.assertIn("would stage with rex", result.stdout)
         self.assertIn("hosts ok", result.stdout)
+
+class LibScratchTests(unittest.TestCase):
+    def test_scratch_dir_is_removed_even_when_the_probe_fails(self):
+        holder = {}
+        with self.assertRaises(RuntimeError):
+            with pi_sessions_lib.scratch_dir("pi-test-") as path:
+                holder["path"] = path
+                raise RuntimeError("boom")
+        self.assertFalse(holder["path"].exists())
+
+    def test_pending_line_handles_plan_and_error_output(self):
+        plan = pi_sessions_lib.pending_line(
+            "Pi sessions sync: pull=2 push=0 conflicts=1 skipped_active=0\n")
+        self.assertEqual(plan, "pull=2 push=0 conflicts=1")
+        error = pi_sessions_lib.pending_line("done\nssh: Could not resolve hostname x\nDONE\n")
+        self.assertEqual(error, "no plan: ssh: Could not resolve hostname x")
 
 
 if __name__ == "__main__":

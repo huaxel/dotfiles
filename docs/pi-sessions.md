@@ -42,8 +42,10 @@ just pi-sessions-link-legacy     # expose legacy per-cwd sessions in the flat ro
   copy stays canonical and the other is kept beside it as
   `<file>.conflict-<host>` on both sides.
 - **One writer at a time.** A real run takes `<hub>/.pi-sessions-sync.lock`.
-  Another host is refused instead of interleaving. A lock left by a killed run
-  is broken after `--lock-timeout` (900 s), or immediately with `--break-lock`.
+  Another host is refused instead of interleaving. The lock is released on a
+  normal exit, on an exception, and on SIGTERM/SIGINT; only SIGKILL leaves it
+  behind, and that is broken after `--lock-timeout` (900 s) or immediately with
+  `--break-lock`.
 - **The active session is never touched.** The file named by `PI_SESSION_FILE`
   is skipped, so a running conversation cannot be clobbered.
 - **Sidecars are not synced.** `*.shepherdr-*`, `.last-cleanup`, and the lock
