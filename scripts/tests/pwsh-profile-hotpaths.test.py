@@ -78,6 +78,11 @@ require(
     "powershell/7/profile.ps1: starship's load-time `prompt --continuation` spawn "
     "(~73 ms/shell) must stay baked into the cache",
 )
+require(
+    "Get-GitBranchName" in seven,
+    "powershell/7/profile.ps1: the prompt must read .git/HEAD itself; shelling out "
+    "to git costs ~92 ms per prompt on this host",
+)
 
 # Both shells share one starship cache file. A version mismatch makes them
 # regenerate it for each other on every start, so the markers must agree.
