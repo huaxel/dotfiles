@@ -20,12 +20,6 @@
 # copies serve a fresh Mac and the Nix copies serve the running system.
 #
 # Kept on Homebrew on purpose (not listed here):
-#   colima qemu    - docker runtime; nix's colima bundles its own lima/qemu and
-#                    would have to adopt the existing VM.
-#   php php@8.3    - brew services + pecl extension workflow.
-#   julia          - nixpkgs julia is a source build (use julia-bin if moving).
-#   hf weasyprint  - exist only as python3Packages closures.
-#   gnu-typist     - absent from nixpkgs.
 #
 # Shims that disappeared with the brew copies, none of them referenced by this
 # repo or by any shell history: the g-prefixed coreutils aliases (Nix ships the
@@ -62,6 +56,8 @@
     wget
 
     # -- macOS system integration ----------------------------------------
+    gnupg
+    pinentry_mac
     blueutil
     m-cli
     macmon
@@ -80,8 +76,15 @@
     ninja
 
     # -- Runtimes and language tooling -----------------------------------
+    # `hf` CLI from huggingface-hub; replaces the brew `hf` formula.
+    huggingface-cli
+    # PHP 8.6 CLI; matches the Homebrew default `php` formula.
+    php86
     jdk
     jdk21
+    # Prebuilt Julia. The source `julia` attr is still a source build; this is
+    # the binary distribution that has aarch64-darwin builds.
+    julia-bin
     # Local inference CLI (llama-server, llama-bench, llama); nixpkgs enables
     # Metal on aarch64-darwin by default. Replaces the Homebrew formula.
     llama-cpp
@@ -89,6 +92,10 @@
     pipx
 
     # -- Containers and infrastructure -----------------------------------
+    # Nix colima wraps its own lima-full/qemu; the VM disks in
+    # ~/.config/colima stay user state.
+    colima
+    qemu
     autossh
     cloudflared
     docker-client
@@ -131,6 +138,11 @@
     nnn
     procs
     viddy
+
+    # -- Fonts ------------------------------------------------------------
+    # Home Manager copies fonts from home.packages into
+    # ~/Library/Fonts/HomeManager on Darwin. Replaces the Homebrew cask.
+    nerd-fonts.symbols-only
 
     # -- Network, transfer, benchmarking ---------------------------------
     fio

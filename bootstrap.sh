@@ -68,6 +68,59 @@ sha256_of() {
     fi
 }
 
+# On Darwin, Nix owns the bootstrap tools (git, age, sops, just, mas). Homebrew
+# is installed only for the GUI casks; no brew formula is a prerequisite.
+# Tools built here are put on PATH for this script and are GC-rooted later by
+# the Home Manager profile (all five are in home.packages).
+NIX_BOOTSTRAP_READY=0
+ensure_nix_darwin() {
+    if [ "${NIX_BOOTSTRAP_READY:-0}" = 1 ]; then return 0; fi
+    if ! command -v nix &>/dev/null; then
+        info "Installing Nix (multi-user daemon)..."
+        if ! sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon; then
+            critical "Nix installation failed — install it manually, then run: just nix-switch juan@macbook"
+            return 1
+        fi
+    fi
+    if [ -f /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh ]; then
+        # shellcheck disable=SC1091
+        . /nix/var/nix/profiles/default/etc/profile.d/nix-daemon.sh
+    fi
+    if ! command -v nix &>/dev/null; then
+        critical "Nix unavailable — install it manually"
+        return 1
+    fi
+    nix_config="${NIX_CONFIG:-}"
+    case "$nix_config" in
+        *"experimental-features"*) ;;
+        *) nix_config="${nix_config}
+experimental-features = nix-command flakes" ;;
+    esac
+    export NIX_CONFIG="$nix_config"
+
+    bootstrap_paths=""
+    for tool in git age sops just mas; do
+        tool_paths=""
+        if outs=$(nix build --no-link --print-out-paths "nixpkgs#$tool" 2>/dev/null); then
+            while IFS= read -r out; do
+                if [ -n "$out" ] && [ -d "$out/bin" ]; then
+                    tool_paths="${tool_paths:+$tool_paths:}$out/bin"
+                fi
+            done <<< "$outs"
+        fi
+        if [ -n "$tool_paths" ]; then
+            bootstrap_paths="${bootstrap_paths:+$bootstrap_paths:}$tool_paths"
+        else
+            warn "Could not fetch Nix bootstrap tool: $tool"
+        fi
+    done
+    if [ -n "$bootstrap_paths" ]; then
+        PATH="$bootstrap_paths:$PATH"
+        export PATH
+    fi
+    NIX_BOOTSTRAP_READY=1
+}
+
 # ─────────────────────────────────────────────────────────────────
 # Sudo — ask upfront, keep alive for the whole run.
 # brew bundle and macos defaults both need it.
@@ -103,8 +156,15 @@ if [ "$OS" = "Darwin" ]; then
         eval "$(/usr/local/bin/brew shellenv)"
     fi
 
-    info "Installing core prerequisites (git, age, sops, mas)..."
-    brew install git age sops mas 2>/dev/null || brew install git age sops mas
+    # Nix owns the bootstrap tools; Homebrew is only for the GUI casks. When
+    # Home Manager is deliberately skipped, keep the brew path so an opt-out
+    # bootstrap still has git/age/sops/mas.
+    if [ "${SKIP_NIX_HOME:-0}" = "1" ] || [ "${INSTALL_NIX_HOME:-1}" = "0" ]; then
+        info "Installing core prerequisites (git, age, sops, mas)..."
+        brew install git age sops mas 2>/dev/null || brew install git age sops mas
+    else
+        ensure_nix_darwin
+    fi
 fi
 
 step "2/9 — Enable git hooks"
@@ -129,6 +189,7 @@ git config filter.strip-pi-machine-config.smudge cat
 step "3/9 — Age key (for secret decryption)"
 
 AGE_KEY="$HOME/.config/sops/age/keys.txt"
+DARWIN_SYSTEM_ACTIVATED=0
 if command -v age-keygen &>/dev/null && [ ! -f "$AGE_KEY" ]; then
     echo ""
     echo "   No age key found at $AGE_KEY"
@@ -323,9 +384,7 @@ else
     if ! command -v nix &>/dev/null; then
         case "$OS" in
             Darwin)
-                info "Installing Nix (multi-user daemon)..."
-                sh <(curl --proto '=https' --tlsv1.2 -L https://nixos.org/nix/install) --daemon || \
-                    critical "Nix installation failed — install it manually, then run: just nix-switch juan@macbook"
+                ensure_nix_darwin
                 ;;
             Linux)
                 if command -v pacman &>/dev/null; then
@@ -364,9 +423,18 @@ else
             *) nix_config="${nix_config}
 experimental-features = nix-command flakes" ;;
         esac
-        info "Activating Home Manager profile: $profile"
-        if ! NIX_CONFIG="$nix_config" just nix-switch "$profile"; then
-            critical "Home Manager activation failed — run manually: just nix-switch $profile"
+        if [ "$OS" = "Darwin" ] && [ "$profile" = "juan@macbook" ]; then
+            info "Activating nix-darwin + Home Manager profile: $profile"
+            if just darwin-switch; then
+                DARWIN_SYSTEM_ACTIVATED=1
+            else
+                critical "nix-darwin activation failed — run manually: just darwin-switch"
+            fi
+        else
+            info "Activating Home Manager profile: $profile"
+            if ! NIX_CONFIG="$nix_config" just nix-switch "$profile"; then
+                critical "Home Manager activation failed — run manually: just nix-switch $profile"
+            fi
         fi
         # Home Manager cannot update this shell's parent environment. Put the
         # activated CLI profile first so the remaining bootstrap steps use Nix
@@ -380,7 +448,10 @@ fi
 
 step "8/9 — macOS system defaults"
 
-if [ "$OS" = "Darwin" ] && [ "${SKIP_MACOS_DEFAULTS:-0}" != "1" ] && [ -x ./macos/defaults.sh ]; then
+# macbook gets these declaratively from nix-darwin (DARWIN_SYSTEM_ACTIVATED).
+# The script remains only as the SKIP_NIX_HOME / failed-switch fallback.
+if [ "$OS" = "Darwin" ] && [ "${SKIP_MACOS_DEFAULTS:-0}" != "1" ] \
+    && [ "${DARWIN_SYSTEM_ACTIVATED:-0}" != "1" ] && [ -x ./macos/defaults.sh ]; then
     ./macos/defaults.sh || warn "macOS defaults step had issues"
 fi
 

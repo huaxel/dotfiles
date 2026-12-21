@@ -10,26 +10,14 @@ tap "kitlangton/tap"
 tap "steipete/tap"
 
 # ─── Formulae ──────────────────────────────────────────────────────────────
-# Common CLI tools are Home Manager-owned; only macOS/runtime-specific tools
-# and bootstrap prerequisites remain here. A tool listed in both places is a
-# duplicate version, not a fallback: in an interactive zsh `/opt/homebrew/bin`
-# precedes `~/.nix-profile/bin`, so the brew copy wins. That is why the 74
-# migrated tools had their brew formulae removed rather than merely shadowed.
-# The brew lines left are bootstrap prerequisites (age/git/sops) or tools Nix
-# cannot supply. Portable CLI additions belong in home/common.nix; macOS-only
-# ones in home/darwin-packages.nix.
-brew "age" # bootstrap prerequisite for sops-nix secrets
-brew "colima" # docker runtime; nix's colima would have to adopt the existing VM
-brew "gnupg"
-brew "git"
-brew "gnu-typist"
-brew "hf"
-brew "julia"
-brew "php"
-brew "php@8.3"
-brew "qemu"
-brew "sops"
-brew "weasyprint"
+# No formulae remain. All CLI tools (including bootstrap tools git, age, sops,
+# just, mas) are Nix-owned; Homebrew installs GUI casks and `mas` installs App
+# Store entries. A tool listed in both places is a duplicate version, not a
+# fallback: in an interactive zsh `/opt/homebrew/bin` precedes
+# `~/.nix-profile/bin`, so the brew copy wins. That is why the 83 migrated
+# tools had their brew formulae removed rather than merely shadowed. Portable
+# CLI additions belong in home/common.nix; macOS-only ones in
+# home/darwin-packages.nix.
 
 # ─── Casks ─────────────────────────────────────────────────────────────────
 # Antigravity's CLI is not here. The cask was installed on 15 July and its
@@ -46,7 +34,6 @@ cask "codex"
 cask "codexbar"
 cask "copilot-cli"
 cask "discord"
-cask "font-symbols-only-nerd-font"
 cask "google-chrome"
 cask "hex"
 cask "iptvnator"

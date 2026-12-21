@@ -6,12 +6,14 @@ repository. Native Windows configuration is handled by platform scripts.
 ## Current setup
 
 See [Hosts](hosts.md) for the active profiles and when to use standalone
-Home Manager versus system-integrated activation.
+Home Manager versus system-integrated activation. The ongoing goal of moving
+the Mac further into Nix, including upstream blockers and the incremental
+backlog, is tracked in [Darwin Nix goal](darwin-nix-goal.md).
 
-On macOS, Home Manager owns the reproducible CLI baseline, including the 75
+On macOS, Home Manager owns the reproducible CLI baseline, including the 83
 portable tools in `home/darwin-packages.nix`. The Brewfile keeps Homebrew for
-GUI applications (casks), macOS-integrated/runtime-specific formulae, and
-bootstrap prerequisites (`age`, `git`, `sops`): 16 formulae and 38 casks.
+GUI applications (casks) only: no formulae, 34 casks plus 3 App Store entries;
+bootstrap tools come from Nix.
 Duplicate CLI formulae should not be added back to the Brewfile — not because
 Nix shadows them, but because it does not: in an interactive zsh
 `/opt/homebrew/bin` precedes `~/.nix-profile/bin`, so a leftover brew copy
@@ -84,7 +86,8 @@ resets the Accessibility and Screen Recording grants macOS keys to it, so a
 moved app must be one nixpkgs does not have to modify.
 
 `just check-nix` evaluates the flake for all platforms and builds only the
-standalone Home Manager profiles native to the machine running the check.
+standalone Home Manager profiles native to the machine running the check
+(plus, on aarch64-darwin, the `darwinConfigurations.macbook` system closure).
 For example, ARM Linux checks `juan@liedelpi`. No host is activated. `just ci`
 includes this check.
 

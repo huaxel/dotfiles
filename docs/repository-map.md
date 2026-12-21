@@ -15,6 +15,9 @@ Keep deployment paths stable; organize new material under the matching area belo
 - `nixos-wsl/` — the system modules for `nixosConfigurations.nixos-wsl`.
   The flake pins the WSL module and integrates `home/nixos-wsl.nix`.
   See [Hosts](hosts.md) for builds, switches, and rollback.
+- `darwin/` — nix-darwin system modules for `darwinConfigurations.macbook`
+  (currently the `macos/defaults.sh` port). See
+  [Darwin Nix goal](darwin-nix-goal.md).
 - `config/` — shared Unix application configuration deployed to `~/.config`
   (includes `config/nushell/` — env.nu/config.nu/login.nu for the Nushell
   shell, managed with `just nushell-setup` / `just nu-health`).
@@ -96,7 +99,8 @@ Keep deployment paths stable; organize new material under the matching area belo
 
 - `README.md` — installation, workstation bootstrap, backup/restore, and secrets guide.
 - Homelab operations and machine inventory — private `huaxel/homelab` repository.
-- `docs/` — host inventory, migration runbooks, browser handoff, and
+- `docs/` — host inventory, migration runbooks, browser handoff, the
+  [Darwin Nix goal](darwin-nix-goal.md) backlog, and
   [`pi-sessions.md`](pi-sessions.md) (the canonical Pi session tree across machines).
 
 ## Local-only directories

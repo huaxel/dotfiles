@@ -1,9 +1,17 @@
-{ config, lib, ... }:
+{ config, lib, pkgs, ... }:
 
 {
   imports = [ ./darwin-packages.nix ./rex.nix ./llama-cpp.nix ];
 
   home.username = "juanbenjumea";
+
+  # Home Manager manages gpg-agent through launchd on Darwin. Replaces the
+  # Homebrew gnupg formula; see docs/darwin-nix-goal.md (W2/W6).
+  services.gpg-agent = {
+    enable = true;
+    pinentry.package = pkgs.pinentry_mac;
+  };
+
   home.homeDirectory = "/Users/juanbenjumea";
 
   # sops-nix currently bootstraps immediately after an asynchronous bootout.

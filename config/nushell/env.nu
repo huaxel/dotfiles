@@ -57,7 +57,10 @@ $env.PATH = (
 if $nu.os-info.name == "macos" {
     # Keep Home Manager's CLI profile first; Homebrew is for GUI and
     # macOS-integrated tools that are not provided by the profile.
+    # nix-darwin exposes system tools (including darwin-rebuild) here. Keep it
+    # before Homebrew so system profile commands win over stray brew copies.
     $env.PATH = ($env.PATH | append [
+        "/run/current-system/sw/bin"
         "/opt/homebrew/bin"
         "/opt/homebrew/sbin"
         "/opt/local/bin"

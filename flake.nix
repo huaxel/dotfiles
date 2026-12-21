@@ -13,6 +13,14 @@
       inputs.nixpkgs.follows = "nixpkgs";
     };
 
+    # System layer for the Mac: system.defaults, Homebrew/MAS state, launchd.
+    # Home Manager still owns the user environment; this only adds the macOS
+    # system half on top of the existing standalone profile.
+    nix-darwin = {
+      url = "github:nix-darwin/nix-darwin";
+      inputs.nixpkgs.follows = "nixpkgs";
+    };
+
     sops-nix = {
       url = "github:Mic92/sops-nix";
       inputs.nixpkgs.follows = "nixpkgs";
@@ -34,7 +42,7 @@
     rex.url = "https://pkgs.superlogical.com/rex/nix/preview.tar.gz";
   };
 
-  outputs = { self, nixpkgs, nixos-wsl, home-manager, sops-nix, nixgl, noctalia, rex, ... }:
+  outputs = { self, nixpkgs, nixos-wsl, home-manager, sops-nix, nixgl, noctalia, rex, nix-darwin, ... }:
     let
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
 
@@ -166,14 +174,22 @@
       legacyPackages.x86_64-linux.nixVulkanIntel =
         nixgl.packages.x86_64-linux.nixVulkanIntel;
 
-      apps = nixpkgs.lib.genAttrs systems (system: {
-        home-manager = {
-          type = "app";
-          program = "${home-manager.packages.${system}.default}/bin/home-manager";
-          meta.description = "Locked Home Manager activation tool";
-        };
-        ansible-playbook = mkAnsiblePlaybookApp system;
-      });
+      apps = nixpkgs.lib.genAttrs systems (system:
+        {
+          home-manager = {
+            type = "app";
+            program = "${home-manager.packages.${system}.default}/bin/home-manager";
+            meta.description = "Locked Home Manager activation tool";
+          };
+          ansible-playbook = mkAnsiblePlaybookApp system;
+        }
+        // nixpkgs.lib.optionalAttrs (builtins.elem system [ "aarch64-darwin" "x86_64-darwin" ]) {
+          darwin-rebuild = {
+            type = "app";
+            program = "${nix-darwin.packages.${system}.darwin-rebuild}/bin/darwin-rebuild";
+            meta.description = "Locked nix-darwin rebuild tool";
+          };
+        });
 
       # Locked tooling for both CI variants. `just ci-public` validates
       # encrypted SOPS metadata without decrypting or needing an age key.
@@ -215,12 +231,19 @@
       });
 
       # Publish the activation packages themselves, not extra test derivations.
+      # Also build the macbook nix-darwin system closure on Darwin so `just ci`
+      # catches a broken darwinConfigurations.macbook before activation.
       checks = let
         homes = self.homeConfigurations;
         bySystem = builtins.groupBy (name: homes.${name}.pkgs.stdenv.hostPlatform.system)
           (builtins.attrNames homes);
-      in builtins.mapAttrs (_: names:
-        nixpkgs.lib.genAttrs names (name: homes.${name}.activationPackage)) bySystem;
+        homeChecks = builtins.mapAttrs (_: names:
+          nixpkgs.lib.genAttrs names (name: homes.${name}.activationPackage)) bySystem;
+      in homeChecks // {
+        aarch64-darwin = (homeChecks.aarch64-darwin or { }) // {
+          macbook-system = self.darwinConfigurations.macbook.system;
+        };
+      };
 
       homeConfigurations = {
         "juan@framearch" = mkHome {
@@ -263,6 +286,46 @@
       # Manager profile above with the two switches that only apply when NixOS
       # owns the system services (see nixos/framearch/home-juan.nix).
       nixosConfigurations.framearch = mkFramearchSystem [ ];
+
+      # macOS system layer. The standalone juan@macbook profile above remains
+      # the active user environment until this is activated deliberately with
+      # darwin-rebuild; see docs/darwin-nix-goal.md (W1). `nix.enable` stays off
+      # so the existing scripted-installer Nix on the encrypted APFS volume and
+      # its daemon keep running untouched; nix-darwin only owns the macOS
+      # system half.
+      darwinConfigurations.macbook = nix-darwin.lib.darwinSystem {
+        system = "aarch64-darwin";
+        modules = [
+          ./darwin/macbook.nix
+          home-manager.darwinModules.home-manager
+          {
+            system.stateVersion = 7;
+            system.primaryUser = "juanbenjumea";
+            users.users.juanbenjumea.home = "/Users/juanbenjumea";
+            nix.enable = false;
+            nixpkgs.config.allowUnfree = true;
+            home-manager.useGlobalPkgs = true;
+            # Keep the standalone-style ~/.nix-profile layout: the login shell
+            # and config/nushell/env.nu point there. useUserPackages = true moves
+            # packages to /etc/profiles/per-user/$USER, which nushell does not
+            # source from /etc/zshenv.
+            home-manager.useUserPackages = false;
+            home-manager.backupFileExtension = "hm-backup";
+            home-manager.extraSpecialArgs = {
+              noctaliaPackage = null;
+              nixGLIntelPackage = null;
+            };
+            home-manager.users.juanbenjumea = {
+              imports = [
+                sops-nix.homeManagerModules.sops
+                ./home/common.nix
+                ./home/macbook.nix
+              ];
+              home.file.".config/host-profile".text = "juan@macbook\n";
+            };
+          }
+        ];
+      };
 
       # Use the same rolling nixpkgs snapshot for WSL and Home Manager.
       nixosConfigurations.nixos-wsl = nixpkgs.lib.nixosSystem {

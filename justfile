@@ -818,6 +818,28 @@ nixos-switch host="":
     fi
     exec sudo nixos-rebuild switch --flake "{{dotfiles-dir}}#$host"
 
+# Build the macbook nix-darwin system without activating it.
+darwin-build:
+    nix build "{{dotfiles-dir}}#darwinConfigurations.macbook.system" --no-link -L
+
+# Build and activate the macbook nix-darwin system (requires sudo).
+# First activation works before darwin-rebuild is on PATH.
+darwin-switch:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    if [[ "$(uname -s)" != Darwin ]]; then
+        echo "❌ darwin-switch is macOS only." >&2
+        exit 1
+    fi
+    if ! git diff --quiet HEAD --; then
+        echo "⚠️  Uncommitted changes: nix-darwin uses working-tree contents of Git-selected files." >&2
+    fi
+    # sudo starts a root shell where nix-command/flakes are disabled by default;
+    # NIX_CONFIG propagates them to the darwin-rebuild child as well. -H avoids
+    # Nix's "$HOME is not owned by you" warning when sudo preserves the caller's HOME.
+    exec sudo -H env NIX_CONFIG="experimental-features = nix-command flakes" \
+      nix run "{{dotfiles-dir}}#darwin-rebuild" -- switch --flake "{{dotfiles-dir}}#macbook"
+
 # Stage the ephemeral runner's two artifacts and install them root-only.
 # Both are public upstream files; their pins are checked before and after the
 # install, and the staged copies are reused so a retry costs nothing. Only the

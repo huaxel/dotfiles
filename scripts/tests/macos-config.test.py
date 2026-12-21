@@ -21,8 +21,8 @@ def require(condition: bool, message: str) -> None:
 brewfile = read("config/Brewfile")
 formulae = re.findall(r'^brew "([^"]+)"', brewfile, re.MULTILINE)
 casks = re.findall(r'^cask "([^"]+)"', brewfile, re.MULTILINE)
-require(bool(formulae), "Brewfile declares no formulae")
 require(len(formulae) == len(set(formulae)), "Brewfile contains duplicate formulae")
+require(bool(casks), "Brewfile declares no casks")
 require(len(casks) == len(set(casks)), "Brewfile contains duplicate casks")
 require('cask "tailscale-app"' in brewfile, "Tailscale app is missing")
 require('brew "tailscale"' not in brewfile, "Tailscale formula conflicts with the macOS app")
@@ -38,7 +38,7 @@ require("restart_service:" not in brewfile, "Brewfile unexpectedly auto-starts b
 # The comparison is name-based, so a package whose attr and formula differ
 # beyond NIX_NAME_ALIASES escapes it - poppler (attr `poppler-utils`) did, and
 # was a live duplicate for a while."
-BOOTSTRAP_EXCEPTIONS = {"age", "git", "sops"}
+BOOTSTRAP_EXCEPTIONS = set()
 # Brew formula names that differ from the command they install. Static analysis
 # can only see names, so a pair missing here passes unnoticed -- `just doctor`
 # resolves the real command from the Cellar and catches the rest on this host.
@@ -55,6 +55,8 @@ NIX_NAME_ALIASES = {
     "gnused": "gnu-sed",
     "gnumake": "make",
     "bashInteractive": "bash",
+    "huggingface-cli": "hf",
+    "julia-bin": "julia",
     "transmission_4": "transmission-cli",
 }
 
@@ -96,5 +98,50 @@ require("mas account" not in bootstrap, "bootstrap uses the removed mas account 
 require("mas install \"$app_id\"" in bootstrap, "bootstrap does not attempt missing App Store apps")
 require("grep -qx \"$app_id\"" in bootstrap, "App Store app IDs are matched as substrings")
 require('critical "Some Homebrew packages failed' in bootstrap, "failed package provisioning is not reported as incomplete")
+
+# The nix-darwin module carries the same Homebrew/MAS state until activation
+# replaces bootstrap's `brew bundle`. Fail early when the two drift apart.
+darwin = read("darwin/macbook.nix")
+homebrew_block = re.search(r"homebrew\s*=\s*\{(?P<body>.*?)\n  \};", darwin, re.S)
+require(homebrew_block is not None, "darwin/macbook.nix has no homebrew block")
+assert homebrew_block is not None
+
+
+def list_block(name: str) -> str:
+    match = re.search(rf"{name}\s*=\s*\[(?P<body>.*?)\];", homebrew_block.group("body"), re.S)
+    require(match is not None, f"darwin/macbook.nix homebrew.{name} is missing")
+    assert match is not None
+    return match.group("body")
+
+
+def list_items(body: str, *, allow_attrs: bool = False) -> list[str]:
+    items = []
+    for line in body.splitlines():
+        line = line.split("#", 1)[0].strip()
+        match = re.fullmatch(r'"([^"]+)"', line)
+        if match:
+            items.append(match.group(1))
+            continue
+        if allow_attrs:
+            match = re.search(r'name\s*=\s*"([^"]+)"', line)
+            if match:
+                items.append(match.group(1))
+    return items
+
+
+mas_block = re.search(r"masApps\s*=\s*\{(?P<body>.*?)\};", homebrew_block.group("body"), re.S)
+require(mas_block is not None, "darwin/macbook.nix homebrew.masApps is missing")
+assert mas_block is not None
+brew_taps = re.findall(r'^tap "([^"]+)"', brewfile, re.MULTILINE)
+darwin_mas = {}
+for line in mas_block.group("body").splitlines():
+    line = line.split("#", 1)[0].strip()
+    match = re.fullmatch(r'"([^"]+)"\s*=\s*(\d+);', line)
+    if match:
+        darwin_mas[match.group(1)] = int(match.group(2))
+brew_mas = {name: int(app_id) for name, app_id in re.findall(r'^mas "([^"]+)", id: (\d+)', brewfile, re.MULTILINE)}
+require(list_items(list_block("taps"), allow_attrs=True) == brew_taps, "darwin/macbook.nix homebrew taps drifted from Brewfile")
+require(list_items(list_block("casks")) == casks, "darwin/macbook.nix homebrew casks drifted from Brewfile")
+require(darwin_mas == brew_mas, "darwin/macbook.nix homebrew masApps drifted from Brewfile")
 
 print("macOS static checks passed")

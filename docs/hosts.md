@@ -93,8 +93,11 @@ as Framearch's CachyOS boot or macOS.
   WSL disables managed sparse mode without `--allow-unsafe`, which needs no
   action here: the VHDX is already sparse and the root mount carries
   `discard`, so the trim alone returns the blocks to Windows.
-- **macbook** keeps Homebrew for GUI/macOS-integrated tools only (no CLI
-  duplicates of the Nix profile). sops-nix needs the launchd
+- **macbook** runs the nix-darwin system layer (`darwinConfigurations.macbook`,
+  active as a system generation; update with `just darwin-switch`) plus Home
+  Manager. Homebrew is for GUI/macOS-integrated casks only (no CLI duplicates
+  of the Nix profile); Home Manager keeps the standalone `~/.nix-profile`
+  layout (`useUserPackages = false`). sops-nix needs the launchd
   bootout-then-bootstrap workaround in `home/macbook.nix`.
 - **liedelpi** deliberately skips `linux-desktop.nix` (headless). Home-server
   deploy target for `just register-project` / `just deploy-server`.
