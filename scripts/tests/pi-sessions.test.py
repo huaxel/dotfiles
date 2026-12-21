@@ -495,6 +495,87 @@ class PiSessionFleetTests(unittest.TestCase):
         self.assertIn("would relink legacy sessions", result.stdout)
         self.assertIn("hosts ok", result.stdout)
 
+class StagedMergeTests(unittest.TestCase):
+    """Exercise the staged path with Rex stubbed, since it is the destructive one."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.base = Path(self.temp.name)
+        self.hub = self.base / "hub"
+        self.remote = self.base / "remote"
+        self.hub.mkdir()
+        self.remote.mkdir()
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("pi_sessions_sync_all_staged", SYNC_ALL)
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
+        self.pushed = []
+        self.fetched = []
+        # Retrofit the fetched files onto the real filesystem, which is what
+        # rex cp does on a real host.
+        self.module.rex_manifest = lambda url, path, name: dict(self.manifest)
+        self.module.rex_copy_files = self.fake_copy
+        self.module.rex_push_files = self.fake_push
+        self.module.rex_lineage = lambda host, script: "linked 0 path(s), 0 already present"
+
+    def fake_copy(self, url, remote_root, rels, dest_root, name):
+        for rel in rels:
+            self.fetched.append(rel)
+            target = dest_root / rel
+            target.parent.mkdir(parents=True, exist_ok=True)
+            target.write_bytes((self.remote / rel).read_bytes())
+        return len(rels)
+
+    def fake_push(self, url, remote_root, rels, hub_root, name):
+        self.pushed.extend(rels)
+        return len(rels)
+
+    def merge(self, push_back=True):
+        host = {"name": "fake-rex", "kind": "rex", "target": "https://fake", "path": str(self.remote)}
+        with mock.patch.dict(os.environ, {"PATH": f"{self.base}:{os.environ['PATH']}"}):
+            return self.module.merge_staged(host, str(self.hub), True, str(self.hub), 1,
+                                            SYNC, LINK, LINEAGE, push_back, False, False, 0)
+
+    def test_fetches_what_the_hub_lacks_and_never_truncates_the_replica(self):
+        name = "2026-01-02T00-00-00-000Z_01a0e97b-301d-76da-8285-7929e713dacb.jsonl"
+        diverged = "2026-01-01T00-00-00-000Z_01a0e97a-301d-76da-8285-7929e713dacb.jsonl"
+        body = b'{"type":"session","version":3,"id":"01a0e97b-301d-76da-8285-7929e713dacb"}\n'
+        write(self.remote / name, body)
+        # Genuinely diverged: the replica holds more bytes that are not a prefix of
+        # the hub's copy, so the merge keeps the hub canonical and preserves the
+        # replica's content beside it. The replica's own file must then be left as
+        # it is: rex cp cannot merge, so pushing the shorter copy would lose it.
+        write(self.remote / diverged, b"y" * 200)
+        write(self.hub / diverged, b"x" * 150)
+        # The replica copy is older than the hub's, which is the state that used to
+        # select it for overwrite.
+        self.manifest = {name: (len(body), 1.0), diverged: (200, time.time() - 100)}
+
+        summary = self.merge()
+
+        self.assertIn(name, self.fetched)
+        self.assertIn(diverged, self.fetched)
+        # The replica's diverged bytes survive as a conflict copy on the hub.
+        conflicts = sorted(p.name for p in self.hub.iterdir() if ".conflict-" in p.name)
+        self.assertEqual(len(conflicts), 1)
+        self.assertEqual((self.hub / conflicts[0]).read_bytes(), b"y" * 200)
+        # And the replica keeps its own 200 bytes: not rewritten with 150.
+        self.assertNotIn(diverged, self.pushed)
+        self.assertIn("diverged", summary)
+        self.assertIn("lineage", summary)
+
+    def test_push_back_is_skipped_unless_asked_for(self):
+        name = "2026-01-02T00-00-00-000Z_01a0e97b-301d-76da-8285-7929e713dacb.jsonl"
+        body = b'{"type":"session","version":3,"id":"01a0e97b-301d-76da-8285-7929e713dacb"}\n'
+        write(self.remote / name, body)
+        self.manifest = {name: (len(body), 1.0)}
+
+        self.merge(push_back=False)
+
+        self.assertEqual(self.pushed, [])
+
+
 class LockStealTests(unittest.TestCase):
     def setUp(self):
         self.temp = tempfile.TemporaryDirectory()
