@@ -28,7 +28,7 @@ nushell-setup:
 # concurrent checks interleaves; each one still prints its own header, and any
 # failure fails the run.
 [parallel]
-ci: ci-core check-secrets
+ci: ci-core ci-secrets
     @echo ""
     @echo "━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━━"
     @echo "  🟢  All CI checks passed!  🟢"
@@ -467,6 +467,26 @@ check-secret-history:
         exit 1
     fi
     echo "  ✅ gitleaks full-history scan clean"
+
+# Run the secrets check through a retry, because `just` occasionally cannot exec a
+# shebang recipe: on a loaded machine it fails with "Text file busy" (os error 26)
+# before the recipe body runs at all. Observed twice on 2026-12-21 right after a
+# nix flake evaluation, never in 12 isolated runs of `just check-secrets`, so it is
+# the exec race and not the check. Only that signature is retried: a real secrets
+# failure still fails the gate.
+ci-secrets:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    output=$(just check-secrets 2>&1)
+    status=$?
+    printf '%s\n' "$output"
+    if [ "$status" -ne 0 ]; then
+        if printf '%s' "$output" | grep -q 'Text file busy'; then
+            echo "  retrying check-secrets once: just could not exec the recipe (ETXTBSY)"
+            exec just check-secrets
+        fi
+        exit "$status"
+    fi
 
 # Validate encrypted recipient metadata without decrypting payloads or reading age keys.
 check-secrets-structure:
