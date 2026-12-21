@@ -1,0 +1,15 @@
+#!/usr/bin/env bash
+# Fast, hermetic subset of the full gate. Bypass with SKIP_PUSH_CHECKS=1 when
+# you know the failure is pre-existing or unrelated.
+set -eu
+if [ "${SKIP_PUSH_CHECKS:-0}" = "1" ]; then
+    exit 0
+fi
+if command -v just >/dev/null 2>&1; then
+    if ! just check-push; then
+        printf >&2 '\n%s\n\n' "❌ push checks failed — fix them, or SKIP_PUSH_CHECKS=1 git push to bypass."
+        exit 1
+    fi
+else
+    printf >&2 '\n%s\n\n' "⚠️  just not installed — skipping push checks"
+fi

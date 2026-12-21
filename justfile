@@ -213,7 +213,7 @@ check-sh:
         if shellcheck -x -s bash "$f" 2>/dev/null; then echo ok; else echo "FAIL $f"; fi
     }
     export -f check_one
-    if ! git ls-files -z -- '*.sh' '*.bash' .githooks/pre-commit bin/pi bin/qmd bin/codex-rex |
+    if ! git ls-files -z -- '*.sh' '*.bash' .githooks/pre-commit .githooks/pre-push bin/pi bin/qmd bin/codex-rex |
         xargs -0 -P "${CHECK_SH_JOBS:-8}" -n1 bash -c 'check_one "${1:-}"' _ >"$tmp/results"; then
         echo "  ❌ could not run shell checks"
         exit 1
@@ -680,6 +680,12 @@ nu-health:
 
 # ──────────── Pre-commit ────────────
 
+# No network, no secrets, no nix/wsl/macOS: the fast subset of `just ci`.
+# Keep it under about two minutes, or people will bypass it.
+# Runs on every push via .githooks/pre-push.
+check-push: check-precommit check-sh check-ts test-pi-extensions check-windows check-skills
+    @echo "  ✅ push checks passed"
+
 # Fast checks that run on every commit (must be <1s)
 check-precommit:
     #!/usr/bin/env bash
@@ -695,7 +701,7 @@ check-precommit:
             printf '%s\n' "$diagnostics" | sed 's/^/    /'
             errors=$((errors + 1))
         fi
-    done < <(git diff --cached --name-only -z --diff-filter=ACMR -- '*.sh' '*.bash' .githooks/pre-commit)
+    done < <(git diff --cached --name-only -z --diff-filter=ACMR -- '*.sh' '*.bash' .githooks/pre-commit .githooks/pre-push)
     # 2. Check no staged unencrypted secrets (deletions are fine: removing a
     # sidecar or stray plaintext from the index is the cleanup path)
     staged_secrets=$(git diff --cached --name-only --diff-filter=ACM -- 'secrets/*' 2>/dev/null | grep -v '\.enc$' | grep -v '\.gitkeep' | grep -v 'README.md' || true)
