@@ -130,7 +130,12 @@ header id keeps the name and the other is linked as
   2026-05-26 and 2026-11-20, byte-identical on acerpepe, with no earlier copy in
   any restic snapshot of the one sampled. The damage predates the sync work and is
   filesystem-level, so the audit is the thing that surfaces it rather than the sync.
-  Nothing is deleted: a damaged file is still a file, and `/resume` is what decides.
+  Nothing is deleted: a damaged file is still a file.
+- Those files are inert rather than dangerous: `SessionManager.listAll` skips a
+  file whose header does not parse and returns the rest (verified against all 90,
+  which list as zero sessions with no error). So they cost the sessions they held
+  and 136 MB, and they do not disturb `/resume`. Quarantining them is tidiness, not
+  a fix.
 - The same report buckets the tree by modification time, which is when a session
   was last appended to, so an old conversation resumed today counts as recent.
   That measures churn rather than age, and churn is what bounds the backup: on
