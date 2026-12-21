@@ -47,9 +47,21 @@ needs_rsync = unittest.skipUnless(HAVE_RSYNC, "rsync is required for session tra
 needs_symlinks = unittest.skipUnless(HAVE_SYMLINKS, "creating symlinks is not permitted on this host")
 
 
+# Sync decides "same file" from (size, mtime) before hashing, which is only
+# sound when two writes do not share a timestamp tick. Filesystems with a
+# coarse tick (4 ms under WSL, 1-2 s on FAT) stamp back-to-back fixture writes
+# alike, so a diverged equal-size pair would be mistaken for one propagated
+# file. Stamp every fixture write with its own increasing mtime instead of
+# trusting the filesystem to tell the writes apart.
+_write_stamp = time.time()
+
+
 def write(path: Path, data: bytes) -> None:
+    global _write_stamp
     path.parent.mkdir(parents=True, exist_ok=True)
     path.write_bytes(data)
+    _write_stamp += 1.0
+    os.utime(path, (_write_stamp, _write_stamp))
 
 
 @needs_rsync
