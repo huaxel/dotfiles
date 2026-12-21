@@ -29,6 +29,7 @@ import tempfile
 import time
 
 from pi_sessions_lib import (DEFAULT_SETTLE_SECONDS, HOSTS, MERGE_TIMEOUT, hub_is_local,
+                             scratch_dir,
                              lineage_summary, local_manifest, needed_from_remote, parse_hub,
                              push_candidates, rex, rex_copy_files, rex_lineage, rex_manifest,
                              rex_push_files, settling_files, ssh_python)
@@ -112,12 +113,46 @@ def stage_tree(host: dict, staged_root: Path, full_stage: bool, hub_here: bool,
     return "staged the whole tree"
 
 
+def replica_is_prefix(host: dict, hub_path: str, rel: str) -> bool:
+    """Whether the replica's copy of `rel` is a prefix of, or equal to, the hub's.
+
+    Overwriting a session that exists on the replica needs proof that the replica
+    holds nothing extra, and the only proof is its bytes. One file is copied down
+    per candidate, and any failure counts as "do not touch it".
+    """
+    hub_file = Path(hub_path) / rel
+    if not hub_file.is_file():
+        return False
+    try:
+        with scratch_dir("pi-prefix-") as scratch:
+            copied = rex_copy_files(host["target"], host["path"], [rel], scratch,
+                                    host["name"], deadline_seconds=300)
+            if not copied:
+                return False
+            replica_file = scratch / rel
+            if not replica_file.is_file():
+                return False
+            if replica_file.stat().st_size > hub_file.stat().st_size:
+                return False
+            with replica_file.open("rb") as mine, hub_file.open("rb") as theirs:
+                while True:
+                    chunk = mine.read(1 << 20)
+                    if not chunk:
+                        return True
+                    if theirs.read(len(chunk)) != chunk:
+                        return False
+    except (SystemExit, OSError, subprocess.TimeoutExpired):
+        return False
+
+
 def push_back_to(host: dict, hub_path: str, settle: int) -> str:
     """Send the replica the sessions it lacks, without rewriting what it has."""
     try:
         remote_manifest = rex_manifest(host["target"], host["path"], host["name"])
         hub_manifest = local_manifest(Path(hub_path))
-        needed, diverged = push_candidates(remote_manifest, hub_manifest, settle)
+        needed, diverged = push_candidates(remote_manifest, hub_manifest, settle,
+                                           verify=lambda rel: replica_is_prefix(
+                                               host, hub_path, rel))
         quiet = len(settling_files(hub_manifest, settle))
         if diverged:
             shown = ", ".join(Path(rel).name for rel in diverged[:3])
@@ -232,9 +267,13 @@ def main(argv: list[str]) -> int:
     hub_here = hub_is_local(hub_is_remote, hub_host, hub_path)
     if not hub_is_remote and not hub_here:
         raise SystemExit(f"local hub not found: {hub_path}")
-    if hub_is_remote and not hub_here and Path(hub_path).is_dir():
-        print(f"   note: {hub_path} exists here but this machine is not {hub_host}; "
-              f"the hub is treated as remote", file=sys.stderr)
+    if hub_is_remote and not hub_here:
+        # Say it every time, and say what it costs: a silent downgrade looks
+        # exactly like a clean run while the hub is never relinked.
+        missing = " (that path does not exist here)" if not Path(hub_path).is_dir() else ""
+        print(f"   note: this machine is not {hub_host}{missing}; the hub is treated as "
+              f"remote, so the hub relink, push-back and incremental staging are skipped",
+              file=sys.stderr)
 
     selected = []
     for host in HOSTS:

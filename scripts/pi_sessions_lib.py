@@ -88,6 +88,9 @@ SYNC_EXCLUDES = (
     ".DS_Store",
     "*.tmp",
     "*.part",
+    # A run killed between renaming a stolen lock aside and deleting it leaves
+    # this behind; without the pattern it would sync to every host forever.
+    ".pi-sessions-sync.lock.stale-*",
     ".pi-sessions-sync.lock",
 )
 
@@ -445,10 +448,19 @@ def rex_manifest(url: str, remote_path: str, name: str) -> dict[str, int]:
 
 
 def rex_copy_files(url: str, remote_root: str, rels: list[str], dest_root: Path,
-                   name: str) -> int:
-    """Copy just these files out of a remote tree, keeping their relative paths."""
+                   name: str, deadline_seconds: int = MERGE_TIMEOUT) -> int:
+    """Copy just these files out of a remote tree, keeping their relative paths.
+
+    The staged copy is idempotent and the hub is locked, so stopping at a total
+    deadline is safe; without one, a first fetch of thousands of files is
+    unbounded per call rather than per file.
+    """
     copied = 0
+    deadline = time.monotonic() + deadline_seconds
     for rel in rels:
+        if time.monotonic() > deadline:
+            raise SystemExit(f"staging {name} exceeded {deadline_seconds}s after {copied} "
+                             f"of {len(rels)} file(s); it resumes on the next run")
         target = dest_root / rel
         target.parent.mkdir(parents=True, exist_ok=True)
         rex("-S", url, "cp", f":{remote_root.rstrip('/')}/{rel}", str(target), timeout=300)
@@ -485,26 +497,44 @@ def hub_is_local(hub_is_remote: bool, hub_host: str, hub_path: str) -> bool:
         return True
     if os.environ.get("PI_SESSIONS_HUB_HERE") == "1":
         return True
-    return hub_host.split(".")[0] == socket.gethostname().split(".")[0]
+    # The hub can be spelled by hostname, by FQDN, by Tailscale name or by its
+    # label in HOSTS, so compare against every name that means this machine.
+    wanted = hub_host.split(".")[0].split(":")[0]
+    names = {socket.gethostname().split(".")[0], socket.getfqdn().split(".")[0]}
+    names |= {name.split(".")[0] for name in (os.environ.get("PI_SESSIONS_HUB_NAMES") or "").split(",") if name}
+    if wanted in {"localhost", "127", "127.0.0.1", "::1"}:
+        return True
+    return wanted in names
 
 
 def push_candidates(replica: dict[str, tuple[int, float]], hub: dict[str, tuple[int, float]],
-                    settle: int = 0, now: float | None = None) -> tuple[list[str], list[str]]:
-    """Files to send a replica, and files held back because the replica has more.
+                    settle: int = 0, now: float | None = None,
+                    verify=None) -> tuple[list[str], list[str]]:
+    """Files to send a replica, and files held back because the replica differs.
 
-    The sync rule is that the longer copy wins, so a replica holding more bytes
-    than the hub must not be overwritten: `rex cp` is a whole-file copy with no
-    conflict handling, and replacing a diverged replica session would lose the
-    part only it has. Those are reported instead, for a human to merge.
+    The sync rule is that the longer copy wins, but `rex cp` is a whole-file copy
+    with no conflict handling, so a file the replica already has may only be
+    replaced once its bytes are known to be a prefix of the hub's. A replica copy
+    that is shorter *and* diverged is the case the fetch rule deliberately never
+    brings up, so without this check the hub's copy would silently replace bytes
+    that exist nowhere else.
+
+    `verify(rel)` is the caller's content check: True means the replica's copy is
+    a prefix of the hub's (or identical). Without it every differing file is held
+    back and reported, because a guess is not good enough to overwrite a session.
     """
     needed = []
     diverged = []
     for rel in needed_from_remote(replica, hub, settle, now):
         known = replica.get(rel)
         incoming = hub.get(rel)
-        if known is not None and incoming is not None and known[0] > incoming[0]:
-            diverged.append(rel)
-            continue
+        if known is not None:
+            if incoming is None:
+                continue
+            differs = known[0] != incoming[0] or known[1] != incoming[1]
+            if differs and (verify is None or not verify(rel)):
+                diverged.append(rel)
+                continue
         needed.append(rel)
     return needed, diverged
 
@@ -518,8 +548,13 @@ def lineage_summary(text: str) -> str:
     return "no lineage output"
 
 
-def rex_lineage(host: dict, script_path: Path) -> str:
-    """Repair parentSession links on a Rex host and report what it did."""
+def rex_lineage(host: dict, script_path: Path, deadline_seconds: int = MERGE_TIMEOUT) -> str:
+    """Repair parentSession links on a Rex host and report what it did.
+
+    The pass stats and opens every session twice, and nixos-wsl serves them from a
+    Windows-backed filesystem, so the probe deadline would kill it mid-apply and
+    leave half the links made.
+    """
     name = host["name"]
     url = host["target"]
     remote_script = f"/tmp/pi-sessions-lineage-{name}.py"
@@ -531,7 +566,7 @@ def rex_lineage(host: dict, script_path: Path) -> str:
         rex("-S", url, "cp", str(script_path), f":{remote_script}", timeout=60)
         session_id = rex_session(url, f"pi-lineage-{name}-{os.getpid()}", command)
         try:
-            text = rex_collect(url, remote_report, local_copy)
+            text = rex_collect(url, remote_report, local_copy, deadline_seconds)
         finally:
             rex_kill(url, session_id)
     return lineage_summary(text)

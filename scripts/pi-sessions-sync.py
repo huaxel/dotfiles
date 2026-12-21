@@ -49,6 +49,7 @@ EXCLUDE_GLOBS = (
     "*.tmp",
     "*.part",
     LOCK_NAME,
+    LOCK_NAME + ".stale-*",
 )
 SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=15"]
 CHUNK_SIZE = 1024 * 1024
@@ -206,6 +207,10 @@ elif REQUEST["op"] == "lock":
             aside = lock.with_name(f"{lock.name}.stale-{os.getpid()}-{time.time_ns()}")
             try:
                 os.rename(lock, aside)
+                taken_age = time.time() - aside.stat().st_mtime
+                if taken_age <= REQUEST["stale_seconds"] and not REQUEST["force"]:
+                    os.rename(aside, lock)
+                    raise FileExistsError
                 os.unlink(aside)
                 fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
             except OSError:
@@ -288,19 +293,34 @@ def local_lock_status(path: Path) -> dict:
     return {"held": True, "holder": holder, "age": age}
 
 
-def steal_lock(path: Path, info: str) -> bool:
+def steal_lock(path: Path, info: str, stale_seconds: int, force: bool = False) -> bool:
     """Take an expired lock, so that only one run of many can win.
 
     Writing the lock file again cannot be atomic: two runs that both judged it
     expired would both write and both believe they hold it. Renaming it aside is
-    atomic, so exactly one racer moves it; the loser finds no source and backs
-    off instead of merging concurrently with the winner.
+    atomic, so only one racer can move a given lock; the loser finds no source.
+
+    The age is then re-read from the file that was moved, because a racer may
+    have judged the lock stale before another run replaced it: in that case the
+    file just taken aside is the winner's fresh lock, and it is put back rather
+    than stolen a second time.
     """
     aside = path.with_name(f"{path.name}.stale-{os.getpid()}-{time.time_ns()}")
     try:
         os.rename(path, aside)
     except OSError:
         return False
+    if not force:
+        try:
+            taken_age = time.time() - aside.stat().st_mtime
+        except OSError:
+            taken_age = 0
+        if taken_age <= stale_seconds:
+            try:
+                os.rename(aside, path)
+            except OSError:
+                pass
+            return False
     try:
         os.unlink(aside)
     except OSError:
@@ -321,7 +341,7 @@ def local_lock_acquire(path: Path, info: str, stale_seconds: int, force: bool) -
         status = local_lock_status(path)
         age = status.get("age", 0)
         if force or age > stale_seconds:
-            if steal_lock(path, info):
+            if steal_lock(path, info, stale_seconds, force):
                 return {"acquired": True, "stale": age > stale_seconds and not force}
             return {"acquired": False, "holder": "another run took the stale lock", "age": age}
         return {"acquired": False, "holder": status.get("holder", ""), "age": age}
@@ -463,7 +483,8 @@ def main(argv: list[str]) -> int:
                         help="only send files to the hub; never copy hub-only files down "
                              "(a conflict still restores the hub copy of that one path)")
     parser.add_argument("--lock-timeout", type=int, default=3600,
-                        help="seconds after which a hub lock left by a killed run is broken (default: 900)")
+                        help="seconds after which a hub lock left by a killed run is broken "
+                         "(default: 3600, above the longest plausible merge)")
     parser.add_argument("--break-lock", action="store_true",
                         help="break a hub lock immediately, even when another run may hold it")
     parser.add_argument("--io-timeout", type=int, default=300,

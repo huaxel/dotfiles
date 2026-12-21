@@ -49,9 +49,14 @@ when the hub is spelled as a local path, when the host label matches this machin
 or when `PI_SESSIONS_HUB_HERE=1` says so. Otherwise it says which tree it found
 and treats the hub as remote.
 
-A replica that holds *more* bytes of a session than the hub is left alone and
-reported as `diverged`: `rex cp` is a whole-file copy with no conflict handling, so
-overwriting it would lose the part only that machine has. Merging it is a human job.
+A replica is only overwritten once its copy is proven to be a prefix of the hub's,
+byte for byte, so anything the replica holds that the hub does not is reported as
+`diverged` and left alone. That covers the cases a manifest alone gets wrong: a
+replica copy that is longer, and one that is *shorter* but diverged, which the fetch
+rule deliberately never brings up and would otherwise be replaced with no copy of
+those bytes anywhere. Merging a divergence is a human job.
+Two same-length copies with different content cannot be told apart from a manifest,
+and nothing overwrites on that basis, so they are neither pushed nor reported.
 
 A Rex host is asked for a path/size manifest first, so an up-to-date WSL replica
 costs a few seconds and a few kilobytes instead of a 12 GB copy.
@@ -67,7 +72,8 @@ costs a few seconds and a few kilobytes instead of a 12 GB copy.
 - **One writer at a time.** A real run takes `<hub>/.pi-sessions-sync.lock`.
   Another host is refused instead of interleaving. The lock is released on a
   normal exit, on an exception, and on SIGTERM/SIGINT; only SIGKILL leaves it
-  behind, and that is broken after `--lock-timeout` (900 s) or immediately with
+  behind, and that is broken after `--lock-timeout` (3600 s, above the longest
+  plausible merge) or immediately with
   `--break-lock`.
 - **The active session is never touched.** The file named by `PI_SESSION_FILE`
   is skipped, so a running conversation cannot be clobbered.

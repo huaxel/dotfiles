@@ -499,6 +499,15 @@ class PiSessionFleetTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("local hub not found", result.stderr)
 
+    def test_a_foreign_hub_label_says_what_it_skips(self):
+        # Silence here is indistinguishable from a clean run in which the hub was
+        # never relinked and no replica was ever pushed back.
+        result = self.run_fleet("--hub", "some-other-host:/nonexistent/pi/sessions",
+                                "--only", "bf-win", "--dry-run")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("is not some-other-host", result.stderr)
+        self.assertIn("skipped", result.stderr)
+
     def test_dry_run_describes_work_without_running_tools(self):
         # A stripped PATH proves the plan needs neither ssh nor rex.
         env = dict(os.environ, PATH="/usr/bin:/bin")
@@ -533,7 +542,7 @@ class StagedMergeTests(unittest.TestCase):
         self.module.rex_push_files = self.fake_push
         self.module.rex_lineage = lambda host, script: "linked 0 path(s), 0 already present"
 
-    def fake_copy(self, url, remote_root, rels, dest_root, name):
+    def fake_copy(self, url, remote_root, rels, dest_root, name, deadline_seconds=300):
         for rel in rels:
             self.fetched.append(rel)
             target = dest_root / rel
@@ -618,12 +627,33 @@ class LockStealTests(unittest.TestCase):
 
     def test_a_steal_leaves_no_sidecar_behind(self):
         self.lock.write_text("pid=1", encoding="utf-8")
-        self.assertTrue(self.module.steal_lock(self.lock, "pid=2"))
+        self.age_lock(120)
+        self.assertTrue(self.module.steal_lock(self.lock, "pid=2", 60))
         self.assertEqual(sorted(p.name for p in self.lock.parent.iterdir()),
                          [".pi-sessions-sync.lock"])
 
+    def test_two_processes_cannot_both_steal_the_same_lock(self):
+        # Reverting steal_lock to a plain write_text makes both racers report
+        # success, which is the concurrency bug it exists to stop.
+        code = (
+            "import importlib.util, sys\n"
+            "spec = importlib.util.spec_from_file_location('s', sys.argv[1])\n"
+            "module = importlib.util.module_from_spec(spec)\n"
+            "spec.loader.exec_module(module)\n"
+            "from pathlib import Path\n"
+            "result = module.local_lock_acquire(Path(sys.argv[2]), 'pid=' + sys.argv[3], 60, False)\n"
+            "print(result['acquired'])\n"
+        )
+        for _ in range(8):
+            self.lock.write_text("pid=1", encoding="utf-8")
+            self.age_lock(120)
+            procs = [subprocess.Popen([sys.executable, "-c", code, str(SYNC), str(self.lock), str(n)],
+                                      stdout=subprocess.PIPE, text=True) for n in (2, 3)]
+            outcomes = sorted(p.communicate()[0].strip() for p in procs)
+            self.assertEqual(outcomes, ["False", "True"])
+
     def test_steal_backs_off_when_another_run_already_moved_the_lock(self):
-        self.assertFalse(self.module.steal_lock(self.lock, "pid=2"))
+        self.assertFalse(self.module.steal_lock(self.lock, "pid=2", 60))
         self.assertFalse(self.lock.exists())
 
 
@@ -668,6 +698,10 @@ class FleetDriverTests(unittest.TestCase):
             "sys.exit(done.returncode)\n"
         )
         shim.chmod(0o755)
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("pi_sessions_sync_all_mod", SYNC_ALL)
+        self.module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(self.module)
 
     def merge(self):
         import importlib.util
@@ -677,6 +711,25 @@ class FleetDriverTests(unittest.TestCase):
         host = {"name": "fakehost", "kind": "ssh", "target": "fakehost", "path": str(self.remote)}
         with mock.patch.dict(os.environ, {"PATH": f"{self.bin}:{os.environ['PATH']}"}):
             return module.merge_ssh(host, str(self.hub), 1, SYNC, LINK, LINEAGE, False)
+
+    def test_every_ssh_pass_gets_the_merge_budget(self):
+        # Asserting the default would still pass if merge_ssh forgot to pass it,
+        # which is exactly the 150 s bug: observe the call instead.
+        seen = []
+
+        def fake_ssh(target, script, args, timeout=None):
+            seen.append((script.name, timeout))
+            if script.name.startswith("pi-sessions-sync"):
+                return "Pi sessions sync: pull=0 push=0 conflicts=0 skipped_active=0\n"
+            return "linked 0 path(s), 0 already present\n"
+
+        self.module.ssh_python = fake_ssh
+        host = {"name": "fakehost", "kind": "ssh", "target": "fakehost", "path": str(self.remote)}
+        self.module.merge_ssh(host, str(self.hub), 1, SYNC, LINK, LINEAGE, False)
+        self.assertEqual([name for name, _ in seen],
+                         ["pi-sessions-sync.py", "pi-sessions-link-legacy.py",
+                          "pi-sessions-lineage.py"])
+        self.assertEqual({timeout for _, timeout in seen}, {self.module.MERGE_TIMEOUT})
 
     def test_a_merge_is_given_hours_not_the_probe_budget(self):
         import importlib.util
@@ -956,9 +1009,37 @@ class LibManifestTests(unittest.TestCase):
         replica = {"shared.jsonl": (100, 900.0), "behind.jsonl": (80, 100.0)}
         hub = {"shared.jsonl": (100, 900.0), "behind.jsonl": (300, 900.0),
                "new.jsonl": (40, 100.0)}
-        needed, diverged = pi_sessions_lib.push_candidates(replica, hub, 0)
+        # A verified prefix is safe to replace; the file the replica lacks needs
+        # no verification at all.
+        needed, diverged = pi_sessions_lib.push_candidates(
+            replica, hub, 0, verify=lambda rel: rel == "behind.jsonl")
         self.assertEqual(sorted(needed), ["behind.jsonl", "new.jsonl"])
         self.assertEqual(diverged, [])
+
+    def test_push_candidates_holds_back_a_shorter_diverged_copy(self):
+        # The fetch rule skips a shorter copy that is older, so no conflict copy
+        # exists anywhere: replacing it would be the only place those bytes lived.
+        replica = {"shorter.jsonl": (100, 100.0)}
+        hub = {"shorter.jsonl": (150, 200.0)}
+        needed, diverged = pi_sessions_lib.push_candidates(
+            replica, hub, 0, verify=lambda rel: False)
+        self.assertEqual(needed, [])
+        self.assertEqual(diverged, ["shorter.jsonl"])
+
+    def test_push_candidates_without_verification_never_overwrites(self):
+        replica = {"shorter.jsonl": (99, 100.0)}
+        hub = {"shorter.jsonl": (150, 200.0)}
+        needed, diverged = pi_sessions_lib.push_candidates(replica, hub, 0)
+        self.assertEqual(needed, [])
+        self.assertEqual(diverged, ["shorter.jsonl"])
+
+    def test_equal_size_divergence_is_neither_pushed_nor_claimed(self):
+        # A manifest cannot tell two same-length files apart, and the sync never
+        # overwrites on that basis, so nothing is lost; it is simply not reported.
+        replica = {"same-size.jsonl": (100, 100.0)}
+        hub = {"same-size.jsonl": (100, 200.0)}
+        needed, diverged = pi_sessions_lib.push_candidates(replica, hub, 0)
+        self.assertEqual((needed, diverged), ([], []))
 
     def test_hub_locality_is_identity_not_existence(self):
         base = Path(self._tempdir()) / "hubtree"
