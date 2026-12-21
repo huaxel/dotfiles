@@ -365,6 +365,7 @@ test-pi-extensions:
 # Verify workstation backup/restore behavior with isolated fixtures.
 check-recovery:
     bash scripts/tests/recovery-scripts.test.sh
+    bash scripts/tests/framearch-mirror.test.sh
     python3 scripts/tests/codex-rex.test.py
 
 # Verify branch retirement keeps checked-out branches and moved tips.

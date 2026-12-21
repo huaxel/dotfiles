@@ -25,11 +25,21 @@ let
   # left no room for a 238 GiB repository there. The NVMe root holds 1.7 TiB.
   repo = "sftp:liedelpi:/home/juan/backups/framearch-restic";
   restic = "${pkgs.restic}/bin/restic";
-  ssh = "${pkgs.openssh}/bin/ssh";
 
   # Second copy after every run: liedelpi's repository is rsynced to acerpepe,
   # so a dead Pi does not take the backups with it.
-  mirrorRepository = "${ssh} -o BatchMode=yes liedelpi rsync -a --delete /home/juan/backups/framearch-restic/ acerpepe:/data/backups/framearch-restic/";
+  #
+  # The `--delete` in that mirror is why it is a script and not a one-liner: the
+  # source has been restored by hand, and a partial source would delete the packs
+  # and snapshots acerpepe still has. The script refuses to shrink the
+  # destination and refuses a source repository that does not open. See
+  # scripts/framearch-mirror.sh for the two refusals and their exit codes.
+  mirrorRepository = "${mirror}/bin/framearch-mirror";
+  mirror = pkgs.writeShellApplication {
+    name = "framearch-mirror";
+    runtimeInputs = [ pkgs.rsync pkgs.openssh pkgs.restic ];
+    text = builtins.readFile ../../scripts/framearch-mirror.sh;
+  };
 
   backupPaths = [
     "${home}/dotfiles"
