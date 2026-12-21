@@ -165,6 +165,19 @@ restic -r sftp:liedelpi:/home/juan/backups/framearch-restic snapshots --compact
 (about two minutes), so trigger it in the background rather than inside a
 short command timeout.
 
+The retry policy lives in the unit, and this host deploys that unit through the
+NixOS system module, so it only changes at a `just nixos-switch`. To cover the
+window before such a rebuild, the same four settings can be activated for the
+user unit with a drop-in at
+`~/.config/systemd/user/framearch-restic.service.d/retry.conf` plus
+`systemctl --user daemon-reload`; delete the file once the rebuilt unit carries
+them. Check what actually took effect with `RestartUSec` rather than
+`RestartSec`, which systemd accepts as input but does not report:
+
+```bash
+systemctl --user show framearch-restic.service -p Restart -p RestartUSec -p StartLimitBurst --value
+```
+
 ## Platform notes
 
 - A session header stores an absolute `cwd`, so a session created on macOS opens
