@@ -14,6 +14,7 @@ Example:
 from __future__ import annotations
 
 import argparse
+import base64
 import json
 import os
 from pathlib import Path
@@ -40,6 +41,8 @@ HOSTS = (
      "path": "/Users/juanbenjumea/dotfiles/pi/agent/sessions"},
     {"name": "nixos-wsl", "kind": "rex", "target": "https://nixos-wsl-rex.bonobo-fort.ts.net",
      "path": "/home/juan/dotfiles/pi/agent/sessions"},
+    # Windows has no rsync, so it contributes sessions but cannot run a merge.
+    {"name": "bf-win", "kind": "rex-win", "target": "https://bf-win-rex.bonobo-fort.ts.net"},
 )
 
 PROBE = """p={path}
@@ -158,6 +161,48 @@ def rex_probe(url: str, label: str, path: str, hub: str, sync_script: Path, name
     return read_counts(text), text
 
 
+WINDOWS_PROBE = r"""
+$ErrorActionPreference = 'SilentlyContinue'
+$p = Join-Path $env:USERPROFILE 'dotfiles'
+$p = Join-Path $p 'pi'
+$p = Join-Path $p 'agent'
+$p = Join-Path $p 'sessions'
+$files = @(Get-ChildItem -LiteralPath $p -Recurse -File -Force -ErrorAction SilentlyContinue)
+$bytes = 0
+if ($files.Count -gt 0) { $bytes = ($files | Measure-Object -Property Length -Sum).Sum }
+$out = Join-Path $env:USERPROFILE 'pi-sessions-status.txt'
+$lines = @()
+$lines += "files=$($files.Count)"
+$lines += "links=0"
+$lines += "broken=0"
+$lines += "kbytes=$([int]($bytes / 1kb))"
+$lines += "DONE"
+$lines -join "`r`n" | Set-Content -LiteralPath $out -Encoding ASCII
+"""
+
+
+def rex_win_probe(url: str, label: str, name: str) -> tuple[dict, str]:
+    encoded = base64.b64encode(WINDOWS_PROBE.encode("utf-16le")).decode()
+    command = f"powershell.exe -NoProfile -NonInteractive -EncodedCommand {encoded}"
+    local_copy = Path(tempfile.mkdtemp(prefix="pi-status-")) / "report.txt"
+    session_id = rex_session(url, label, command)
+    text = ""
+    try:
+        deadline = time.monotonic() + PROBE_DEADLINE
+        while time.monotonic() < deadline:
+            time.sleep(2)
+            try:
+                rex("-S", url, "cp", ":pi-sessions-status.txt", str(local_copy), timeout=60)
+            except SystemExit:
+                continue
+            text = local_copy.read_text(errors="replace")
+            if "DONE" in text.splitlines():
+                break
+    finally:
+        rex_kill(url, session_id)
+    return read_counts(text), text
+
+
 def pending_line(text: str) -> str:
     for line in text.splitlines():
         if line.startswith("Pi sessions sync:"):
@@ -193,7 +238,7 @@ def main(argv: list[str]) -> int:
         if args.only and name not in args.only:
             continue
         kind = host["kind"]
-        if kind == "rex" and args.no_rex:
+        if kind in {"rex", "rex-win"} and args.no_rex:
             continue
         row = {"host": name, "transport": kind}
         try:
@@ -215,6 +260,11 @@ def main(argv: list[str]) -> int:
                                  ["--local", host["path"], "--hub", args.hub, "--host-label", name,
                                   "--dry-run"], SYNC_PROBE_TIMEOUT)
                 row["pending"] = pending_line(dry)
+            elif kind == "rex-win":
+                counts, _ = rex_win_probe(host["target"], f"pi-status-{name}-{os.getpid()}", name)
+                row.update({k: v for k, v in counts.items() if k != "kbytes"})
+                row["size"] = human_size(counts)
+                row["pending"] = "contributor only (no rsync)"
             else:
                 counts, text = rex_probe(host["target"], f"pi-status-{name}-{os.getpid()}",
                                          host["path"], args.hub, sync_script, name)
@@ -245,7 +295,6 @@ def main(argv: list[str]) -> int:
         )
     if not rows:
         print("no hosts selected")
-    print("Windows (bf-win-rex) is a contributor only: no rsync there, so probe it with rex cp when needed.")
     return 0
 
 
