@@ -57,7 +57,12 @@ costs a few seconds and a few kilobytes instead of a 12 GB copy.
   file stay machine-local.
 
 A staged merge (`nixos-wsl`, `bf-win`) runs with `--push-only`: its copy is
-throwaway, so pulling the archive into it would copy gigabytes for nothing.
+throwaway, so pulling the archive into it would copy gigabytes for nothing. A
+Rex host is first asked for a path/size/mtime manifest, and only files the hub
+lacks, holds a shorter version of, or holds an older version of are fetched.
+A host copy that is both shorter *and* older is the replica's stale prefix, not
+a divergence, so it stays behind; `--full-stage` copies everything when you want
+certainty, for example before trusting a host you have not synced in months.
 
 ## Legacy sessions
 

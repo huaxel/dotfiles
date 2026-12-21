@@ -391,6 +391,28 @@ class PiSessionLockTests(unittest.TestCase):
         self.assertNotEqual(proc.returncode, 0)
         self.assertFalse(lock.exists(), "SIGTERM must release the hub lock")
 
+
+    def test_rsync_failure_releases_the_hub_lock(self):
+        write(self.local / "a.jsonl", b"local a\n")
+        fakebin = self.base / "bin"
+        fakebin.mkdir()
+        broken_rsync = fakebin / "rsync"
+        broken_rsync.write_text("#!/bin/sh\necho 'rsync: connection unexpectedly closed' >&2\nexit 12\n")
+        broken_rsync.chmod(0o755)
+        env = dict(self.env, PATH=f"{fakebin}:{os.environ['PATH']}")
+
+        result = self.sync_in(env)
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("rsync failed", result.stderr)
+        self.assertFalse((self.hub / self.LOCK).exists(), "a failed transfer must not keep the lock")
+
+    def sync_in(self, env):
+        return subprocess.run(
+            ["python3", str(SYNC), "--local", str(self.local), "--hub", str(self.hub),
+             "--host-label", "testhost"],
+            text=True, capture_output=True, check=False, env=env,
+        )
+
     def test_dry_run_reports_a_held_lock_without_writing(self):
         write(self.local / "a.jsonl", b"local a\n")
         lock = self.hold_lock()
@@ -451,6 +473,15 @@ class PiSessionFleetTests(unittest.TestCase):
         self.assertNotEqual(result.returncode, 0)
         self.assertIn("unknown host", result.stderr)
 
+
+    def test_missing_local_hub_is_rejected(self):
+        result = subprocess.run(
+            ["python3", str(SYNC_ALL), "--hub", str(ROOT / "does-not-exist"), "--dry-run"],
+            text=True, capture_output=True, check=False,
+        )
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("local hub not found", result.stderr)
+
     def test_dry_run_describes_work_without_running_tools(self):
         # A stripped PATH proves the plan needs neither ssh nor rex.
         env = dict(os.environ, PATH="/usr/bin:/bin")
@@ -458,6 +489,7 @@ class PiSessionFleetTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         self.assertIn("would merge over ssh", result.stdout)
         self.assertIn("would stage with rex", result.stdout)
+        self.assertIn("would relink legacy sessions", result.stdout)
         self.assertIn("hosts ok", result.stdout)
 
 class LibScratchTests(unittest.TestCase):
@@ -478,10 +510,24 @@ class LibScratchTests(unittest.TestCase):
 
 class LibManifestTests(unittest.TestCase):
     def test_needed_from_remote_skips_sidecars_and_unchanged_files(self):
-        hub = {"a.jsonl": 10, "b.jsonl": 20}
-        remote = {"a.jsonl": 10, "b.jsonl": 25, "c.jsonl": 3, "d.jsonl": 5,
-                  "e.jsonl.shepherdr-abc.json": 9, ".last-cleanup": 4}
-        self.assertEqual(pi_sessions_lib.needed_from_remote(hub, remote), ["b.jsonl", "c.jsonl", "d.jsonl"])
+        hub = {"a.jsonl": (10, 100.0), "b.jsonl": (20, 100.0)}
+        remote = {"a.jsonl": (10, 100.0), "b.jsonl": (25, 110.0), "c.jsonl": (3, 50.0),
+                  "e.jsonl.shepherdr-abc.json": (9, 50.0), ".last-cleanup": (4, 50.0)}
+        self.assertEqual(pi_sessions_lib.needed_from_remote(hub, remote), ["b.jsonl", "c.jsonl"])
+
+    def test_needed_from_remote_fetches_a_shorter_but_newer_host_copy(self):
+        # A diverged branch is shorter *and* written later; it only becomes a
+        # conflict copy if it reaches the merge.
+        hub = {"diverged.jsonl": (30, 900.0)}
+        remote = {"diverged.jsonl": (10, 950.0)}
+        self.assertEqual(pi_sessions_lib.needed_from_remote(hub, remote), ["diverged.jsonl"])
+
+    def test_needed_from_remote_skips_a_stale_shorter_copy(self):
+        # The replica's older prefix of a session the hub already has: fetching it
+        # would drag the whole backlog over for nothing.
+        hub = {"behind.jsonl": (300, 900.0)}
+        remote = {"behind.jsonl": (100, 800.0)}
+        self.assertEqual(pi_sessions_lib.needed_from_remote(hub, remote), [])
 
     def test_local_manifest_matches_what_the_sync_would_send(self):
         root = Path(self._tempdir()) / "sessions"
@@ -494,9 +540,9 @@ class LibManifestTests(unittest.TestCase):
         os.symlink("one.jsonl", root / "link.jsonl")
 
         manifest = pi_sessions_lib.local_manifest(root)
-        self.assertEqual(manifest["one.jsonl"], 10)
-        self.assertEqual(manifest["--projects-demo--/two.jsonl"], 20)
-        self.assertEqual(manifest[".conflicts/kept.jsonl"], 1)
+        self.assertEqual(manifest["one.jsonl"][0], 10)
+        self.assertEqual(manifest["--projects-demo--/two.jsonl"][0], 20)
+        self.assertEqual(manifest[".conflicts/kept.jsonl"][0], 1)
         self.assertNotIn("one.jsonl.shepherdr-abc.json", manifest)
         self.assertNotIn(".pi-sessions-sync.lock", manifest)
         self.assertNotIn(".hidden/ignored.jsonl", manifest)

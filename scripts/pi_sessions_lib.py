@@ -87,9 +87,9 @@ def is_sync_excluded(relpath: str) -> bool:
     return any(fnmatch.fnmatch(name, pattern) for pattern in SYNC_EXCLUDES)
 
 
-def local_manifest(root: Path) -> dict[str, int]:
-    """Relative path -> size for the files a sync would consider."""
-    files: dict[str, int] = {}
+def local_manifest(root: Path) -> dict[str, tuple[int, float]]:
+    """Relative path -> (size, mtime) for the files a sync would consider."""
+    files: dict[str, tuple[int, float]] = {}
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = sorted(
             name for name in dirnames if not name.startswith(".") or name == ".conflicts"
@@ -105,22 +105,32 @@ def local_manifest(root: Path) -> dict[str, int]:
             except OSError:
                 continue
             if path.is_file():
-                files[path.relative_to(root).as_posix()] = stat.st_size
+                files[path.relative_to(root).as_posix()] = (stat.st_size, stat.st_mtime)
     return files
 
 
-def needed_from_remote(hub: dict[str, int], remote: dict[str, int]) -> list[str]:
-    """Files the hub lacks or holds only in an older, shorter form.
+def needed_from_remote(hub: dict[str, tuple[int, float]],
+                       remote: dict[str, tuple[int, float]]) -> list[str]:
+    """Files to bring here so the merge can see the host's real content.
 
-    Sidecars the sync never transfers are ignored here too, otherwise every run
-    would fetch them and then decline to push them.
+    Fetch when the hub lacks the file, when the host copy is longer (the
+    append-only case), and when the host copy is shorter *but was written later*,
+    which is what a diverged branch looks like. A host copy that is shorter and
+    older is a stale prefix of the hub's file, so fetching it would copy the
+    replica's whole backlog for nothing; `--full-stage` copies everything and
+    catches even a same-size divergence. Sidecars the sync never transfers are
+    skipped here too, or every run would fetch them and then decline to push.
     """
     needed = []
-    for rel, size in remote.items():
+    for rel, (size, mtime) in remote.items():
         if is_sync_excluded(rel):
             continue
         known = hub.get(rel)
-        if known is None or known < size:
+        if known is None:
+            needed.append(rel)
+        elif known[0] < size:
+            needed.append(rel)
+        elif known[0] > size and mtime > known[1]:
             needed.append(rel)
     return sorted(needed)
 
@@ -286,7 +296,7 @@ def rex_manifest(url: str, remote_path: str, name: str) -> dict[str, int]:
     quoted_path = shlex.quote(remote_path)
     command = (
         f"p={quoted_path}; "
-        f"find \"$p\" -type f ! -type l -printf '%P\\t%s\\n' 2>/dev/null > {quoted_report}; "
+        f"find \"$p\" -type f ! -type l -printf '%P\\t%s\\t%T@\\n' 2>/dev/null > {quoted_report}; "
         f"echo DONE >> {quoted_report}"
     )
     with scratch_dir("pi-manifest-") as scratch:
@@ -296,16 +306,17 @@ def rex_manifest(url: str, remote_path: str, name: str) -> dict[str, int]:
             text = rex_collect(url, remote_report, local_copy)
         finally:
             rex_kill(url, session_id)
-    entries: dict[str, int] = {}
+    entries: dict[str, tuple[int, float]] = {}
     for line in text.splitlines():
         if line.strip() in {"", "DONE"} or "\t" not in line:
             continue
-        rel, _, size = line.partition("\t")
+        rel, _, rest = line.partition("\t")
+        size, _, mtime = rest.partition("\t")
         rel = rel.strip()
         if not rel or rel.startswith("/"):
             continue
         try:
-            entries[rel] = int(size.strip())
+            entries[rel] = (int(size.strip()), float(mtime.strip()))
         except ValueError:
             continue
     if not entries:

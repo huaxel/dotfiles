@@ -60,17 +60,19 @@ def merge_ssh(host: dict, hub: str, jobs: int, sync_script: Path, link_script: P
     return summary
 
 
-def stage_tree(host: dict, staged_root: Path, full_stage: bool, hub_is_local: bool,
+def stage_tree(host: dict, staged_root: Path, full_stage: bool, hub_here: bool,
                hub_path: str) -> str:
     """Bring a Rex host's sessions here, preferring only what the hub lacks."""
-    if host["kind"] == "rex" and not full_stage and hub_is_local:
+    if host["kind"] == "rex" and not full_stage and hub_here:
         try:
             remote_manifest = rex_manifest(host["target"], host["path"], host["name"])
             needed = needed_from_remote(local_manifest(Path(hub_path)), remote_manifest)
             if not needed:
                 return f"already up to date ({len(remote_manifest)} files checked)"
             copied = rex_copy_files(host["target"], host["path"], needed, staged_root, host["name"])
-            return f"fetched {copied} new or extended file(s) of {len(remote_manifest)}"
+            unchanged = len(remote_manifest) - len(needed)
+            return (f"fetched {copied} new or changed file(s) of {len(remote_manifest)} "
+                    f"({unchanged} unchanged or stale)")
         except SystemExit as exc:
             print(f"  manifest diff unavailable ({str(exc).splitlines()[0]}); staging the whole tree",
                   file=sys.stderr)
@@ -84,7 +86,7 @@ def stage_tree(host: dict, staged_root: Path, full_stage: bool, hub_is_local: bo
     return "staged the whole tree"
 
 
-def merge_staged(host: dict, hub: str, hub_is_local: bool, hub_path: str, jobs: int,
+def merge_staged(host: dict, hub: str, hub_here: bool, hub_path: str, jobs: int,
                  sync_script: Path, link_script: Path, push_back: bool, dry_run: bool,
                  full_stage: bool) -> str:
     if dry_run:
@@ -94,7 +96,7 @@ def merge_staged(host: dict, hub: str, hub_is_local: bool, hub_path: str, jobs: 
     try:
         staged_root = staging / "sessions"
         staged_root.mkdir()
-        note = stage_tree(host, staged_root, full_stage, hub_is_local, hub_path)
+        note = stage_tree(host, staged_root, full_stage, hub_here, hub_path)
         if note.startswith("already up to date"):
             return note
 
@@ -110,15 +112,15 @@ def merge_staged(host: dict, hub: str, hub_is_local: bool, hub_path: str, jobs: 
         summary = completed.stdout.splitlines()[0] if completed.stdout.strip() else "no output"
         summary = f"{note}; {summary}"
 
-        if hub_is_local and link_script.is_file():
+        if hub_here and link_script.is_file():
             linked = subprocess.run([sys.executable, str(link_script), "--root", hub_path, "--apply"],
                                     text=True, capture_output=True, check=False)
             if linked.returncode == 0 and linked.stdout.strip():
                 summary += "; " + linked.stdout.strip().splitlines()[-1]
-        elif not hub_is_local:
+        elif not hub_here:
             summary += "; relink the hub on its own host"
 
-        if push_back and host["kind"] == "rex" and hub_is_local:
+        if push_back and host["kind"] == "rex" and hub_here:
             rex("-S", host["target"], "cp", "-r", hub_path, f":{Path(host['path']).parent}",
                 timeout=3600)
             summary += "; hub tree pushed back"
@@ -152,8 +154,12 @@ def main(argv: list[str]) -> int:
         if not script.is_file():
             raise SystemExit(f"missing script: {script}")
 
-    hub_is_local, hub_host, hub_path = parse_hub(args.hub)
-    if hub_is_local and not Path(hub_path).is_dir():
+    hub_is_remote, _, hub_path = parse_hub(args.hub)
+    # The hub can be spelled HOST:/path and still be this machine, which is how
+    # it is normally used. Decide by what exists here, not by the spelling: a
+    # manifest diff, a push-back, or a relink needs the tree on this filesystem.
+    hub_here = Path(hub_path).is_dir()
+    if not hub_is_remote and not hub_here:
         raise SystemExit(f"local hub not found: {hub_path}")
 
     selected = []
@@ -186,7 +192,7 @@ def main(argv: list[str]) -> int:
             elif host["kind"] == "ssh":
                 detail = merge_ssh(host, args.hub, args.jobs, sync_script, link_script, args.dry_run)
             elif host["kind"] in {"rex", "rex-win"}:
-                detail = merge_staged(host, args.hub, hub_is_local, hub_path, args.jobs,
+                detail = merge_staged(host, args.hub, hub_here, hub_path, args.jobs,
                                       sync_script, link_script, args.push_back, args.dry_run,
                                       args.full_stage)
             else:
@@ -201,6 +207,23 @@ def main(argv: list[str]) -> int:
             print(f"{name}: {action}\n  failed after {elapsed:.0f}s: {detail}", file=sys.stderr)
         else:
             print(f"{name}: {action}\n  {detail} ({elapsed:.0f}s)")
+
+    # Every host relinks its own tree, but their legacy sessions also land in the
+    # hub's legacy directories, so the hub needs one relink no matter which host
+    # produced them.
+    if hub_here and link_script.is_file():
+        if args.dry_run:
+            print("hub: would relink legacy sessions")
+        else:
+            relink = subprocess.run([sys.executable, str(link_script), "--root", hub_path, "--apply"],
+                                    text=True, capture_output=True, check=False)
+            detail = relink.stdout.strip().splitlines()[-1] if relink.stdout.strip() else ""
+            if relink.returncode != 0:
+                print(f"hub relink failed: {(relink.stderr or relink.stdout).strip()[:120]}",
+                      file=sys.stderr)
+                results.append(("hub-relink", "failed", "relink failed", 0.0))
+            else:
+                print(f"hub: {detail}")
 
     failures = [name for name, status, _, _ in results if status == "failed"]
     print(f"\n{len(results) - len(failures)}/{len(results)} hosts ok")

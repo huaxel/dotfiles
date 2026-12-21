@@ -44,6 +44,10 @@ def main(argv: list[str]) -> int:
     sync_script = Path(args.sync_script)
     if not sync_script.is_file():
         raise SystemExit(f"sync script not found: {sync_script}")
+    if args.only:
+        unknown = sorted(set(args.only) - {host["name"] for host in HOSTS})
+        if unknown:
+            raise SystemExit(f"unknown host(s): {', '.join(unknown)}")
     rows = []
 
     for host in HOSTS:
