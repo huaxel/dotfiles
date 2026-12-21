@@ -5,7 +5,7 @@
  */
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { findDrift, mergeSettings } from '../pi-settings-merge.mjs';
+import { findDrift, mergeSettings, smudgeSettings } from '../pi-settings-merge.mjs';
 
 const BASE = {
   packages: ['npm:pi-memory', 'git:github.com/x/y@abc', '../../../src/pi-graphs'],
@@ -69,4 +69,36 @@ test('drift reports exactly the missing entries', () => {
 
 test('no drift when the file already matches', () => {
   assert.deepEqual(findDrift(BASE, { packages: ['../../../src/pi-graphs'] }), []);
+});
+
+test('smudge re-applies the overlay to a stripped blob', () => {
+  const blob = `${JSON.stringify({ theme: 'dark', packages: ['npm:pi-memory'] }, null, 2)}\n`;
+  const out = smudgeSettings(blob, {
+    packages: ['../../../src/pi-graphs', '../../../src/pi-vibe-acp'],
+    lastChangelogVersion: '0.0.0',
+  });
+  assert.deepEqual(JSON.parse(out), {
+    theme: 'dark',
+    packages: ['npm:pi-memory', '../../../src/pi-graphs', '../../../src/pi-vibe-acp'],
+    lastChangelogVersion: '0.0.0',
+  });
+  assert.ok(out.endsWith('\n'));
+});
+
+test('smudge is idempotent, so a second checkout adds nothing', () => {
+  const overlay = { packages: ['../../../src/pi-graphs'] };
+  const once = smudgeSettings('{"packages":["npm:pi-memory"]}\n', overlay);
+  assert.equal(smudgeSettings(once, overlay), once);
+});
+
+test('smudge passes the input through when there is no overlay', () => {
+  const blob = '{"packages":["npm:pi-memory"]}\n';
+  assert.equal(smudgeSettings(blob, null), blob);
+});
+
+test('smudge never aborts a checkout on bad input or a bad overlay', () => {
+  const broken = '{not json';
+  assert.equal(smudgeSettings(broken, { packages: ['../../../src/pi-graphs'] }), broken);
+  const blob = '{"packages":["npm:pi-memory"]}\n';
+  assert.equal(smudgeSettings(blob, { packages: ['npm:pi-vibe-acp'] }), blob);
 });

@@ -177,13 +177,16 @@ fi
 # spurious merge commits/conflicts when 3 machines drift independently)
 git config pull.rebase true
 
-# Single quotes are deliberate: $(...) must expand when git runs the filter
-# at clean time, not now while writing the config value.
+# Single quotes are deliberate: $(...) must expand when git runs the filter,
+# not now while writing the config value. clean strips machine-local entries on
+# commit; smudge puts them back from pi/agent/settings.local.json whenever git
+# rewrites the file, so a pull no longer silently drops them.
 # shellcheck disable=SC2016
 git config filter.strip-pi-machine-config.clean \
     'node "$(git rev-parse --show-toplevel)/scripts/strip-pi-machine-config.mjs"' 2>/dev/null || true
-# Only clean rewrites settings. Checkout needs no Node runtime.
-git config filter.strip-pi-machine-config.smudge cat
+# shellcheck disable=SC2016
+git config filter.strip-pi-machine-config.smudge \
+    'node "$(git rev-parse --show-toplevel)/scripts/pi-settings-merge.mjs" --smudge' 2>/dev/null || true
 
 step "3/8 — Age key (for secret decryption)"
 

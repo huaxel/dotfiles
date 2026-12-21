@@ -251,8 +251,9 @@ check-ts:
 
 # Re-apply machine-local Pi settings from pi/agent/settings.local.json.
 # The clean filter strips local-path packages and machine ids from commits, so
-# a git pull that rewrites settings.json quietly removes them (and git diff
-# stays empty). Run this after such a pull, or let check-pi-settings tell you.
+# git rewrites settings.json from the committed blob on checkout/pull/stash.
+# The smudge filter now puts the overlay back on every such rewrite; this
+# recipe is the manual repair, and check-pi-settings is the gate.
 pi-settings-merge:
     node scripts/pi-settings-merge.mjs
 

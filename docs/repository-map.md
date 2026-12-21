@@ -79,9 +79,11 @@ Keep deployment paths stable; organize new material under the matching area belo
   deployment script handles native Windows state. Machine-local fields (`lastChangelogVersion`, `defaultProvider`, `defaultModel`) are
   stripped on commit by the `strip-pi-machine-config` git clean filter
   (`.gitattributes`), so pi writing them back through the symlink does not
-  create git noise. **Caution:** an autostash/rebase pull with local changes to
-  this file can run those changes through the clean filter; the working copy
-  may then contain stripped defaults (and pi may ask you to choose them again).
+  create git noise; local-path `packages` entries and `acp.agents` live in the
+  gitignored `pi/agent/settings.local.json`. The same filter's smudge side
+  re-applies that overlay whenever git rewrites the file (checkout, pull,
+  rebase, stash apply), and `just pi-settings-merge` repairs it by hand;
+  `just check-pi-settings` is the gate that catches drift.
   The same compat-symlink pattern is used for `auth.json`
   (ad-hoc after `/login`, since auth is gitignored per-machine).
 - Pi package sources live in `~/projects/pi-extensions/` (one repository per

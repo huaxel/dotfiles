@@ -19,6 +19,13 @@
  * Usage:
  *   node scripts/pi-settings-merge.mjs           # apply (idempotent)
  *   node scripts/pi-settings-merge.mjs --check   # report drift, exit 1
+ *   node scripts/pi-settings-merge.mjs --smudge  # git smudge filter (stdin -> stdout)
+ *
+ * `--smudge` is wired as the filter's smudge command, so every rewrite git does
+ * on this file (checkout, pull, rebase, stash apply) re-applies the overlay
+ * instead of silently dropping it. It reads the blob on stdin and writes the
+ * merged file on stdout; any failure passes the input through untouched
+ * because the filter is `required = true` and must never abort a checkout.
  */
 import { readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
@@ -91,7 +98,36 @@ export function findDrift(settings, overlay) {
   return missing;
 }
 
+/**
+ * Filter transform: committed blob text in, working-tree text out. Unreadable
+ * input or a bad overlay returns the input unchanged so a checkout still lands.
+ */
+export function smudgeSettings(input, overlay) {
+  if (!overlay) return input;
+  try {
+    const settings = JSON.parse(input);
+    const { next } = mergeSettings(settings, overlay);
+    return `${JSON.stringify(next, null, 2)}\n`;
+  } catch {
+    return input;
+  }
+}
+
+function readOverlay(path) {
+  if (!existsSync(path)) return null;
+  try {
+    return JSON.parse(readFileSync(path, 'utf8'));
+  } catch {
+    return null;
+  }
+}
+
 function main(argv) {
+  if (argv.includes('--smudge')) {
+    process.stdout.write(smudgeSettings(readFileSync(0, 'utf8'), readOverlay(OVERLAY)));
+    return 0;
+  }
+
   const check = argv.includes('--check');
 
   if (!existsSync(OVERLAY)) {
@@ -130,6 +166,10 @@ function main(argv) {
 }
 
 if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  // A smudge filter's reader may close early; that is not this filter's failure.
+  process.stdout.on('error', (error) => {
+    if (error.code === 'EPIPE') process.exit(0);
+  });
   try {
     process.exit(main(process.argv.slice(2)));
   } catch (error) {

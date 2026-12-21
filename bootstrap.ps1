@@ -195,8 +195,10 @@ try {
     # Git runs clean filters at the worktree root, so use a relative path.
     git config filter.strip-pi-machine-config.clean 'node scripts/strip-pi-machine-config.mjs'
     Assert-NativeSuccess "Configuring Pi clean filter"
-    # Only clean rewrites settings. Checkout needs no Node runtime.
-    git config filter.strip-pi-machine-config.smudge cat
+    # Smudge re-applies the machine-local overlay (pi/agent/settings.local.json)
+    # whenever git rewrites settings.json, so a pull or stash apply cannot drop
+    # it. Same relative-path constraint as the clean command above.
+    git config filter.strip-pi-machine-config.smudge 'node scripts/pi-settings-merge.mjs --smudge'
     Assert-NativeSuccess "Configuring Pi smudge filter"
 
     Write-Host "`nDeploying native Windows configuration..." -ForegroundColor Yellow
