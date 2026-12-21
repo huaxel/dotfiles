@@ -39,7 +39,10 @@ git commit -qm ordinary
 test "$(git rev-parse 'HEAD^{tree}')" = "$want"
 git diff --exit-code -- secrets
 
-update() { python3 scripts/update-secret.py "$@"; }
+# Native Python on Windows takes its home from USERPROFILE, not HOME, and MSYS
+# paths such as /tmp/... mean nothing to it, so hand it the Windows form.
+winpath() { if command -v cygpath >/dev/null 2>&1; then cygpath -m "$1"; else printf '%s' "$1"; fi; }
+update() { HOME="$(winpath "$HOME")" python3 scripts/update-secret.py "$@"; }
 refuse() { if update "$@" >"$work/refusal" 2>&1; then echo "Unexpected success: $*" >&2; exit 1; fi; }
 file=secrets/environment.d.enc
 update environment.d >"$work/report"

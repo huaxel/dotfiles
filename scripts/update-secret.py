@@ -44,6 +44,16 @@ def check_env_change(old, new, allow_drop):
         raise SystemExit("Refusing fleet key removal or deactivation. Use --allow-key-drop if intentional.")
 
 
+def home() -> Path:
+    """Resolve the home directory the way the shell does.
+
+    Path.home() ignores $HOME on Windows (it reads USERPROFILE first), so a
+    caller that relocates home for a fixture or a service account would still
+    read the real profile. $HOME is authoritative wherever it is set.
+    """
+    return Path(os.environ["HOME"]) if os.environ.get("HOME") else Path.home()
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("name", choices=SOURCES)
@@ -54,12 +64,12 @@ def main():
     if dest.is_symlink() or not dest.is_file():
         raise SystemExit(f"Expected an existing regular ciphertext: {dest}")
     # Match check-secrets on hosts where SOPS doesn't discover this path.
-    key_file = Path.home() / ".config/sops/age/keys.txt"
+    key_file = home() / ".config/sops/age/keys.txt"
     if key_file.is_file():
         os.environ.setdefault("SOPS_AGE_KEY_FILE", str(key_file))
     original = dest.read_bytes()
     old = subprocess.check_output(["sops", "--decrypt", "--input-type", "binary", str(dest)])
-    new = (Path.home() / SOURCES[args.name]).read_bytes()
+    new = (home() / SOURCES[args.name]).read_bytes()
     if old == new:
         print(f"Unchanged: {dest}")
         return
