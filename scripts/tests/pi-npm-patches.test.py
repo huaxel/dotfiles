@@ -244,5 +244,41 @@ class PublishedInstallTests(unittest.TestCase):
             self.assertEqual(before,{p:p.read_bytes() for p in before})
 
 
+class PatchLockfileTests(unittest.TestCase):
+    """The reviewed patches and the committed lockfile must agree on versions.
+
+    apply-patches.py refuses a patch whose filename version differs from the
+    installed package, but only at install time on a machine. This is the cheap
+    offline check that notices when a lockfile refresh moves a patched package.
+    """
+
+    def setUp(self):
+        self.patches = sorted((SOURCE/'patches').glob('*.patch'))
+        self.lock = json.loads((SOURCE/'package-lock.json').read_text())
+        self.manifest = json.loads((SOURCE/'package.json').read_text())
+
+    def test_every_patch_targets_the_locked_and_declared_version(self):
+        self.assertTrue(self.patches, 'no reviewed patches found in pi/agent/npm/patches')
+        declared = {**self.manifest.get('dependencies', {}),
+                    **self.manifest.get('devDependencies', {})}
+        for patch in self.patches:
+            name, version = helper.patch_identity(patch)
+            entry = self.lock.get('packages', {}).get(f'node_modules/{name}')
+            self.assertIsNotNone(
+                entry,
+                f'patch {patch.name} targets {name}, which package-lock.json does not install',
+            )
+            locked = entry.get('version')
+            self.assertEqual(
+                version, locked,
+                f'patch {patch.name} targets {version} but package-lock.json resolves {locked} '
+                '— re-review the patch against the new version, or pin the dependency',
+            )
+            self.assertIn(
+                name, declared,
+                f'patch {patch.name} targets {name}, which package.json no longer declares',
+            )
+
+
 if __name__ == '__main__':
     unittest.main()
