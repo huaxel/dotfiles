@@ -67,9 +67,8 @@ put `~/.cargo/bin` first for that build, or hand the project the pinned compiler
 
 ### Which GUI applications Nix can own
 
-Nix is not limited to CLIs: `iina`, `localsend`, `the-unarchiver`, VLC, and
-CodexBar are in `home/darwin-packages.nix` and macOS launches them from the
-store; Transmission uses `transmission_4.override { enableMac = true; }`.
+Nix is not limited to CLIs: `localsend` and `the-unarchiver` are in
+`home/darwin-packages.nix` and macOS launches them from the store.
 `sshfs` 3.7.7 is Nix-owned too, although it still relies on the macFUSE cask
 for the kernel extension. The CLI casks `claude-code`, `codex`, and
 `copilot-cli` are also Nix-owned now. Home
@@ -78,6 +77,12 @@ Manager needs no `home.file` entry for apps — it links every `.app` in
 registers the bundle with LaunchServices. A second link elsewhere registers
 the same app twice.
 
+Two caveats make Nix-owned GUI apps hard to live with: the store is read-only,
+so bundled Sparkle/DevMate updaters cannot install updates; and `~/Applications`
+is outside Alfred's default search scope while `/nix` is a separate `nobrowse`
+volume Spotlight does not index, so store apps do not appear in Alfred or
+Launchpad.
+
 Three shapes stay on Homebrew, each for a reason that no Nix feature removes:
 `pkg`/`installer` casks that write to `/Library`, install launch daemons or
 register system extensions the user must approve (`macfuse`, `displaylink`,
@@ -85,8 +90,9 @@ register system extensions the user must approve (`macfuse`, `displaylink`,
 `microsoft-office`); self-updating/TCC-sensitive apps, whose updater cannot write into a
 read-only store or whose code identity must stay stable
 (`google-chrome`, `discord`, `vscode`, `obsidian`, `zed`, `obs`, `steam`,
-`chatgpt`); and apps nixpkgs tracks too slowly or not at all (`itsycal`,
-`codexbar`, `hex`/`anomaly-hex`, `whatsapp`, `iptvnator`, `vlc`, `alfred`,
+`chatgpt`, `iina`, `vlc`, `transmission`, `codexbar`); and apps nixpkgs tracks
+too slowly or not at all (`itsycal`,
+`hex`/`anomaly-hex`, `whatsapp`, `iptvnator`, `alfred`,
 `amp@beta`, `minecraft`, `jellyfin-media-player`, `llama-app`, `pearcleaner`,
 `scrawl`, `sysdata`). App Store apps (Amphetamine, Connective Plugin, Flow) are installed by nix-darwin `programs.mas` using Nix-owned `mas` rather than Homebrew, though their receipts still require an App Store sign-in. Patching or re-signing a bundle also changes its code
 identity, which resets the Accessibility and Screen Recording grants macOS keys
