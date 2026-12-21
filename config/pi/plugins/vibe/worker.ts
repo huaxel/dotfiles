@@ -26,6 +26,7 @@ export default defineFacet((host, self) => {
 			getSessionId: () => undefined,
 			getSettings: () => ({}),
 		});
+		(globalThis as Record<symbol, unknown>)[Symbol.for("local.vibe.provider")] = runtime.provider;
 		part.contribute(ModelProviderCode, [{ kind: VibeProviderKind.name, load: async () => runtime.provider }]);
 	});
 });

@@ -2,14 +2,11 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Api, Model, Provider } from "@earendil-works/pi-roam/v1";
-import { contribute, defineFacet } from "@earendil-works/pi-roam/v1";
-import { SessionSettings, thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
+import { defineFacet } from "@earendil-works/pi-roam/v1";
+import { thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ModelProviderCode } from "@earendil-works/pi-roam/v1/worker/providers";
 import { lazyStream, loadProvider, openAICompletionsApi } from "@earendil-works/pi-roam/v1/worker";
-import { createVibeRuntime } from "../vibe/lib/provider.ts";
-import { VibeSessionPool } from "../vibe/lib/provider-session.ts";
 import { POOL_KINDS, type PoolKind } from "./contract.ts";
-import { blendedPlugin } from "./plugin.ts";
 import type { CandidateConfig, PoolConfig } from "./config.ts";
 import { FailureTracker } from "./lib/failures.ts";
 import { candidateKey, quotaHealth, rankCandidates } from "./lib/policy.ts";
@@ -95,16 +92,20 @@ interface ReadyCandidate {
 	readonly provider: Provider;
 }
 
+function currentVibeProvider(): Provider | undefined {
+	return (globalThis as Record<symbol, unknown>)[Symbol.for("local.vibe.provider")] as Provider | undefined;
+}
+
 async function resolveCandidate(
 	candidate: CandidateConfig,
 	index: number,
-	vibeProvider?: Provider,
 ): Promise<ReadyCandidate | undefined> {
 	if (candidate.provider === "vibe") {
-		if (vibeProvider === undefined) return undefined;
-		const model = vibeProvider.getModels().find((candidateModel) => candidateModel.id === candidate.model);
+		const provider = currentVibeProvider();
+		if (provider === undefined) return undefined;
+		const model = provider.getModels().find((candidateModel) => candidateModel.id === candidate.model);
 		if (model === undefined) return undefined;
-		return { index, config: candidate, model, apiKey: "", provider: vibeProvider };
+		return { index, config: candidate, model, apiKey: "", provider };
 	}
 	const keys = readKeys();
 	if (candidate.provider === "opendesign") {
@@ -179,11 +180,10 @@ function pickBest(
 async function orderedCandidates(
 	pool: PoolConfig,
 	poolKey: string,
-	vibeProvider?: Provider,
 ): Promise<ReadyCandidate[]> {
 	const ready: ReadyCandidate[] = [];
 	for (const [index, candidate] of pool.candidates.entries()) {
-		const resolved = await resolveCandidate(candidate, index, vibeProvider);
+		const resolved = await resolveCandidate(candidate, index);
 		if (resolved !== undefined) ready.push(resolved);
 	}
 	if (ready.length === 0) return [];
@@ -216,7 +216,7 @@ async function orderedCandidates(
 	return [selected, ...ready.filter((entry) => entry !== selected)];
 }
 
-function poolProvider(entry: PoolKind, vibeProvider?: Provider): Provider {
+function poolProvider(entry: PoolKind): Provider {
 	const { pool } = entry;
 	const poolKey = `${pool.provider}/${pool.id}`;
 	const virtualModel: Model<Api> = {
@@ -240,7 +240,7 @@ function poolProvider(entry: PoolKind, vibeProvider?: Provider): Provider {
 		return lazyStream(
 			model,
 			async () => {
-				const ordered = await orderedCandidates(pool, poolKey, vibeProvider);
+				const ordered = await orderedCandidates(pool, poolKey);
 				chosen = ordered[0];
 				if (chosen === undefined) throw new Error(`local.blended: no available HTTP candidate for ${poolKey}`);
 				return chosen.provider.streamSimple(chosen.model, context as any, {
@@ -273,34 +273,15 @@ function poolProvider(entry: PoolKind, vibeProvider?: Provider): Provider {
 	};
 }
 
-export default defineFacet((host, self) => {
+export default defineFacet((_host, self) => {
 	for (const entry of POOL_KINDS) {
 		thingHarness(self, entry.Kind);
 	}
-	contribute(host, blendedPlugin.id("provider"), (part) => {
-		const settings = part.registry(SessionSettings);
-		const getCwd = () => {
-			const s = settings.value;
-			if (s && s.known) {
-				const own = s.conversations.get(s.main)?.location;
-				const location = own === undefined ? s.location : own;
-				if (location?.folder) return location.folder;
-			}
-			return process.cwd();
-		};
-		const pool = new VibeSessionPool({});
-		const runtime = createVibeRuntime({
-			pool,
-			getCwd,
-			getSessionId: () => undefined,
-			getSettings: () => ({}),
-		});
-		part.contribute(
-			ModelProviderCode,
-			POOL_KINDS.map((entry) => ({
-				kind: entry.Kind.name,
-				load: async () => poolProvider(entry, runtime.provider),
-			})),
-		);
-	});
+	self.contribute(
+		ModelProviderCode,
+		POOL_KINDS.map((entry) => ({
+			kind: entry.Kind.name,
+			load: async () => poolProvider(entry),
+		})),
+	);
 });

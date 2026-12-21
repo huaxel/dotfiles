@@ -23,7 +23,7 @@ under `pi/agent/prompts/`, and shared config files under `pi/agent/`.
 | `local.append-system` | `config/pi/plugins/append-system` | Adds `APPEND_SYSTEM.md` to Roam session prompts |
 | `local.blended` | `config/pi/plugins/blended-providers` | Virtual pooled model with quota-aware sticky routing including the Vibe ACP candidate |
 | `local.claude-code` | `config/pi/plugins/claude-code` | Claude Code CLI provider |
-| `local.context-extras` | `config/pi/plugins/context-extras` | `pin` constraints, `projection_note` working notes, and AGENTS.md duplicate removal |
+| `local.context-extras` | `config/pi/plugins/context-extras` | `pin` constraints, `projection_note` working notes, manual projection fold/scope/unfold/state, and AGENTS.md duplicate removal |
 | `local.git-guard` | `config/pi/plugins/git-guard` | Blocks `git commit --no-verify` and keeps editors non-interactive |
 | `local.go-on` | `config/pi/plugins/go-on` | Go-on auto mode, `/go-on-mode`, `go_on` tool |
 | `local.graphs` | `config/pi/plugins/graphs` | `mpl_render` matplotlib charts |
@@ -70,8 +70,10 @@ under `pi/agent/prompts/`, and shared config files under `pi/agent/`.
   equivalent.
 - `pi-context-bundle` restart/projection helpers: Roam's native context tools
   cover conversation search, read and handoff, and `local.context-extras`
-  provides `pin` and `projection_note`; TUI-specific projection/fold/scope,
-  gauge, restart and parent-lookup flows do not map directly.
+  provides `pin`, `projection_note`, and manual `projection_fold`,
+  `projection_unfold`, `projection_scope`, and `projection_state`; full age/
+  cache-gated projection, gauge, restart and parent-lookup flows do not map
+  directly.
 - `pi-memory` exit summaries: depend on TUI session-exit hooks.
 - `context-file-dedup`: ported in `local.context-extras` with a request hook
   that deduplicates physically identical AGENTS.md sections by realpath and
