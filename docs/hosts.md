@@ -125,6 +125,14 @@ as Framearch's CachyOS boot or macOS.
   no Scoop manifest, so the backup-suite test cannot run. sops also needs
   `SOPS_AGE_KEY_FILE` set explicitly — the `check-secrets` recipe does it, the
   same way `scripts/deploy-secrets.ps1` already had to.
+  Shell defaults differ by entry point: Windows Terminal's default profile and
+  the Rex app's New Tab both start Nushell, but a bare shell pane the Rex
+  **server** creates (CLI `rex new`/`rex split`, or a remote client) always gets
+  PowerShell 7. `rex.exe` never reads the app's `config.ini`, and no shell
+  variable reaches it (`SHELL=nu.exe` in the server's environment changes
+  nothing), so a restart does not help — use `rex new -- nu` instead. Those
+  PowerShell panes stay usable because the profile's native prompt mirrors
+  starship.
 
 ## Where truth lives
 
