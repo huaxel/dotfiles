@@ -213,8 +213,10 @@ if $nu.os-info.name != "windows" {
     )
 }
 
-# Keep the Nix daemon tools available in interactive Nu.
-if ("/nix/var/nix/profiles/default/bin" | path exists) {
+# Keep the Nix daemon tools available in interactive Nu, but on macOS let
+# env.nu order nix-darwin's /run/current-system/sw/bin ahead of the legacy
+# scripted-installer profile instead of re-prepending that old profile here.
+if ("/nix/var/nix/profiles/default/bin" | path exists) and not ($nu.os-info.name == "macos" and ("/run/current-system/sw/bin" | path exists)) {
     $env.PATH = ($env.PATH | prepend "/nix/var/nix/profiles/default/bin" | uniq)
 }
 # Restore owned Unix entrypoints before Pi's generated fallback.
