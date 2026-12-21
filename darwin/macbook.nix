@@ -72,6 +72,10 @@ in
       "Amphetamine" = 937984704;
       "Connective Plugin" = 1428740565;
       "Flow" = 1423210932;
+      "IPTV Expert" = 1641944027;
+      "MyWhoosh Indoor Cycling App" = 1498889644;
+      "OneDrive" = 823766827;
+      "Xcode" = 497799835;
     };
   };
 
