@@ -9,6 +9,7 @@ import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 sys.path.insert(0, str(ROOT / "scripts"))
@@ -17,6 +18,7 @@ import pi_sessions_lib  # noqa: E402 - resolved through the path above
 SYNC = ROOT / "scripts/pi-sessions-sync.py"
 LINK = ROOT / "scripts/pi-sessions-link-legacy.py"
 STATUS = ROOT / "scripts/pi-sessions-status.py"
+LINEAGE = ROOT / "scripts/pi-sessions-lineage.py"
 SYNC_ALL = ROOT / "scripts/pi-sessions-sync-all.py"
 
 
@@ -491,6 +493,76 @@ class PiSessionFleetTests(unittest.TestCase):
         self.assertIn("would stage with rex", result.stdout)
         self.assertIn("would relink legacy sessions", result.stdout)
         self.assertIn("hosts ok", result.stdout)
+
+class FleetDriverTests(unittest.TestCase):
+    """merge_ssh runs three scripts on the host; prove the third one cannot break it."""
+
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        base = Path(self.temp.name)
+        self.hub = base / "hub"
+        self.remote = base / "remote"
+        self.hub.mkdir()
+        self.remote.mkdir()
+        self.bin = base / "bin"
+        self.bin.mkdir()
+        shim = self.bin / "ssh"
+        shim.write_text(
+            "#!/usr/bin/env python3\n"
+            "import os, subprocess, sys\n"
+            "args = sys.argv[1:]\n"
+            "i = 0\n"
+            "while i < len(args):\n"
+            "    a = args[i]\n"
+            "    if a in ('-o', '-p', '-i', '-l', '-F'):\n"
+            "        i += 2\n"
+            "        continue\n"
+            "    if a.startswith('-'):\n"
+            "        i += 1\n"
+            "        continue\n"
+            "    break\n"
+            "cmd = args[i + 1:]\n"
+            "data = sys.stdin.buffer.read()\n"
+            "# Only the lineage script prints this line; the link script mentions\n"
+            "# parentSession in its docstring, so matching that word would fail the wrong step.\n"
+            "if b'that do not resolve' in data and os.environ.get('FAIL_LINEAGE') == '1':\n"
+            "    sys.stderr.write('ssh: connection reset by peer\\n')\n"
+            "    sys.exit(255)\n"
+            "done = subprocess.run(cmd, input=data, capture_output=True)\n"
+            "sys.stdout.buffer.write(done.stdout)\n"
+            "sys.stderr.buffer.write(done.stderr)\n"
+            "sys.exit(done.returncode)\n"
+        )
+        shim.chmod(0o755)
+
+    def merge(self):
+        import importlib.util
+        spec = importlib.util.spec_from_file_location("pi_sessions_sync_all", SYNC_ALL)
+        module = importlib.util.module_from_spec(spec)
+        spec.loader.exec_module(module)
+        host = {"name": "fakehost", "kind": "ssh", "target": "fakehost", "path": str(self.remote)}
+        with mock.patch.dict(os.environ, {"PATH": f"{self.bin}:{os.environ['PATH']}"}):
+            return module.merge_ssh(host, str(self.hub), 1, SYNC, LINK, LINEAGE, False)
+
+    def test_merge_reports_what_the_lineage_pass_did(self):
+        write(self.remote / "2026-01-02T00-00-00-000Z_01a0e97b-301d-76da-8285-7929e713dacb.jsonl",
+              b'{"type":"session","version":3,"id":"01a0e97b-301d-76da-8285-7929e713dacb"}\n')
+        summary = self.merge()
+        self.assertIn("Pi sessions sync", summary)
+        self.assertIn("Legacy Pi sessions", summary)
+        self.assertIn("lineage ", summary)
+
+    def test_lineage_failure_is_reported_and_does_not_fail_the_merge(self):
+        write(self.remote / "2026-01-02T00-00-00-000Z_01a0e97b-301d-76da-8285-7929e713dacb.jsonl",
+              b'{"type":"session","version":3,"id":"01a0e97b-301d-76da-8285-7929e713dacb"}\n')
+        with mock.patch.dict(os.environ, {"FAIL_LINEAGE": "1"}):
+            summary = self.merge()
+        self.assertIn("Pi sessions sync", summary)
+        self.assertIn("lineage unavailable", summary)
+        # The session still reached the hub: a broken parent link is not a sync error.
+        self.assertTrue((self.hub / "2026-01-02T00-00-00-000Z_01a0e97b-301d-76da-8285-7929e713dacb.jsonl").is_file())
+
 
 class LibScratchTests(unittest.TestCase):
     def test_scratch_dir_is_removed_even_when_the_probe_fails(self):
