@@ -100,8 +100,9 @@ require("mas install \"$app_id\"" in bootstrap, "bootstrap does not attempt miss
 require("grep -qx \"$app_id\"" in bootstrap, "App Store app IDs are matched as substrings")
 require('critical "Some Homebrew packages failed' in bootstrap, "failed package provisioning is not reported as incomplete")
 
-# The nix-darwin module carries the same Homebrew/MAS state until activation
-# replaces bootstrap's `brew bundle`. Fail early when the two drift apart.
+# The nix-darwin module carries the same Homebrew state and programs.mas list
+# as the Brewfile fallback until activation replaces bootstrap's `brew bundle`.
+# Fail early when they drift apart.
 darwin = read("darwin/macbook.nix")
 require("LaunchServices.LSQuarantine = true;" in darwin, "macOS download quarantine is not left at the secure default")
 require("askForPasswordDelay = 0;" in darwin, "screen lock is not immediate")
@@ -132,19 +133,24 @@ def list_items(body: str, *, allow_attrs: bool = False) -> list[str]:
     return items
 
 
-mas_block = re.search(r"masApps\s*=\s*\{(?P<body>.*?)\};", homebrew_block.group("body"), re.S)
-require(mas_block is not None, "darwin/macbook.nix homebrew.masApps is missing")
-assert mas_block is not None
+require("masApps" not in homebrew_block.group("body"), "darwin/macbook.nix homebrew must not own masApps; use programs.mas")
 brew_taps = re.findall(r'^tap "([^"]+)"', brewfile, re.MULTILINE)
+brew_mas = {name: int(app_id) for name, app_id in re.findall(r'^mas "([^"]+)", id: (\d+)', brewfile, re.MULTILINE)}
+require("programs.mas = {" in darwin and "enable = true;" in darwin, "darwin/macbook.nix does not enable programs.mas")
+mas_block = re.search(r"programs\.mas\s*=\s*\{(?P<body>.*?)\n  \};", darwin, re.S)
+require(mas_block is not None, "darwin/macbook.nix programs.mas block is missing")
+assert mas_block is not None
+mas_packages = re.search(r"packages\s*=\s*\{(?P<body>.*?)\};", mas_block.group("body"), re.S)
+require(mas_packages is not None, "darwin/macbook.nix programs.mas.packages is missing")
+assert mas_packages is not None
 darwin_mas = {}
-for line in mas_block.group("body").splitlines():
+for line in mas_packages.group("body").splitlines():
     line = line.split("#", 1)[0].strip()
     match = re.fullmatch(r'"([^"]+)"\s*=\s*(\d+);', line)
     if match:
         darwin_mas[match.group(1)] = int(match.group(2))
-brew_mas = {name: int(app_id) for name, app_id in re.findall(r'^mas "([^"]+)", id: (\d+)', brewfile, re.MULTILINE)}
 require(list_items(list_block("taps"), allow_attrs=True) == brew_taps, "darwin/macbook.nix homebrew taps drifted from Brewfile")
 require(list_items(list_block("casks")) == casks, "darwin/macbook.nix homebrew casks drifted from Brewfile")
-require(darwin_mas == brew_mas, "darwin/macbook.nix homebrew masApps drifted from Brewfile")
+require(darwin_mas == brew_mas, "darwin/macbook.nix programs.mas.packages drifted from Brewfile")
 
 print("macOS static checks passed")

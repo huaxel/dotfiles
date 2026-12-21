@@ -47,6 +47,9 @@
     gnused
     rename
     rsync
+    # FUSE SSH filesystem using the macFUSE kernel extension installed by its
+    # Homebrew cask; replaces the sshfs-mac cask at the same 3.7.7 version.
+    sshfs
     tree
     watch
     wget

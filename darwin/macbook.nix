@@ -44,7 +44,6 @@ in
       "obsidian"
       "pearcleaner"
       "scrawl"
-      "sshfs-mac"
       "steam"
       "sysdata"
       "tailscale-app"
@@ -56,13 +55,21 @@ in
       "microsoft-office"
       "minecraft"
     ];
-    masApps = {
+    # brews stays empty: all CLI formulae live in Nix (see config/Brewfile).
+    onActivation.cleanup = "none";
+  };
+
+  # Declarative App Store receipts through nix-darwin's programs.mas module.
+  # Unlike homebrew.masApps this does not involve Homebrew; activation runs the
+  # Nix-provided mas as primaryUser. Signing into the App Store is still
+  # required for installs/updates.
+  programs.mas = {
+    enable = true;
+    packages = {
       "Amphetamine" = 937984704;
       "Connective Plugin" = 1428740565;
       "Flow" = 1423210932;
     };
-    # brews stays empty: all CLI formulae live in Nix (see config/Brewfile).
-    onActivation.cleanup = "none";
   };
 
   system.defaults = {
