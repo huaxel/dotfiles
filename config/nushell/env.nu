@@ -36,39 +36,48 @@ $env.FZF_CTRL_R_COMMAND = ""
 # Alt-C (cd into subdir) tree preview.
 $env.FZF_ALT_C_OPTS = "--preview 'eza --tree --color=always --icons=always {} | head -200' --preview-window=right:60%"
 
+let preferred_path = [
+    ($env.HOME | path join ".nix-profile" "bin")
+    "/nix/var/nix/profiles/default/bin"
+    ($env.HOME | path join ".local/bin")
+    ($env.PI_CODING_AGENT_DIR | path join "bin")
+    ($env.HOME | path join ".cargo/bin")
+    ($env.HOME | path join "go/bin")
+    ($env.HOME | path join ".opencode/bin")
+    ($env.HOME | path join ".npm-global/bin")
+    ($env.BUN_INSTALL | path join "bin")
+    "/usr/local/bin"
+]
 $env.PATH = (
-    $env.PATH
-    | prepend [
-        ($env.HOME | path join ".nix-profile" "bin")
-        "/nix/var/nix/profiles/default/bin"
-        ($env.HOME | path join ".local/bin")
-        ($env.PI_CODING_AGENT_DIR | path join "bin")
-        ($env.HOME | path join ".cargo/bin")
-        ($env.HOME | path join "go/bin")
-        ($env.HOME | path join ".opencode/bin")
-        ($env.HOME | path join ".npm-global/bin")
-        ($env.BUN_INSTALL | path join "bin")
-        "/usr/local/bin"
-    ]
+    ($env.PATH | where { |dir| $dir not-in $preferred_path })
+    | prepend $preferred_path
     | uniq
 )
 
 # macOS additions.
 if $nu.os-info.name == "macos" {
-    # Keep Home Manager's CLI profile first; Homebrew is for GUI and
-    # macOS-integrated tools that are not provided by the profile.
-    # nix-darwin exposes system tools (including darwin-rebuild) here. Keep it
-    # before Homebrew so system profile commands win over stray brew copies.
-    $env.PATH = ($env.PATH | append [
-        "/run/current-system/sw/bin"
+    let hm_bin = ($env.HOME | path join ".nix-profile" "bin")
+    let system_bin = "/run/current-system/sw/bin"
+    let legacy_nix = "/nix/var/nix/profiles/default/bin"
+    let macos_tail = [
         "/opt/homebrew/bin"
         "/opt/homebrew/sbin"
         "/opt/local/bin"
         ($env.HOME | path join ".antigravity/antigravity/bin")
-    ] | uniq)
+    ]
+    # Keep Home Manager's CLI profile first, then nix-darwin's system profile
+    # (which owns the Nix client and darwin-rebuild), then the legacy Nix
+    # installer profile as fallback. Homebrew stays last for GUI and
+    # macOS-integrated tools not provided by the profiles.
+    $env.PATH = (
+        ($env.PATH | where { |dir| ($dir not-in [$hm_bin $system_bin $legacy_nix $macos_tail]) })
+        | prepend [$hm_bin $system_bin $legacy_nix]
+        | append $macos_tail
+        | uniq
+    )
 
     if ("/usr/local/share/dotnet" | path exists) {
-        $env.PATH = ($env.PATH | prepend "/usr/local/share/dotnet")
+        $env.PATH = ($env.PATH | prepend "/usr/local/share/dotnet" | uniq)
         $env.DOTNET_ROOT = "/usr/local/share/dotnet"
     }
 }
