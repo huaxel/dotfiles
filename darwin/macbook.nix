@@ -31,7 +31,6 @@ in
       "beid-token"
       "beid-viewer"
       "chatgpt"
-      "codexbar"
       "discord"
       "google-chrome"
       "hex"

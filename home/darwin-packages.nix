@@ -179,5 +179,35 @@
     iina
     localsend
     the-unarchiver
+    # Upstream 3.0.24 bump is prepared on nixpkgs branch `vlc-bin-3.0.24`
+    # (`561e98d76`); the pinned nixpkgs still ships 3.0.23, whose prebuilt app
+    # includes a plugins.dat cache that goes stale in the store. Drop this
+    # override once the pinned nixpkgs includes 3.0.24.
+    (vlc-bin.overrideAttrs (_: {
+      version = "3.0.24";
+      src = fetchurl {
+        url = "https://get.videolan.org/vlc/3.0.24/macosx/vlc-3.0.24-arm64.dmg";
+        hash = "sha256-ZKidk83TCw6XExdD4kY3PbgtaCbqiC0mXUbXSxNtorc=";
+      };
+    }))
+    # Upstream #581605 bumped codexbar to 0.87.0 but wraps Contents/MacOS/CodexBar
+    # as the CLI; the cask links Contents/Helpers/CodexBarCLI. The wrapper fix is
+    # on nixpkgs branch `codexbar-wrap-cli` (`ac69c7732`); pinned nixpkgs still
+    # has 0.76.0 with the same wrong wrapper. Drop this override once the pin
+    # includes the fix.
+    (codexbar.overrideAttrs (_: {
+      version = "0.87.0";
+      src = fetchurl {
+        url = "https://github.com/steipete/CodexBar/releases/download/v0.87.0/CodexBar-macos-universal-0.87.0.zip";
+        hash = "sha256-HwvRCZEudCYbaDDaCNoPj2Ff7XdCoZpqyJpFUsgVNXI=";
+      };
+      installPhase = ''
+        runHook preInstall
+        mkdir -p $out/Applications $out/bin
+        cp -r CodexBar.app $out/Applications
+        makeWrapper $out/Applications/CodexBar.app/Contents/Helpers/CodexBarCLI $out/bin/codexbar
+        runHook postInstall
+      '';
+    }))
   ];
 }
