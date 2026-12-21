@@ -218,7 +218,16 @@ Checking it without a full run:
 ```bash
 systemctl --user list-timers 'framearch-restic*'          # next and last run
 journalctl --user -u framearch-restic.service -n 20       # what the last run did
-restic -r sftp:liedelpi:/home/juan/backups/framearch-restic snapshots --compact
+```
+
+`restic` is deliberately not on `PATH` here; take the binary the unit runs so the
+client version cannot drift from the repository format:
+
+```bash
+R=$(systemctl --user show framearch-restic.service -p ExecStart --value \
+      | grep -o '/nix/store/[^ ]*/bin/restic' | head -1)
+export RESTIC_PASSWORD_FILE=$HOME/.config/restic/framearch-restic.password
+$R -r sftp:liedelpi:/home/juan/backups/framearch-restic snapshots --compact
 ```
 
 `systemctl --user start framearch-restic.service` blocks for the whole run
@@ -230,7 +239,7 @@ with liedelpi offline, the second copy alone produced a byte-identical prefix of
 a live session:
 
 ```bash
-restic -r sftp:acerpepe:/data/backups/framearch-restic --no-lock restore latest \
+$R -r sftp:acerpepe:/data/backups/framearch-restic --no-lock restore latest \
   --target "$tmp" --verify \
   --include /home/juan/dotfiles/pi/agent/sessions/<session>.jsonl
 ```
