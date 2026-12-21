@@ -90,7 +90,7 @@ in
     ripgrep
     sops
     deno
-    nodejs_24
+    nodejs_26
     # duckdb + defusedxml: Tenderpad's `just all-check` runs python3 from PATH
     # (CI pins duckdb 1.5.5). PyPI's duckdb wheel cannot load libstdc++ under
     # nix python, so the packages must come from nixpkgs.
@@ -331,7 +331,7 @@ in
         printf '%s\n' 'project-todo: Pi package not synced; run pi update --extensions first.' >&2
         exit 1
       fi
-      exec ${pkgs.nodejs_24}/bin/node "$cli" "$@"
+      exec ${pkgs.nodejs_26}/bin/node "$cli" "$@"
     '';
   in "${launcher}/bin/project-todo";
   home.file.".local/bin/rbnb-authorize-key".source = ../bin/rbnb-authorize-key;

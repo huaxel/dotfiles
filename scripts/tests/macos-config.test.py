@@ -51,7 +51,7 @@ BREW_NAME_ALIASES = {
 }
 # Nix attribute names that differ from the command they install.
 NIX_NAME_ALIASES = {
-    "nodejs_24": "node",
+    "nodejs_26": "node",
     "gnused": "gnu-sed",
     "gnumake": "make",
     "bashInteractive": "bash",
