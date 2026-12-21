@@ -84,6 +84,18 @@ require(
     "to git costs ~92 ms per prompt on this host",
 )
 
+# PowerShell's System.Char is UTF-16, so `[char]0xF0372` (an astral Nerd Font
+# glyph) throws at runtime. The prompt function produced no prompt and the
+# shell fell back to bare PS>, so astral glyphs must go through ConvertFromUtf32.
+for relative in PROFILES:
+    for match in re.finditer(r"\[char\]\s*0[xX]([0-9A-Fa-f]+)", code_only(read(relative))):
+        value = int(match.group(1), 16)
+        require(
+            value <= 0xFFFF,
+            f"{relative}: [char]0x{match.group(1)} is outside the BMP and throws at "
+            "runtime; use [char]::ConvertFromUtf32",
+        )
+
 # Both shells share one starship cache file. A version mismatch makes them
 # regenerate it for each other on every start, so the markers must agree.
 version_pattern = re.compile(r"dotfiles-pwsh-cache-v(\d+)")
