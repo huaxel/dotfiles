@@ -402,12 +402,16 @@ def cmd_index(args) -> int:
     db.parent.mkdir(parents=True, exist_ok=True)
     carried: list[tuple] = []
     if args.rebuild and db.exists():
+        old = None
         try:
             old = sqlite3.connect(db)
             carried = old.execute(
                 "SELECT path, session, size, mtime_ns, detected_at FROM lost").fetchall()
         except sqlite3.Error:
             carried = []
+        finally:
+            if old is not None:
+                old.close()
         for suffix in ("", "-wal", "-shm"):
             side = Path(str(db) + suffix)
             if side.exists():
@@ -586,6 +590,7 @@ def cmd_read(args) -> int:
         (sess["id"], lo, hi, args.limit),
     ).fetchall()
     if not rows:
+        conn.close()
         print("no events in range", file=sys.stderr)
         return 1
     handles: dict[str, object] = {}
@@ -618,6 +623,7 @@ def cmd_read(args) -> int:
     finally:
         for fh in handles.values():
             fh.close()
+        conn.close()
     return 0
 
 
@@ -845,7 +851,9 @@ def cmd_grep(args) -> int:
                     print(f"{sid[:8]} seq={seq} {piece.strip()[:240]}")
                     shown += 1
                     if shown >= args.limit:
+                        conn.close()
                         return 0
+    conn.close()
     if not shown:
         print(f"no match for {args.pattern!r}")
         return 1
