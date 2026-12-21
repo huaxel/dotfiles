@@ -190,27 +190,18 @@ class PiSessionLegacyLinkTests(unittest.TestCase):
             text=True, capture_output=True, check=False,
         )
 
-    def test_links_legacy_sessions_idempotently_and_skips_collisions(self):
+    def test_links_legacy_sessions_idempotently(self):
         legacy = self.root / "--home-juan-projects-demo--"
-        write(legacy / self.NAME, b'{"type":"session","version":3,"id":"x"}\n')
+        write(legacy / self.NAME, b'{"type":"session","version":3,"id":"019f5bf7-c47a-79b5-a514-41d159b76c84"}\n')
         write(legacy / "session.jsonl", b'{"type":"session"}\n')
-        nested = self.root / "-other" / self.NAME
-        write(nested, b'{"type":"session","version":3,"id":"y"}\n')
+        write(legacy / "notes.md", b"not a session\n")
         write(self.root / "already.jsonl", b"real\n")
 
         dry = self.run_link()
         self.assertEqual(dry.returncode, 0, dry.stderr)
         self.assertFalse((self.root / self.NAME).exists())
-        self.assertIn("collisions=1", dry.stdout)
+        self.assertIn("would link=1", dry.stdout)
 
-        applied = self.run_link("--apply")
-        self.assertEqual(applied.returncode, 0, applied.stderr)
-        # Colliding basename is skipped; no arbitrary winner is chosen.
-        self.assertFalse((self.root / self.NAME).exists())
-        self.assertIn("collisions=1", applied.stdout)
-
-        # One legacy session creates a relative symlink preserving the original.
-        (nested).unlink()
         applied = self.run_link("--apply")
         self.assertEqual(applied.returncode, 0, applied.stderr)
         link = self.root / self.NAME
@@ -218,11 +209,51 @@ class PiSessionLegacyLinkTests(unittest.TestCase):
         self.assertEqual(os.readlink(link), f"--home-juan-projects-demo--/{self.NAME}")
         self.assertTrue(link.resolve().is_file())
         self.assertFalse((self.root / "session.jsonl").exists())
+        self.assertFalse((self.root / "notes.md").exists())
         self.assertEqual((self.root / "already.jsonl").read_bytes(), b"real\n")
 
         again = self.run_link("--apply")
         self.assertEqual(again.returncode, 0, again.stderr)
         self.assertIn("linked=0 already_linked=1", again.stdout)
+
+    def test_colliding_basenames_link_under_their_header_ids(self):
+        # Real case from the merged tree: two different sessions share a filename.
+        canonical_id = "019f5bf7-c47a-79b5-a514-41d159b76c84"
+        other_id = "019f5d2c-48a5-7bd8-ae24-2fb3c2cd7321"
+        nested = self.root / "-projects-demo" / self.NAME
+        named = self.root / "--home-juan-projects-demo--" / self.NAME
+        write(nested, b'{"type":"session","version":3,"id":"' + other_id.encode() + b'"}\n')
+        write(named, b'{"type":"session","version":3,"id":"' + canonical_id.encode() + b'"}\n')
+
+        applied = self.run_link("--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        # The file whose name carries its own header id keeps the flat name.
+        primary = self.root / self.NAME
+        self.assertTrue(primary.is_symlink())
+        self.assertEqual(os.readlink(primary), f"--home-juan-projects-demo--/{self.NAME}")
+        # The other session stays reachable under a name built from its own id.
+        alternate = self.root / f"2026-07-13T14-53-12-186Z_{other_id}.jsonl"
+        self.assertTrue(alternate.is_symlink())
+        self.assertEqual(os.readlink(alternate), f"-projects-demo/{self.NAME}")
+        self.assertTrue(alternate.resolve().is_file())
+        self.assertIn(f"collisions_relinked=1", applied.stdout)
+
+        again = self.run_link("--apply")
+        self.assertEqual(again.returncode, 0, again.stderr)
+        self.assertIn("linked=0 already_linked=2", again.stdout)
+
+    def test_same_header_id_duplicate_gets_one_link(self):
+        session_id = "019f5bf7-c47a-79b5-a514-41d159b76c84"
+        body = b'{"type":"session","version":3,"id":"' + session_id.encode() + b'"}\n'
+        write(self.root / "-projects-demo" / self.NAME, body)
+        write(self.root / "--home-juan-projects-demo--" / self.NAME, body)
+
+        applied = self.run_link("--apply")
+        self.assertEqual(applied.returncode, 0, applied.stderr)
+        self.assertIn("duplicates_skipped=1", applied.stdout)
+        self.assertIn("collisions_relinked=0", applied.stdout)
+        links = [path for path in self.root.iterdir() if path.is_symlink()]
+        self.assertEqual(len(links), 1)
 
     def test_does_not_overwrite_existing_flat_session(self):
         write(self.root / self.NAME, b"flat\n")

@@ -5,13 +5,21 @@ Pi 1.10 with PI_CODING_AGENT_SESSION_DIR lists only direct children of that
 directory, while older sessions live under --<cwd>--/<timestamp>_<uuid>.jsonl.
 This script creates relative symlinks in the flat root so those sessions appear
 in /resume again. Originals stay in place, parentSession paths keep working,
-and nothing is moved or deleted. Colliding basenames are reported and skipped.
+and nothing is moved or deleted.
+
+Two legacy sessions can share a filename while being different sessions (their
+header ids differ, which happened when a cwd was renamed or a session was
+copied). The flat name can only point at one of them, so the one whose filename
+carries its own header id keeps the name and the others are linked under
+<timestamp>_<header-id>.jsonl. Only candidates with the same header id are true
+duplicates and are reported without a second link.
 
 Dry-run by default; pass --apply to create links.
 """
 from __future__ import annotations
 
 import argparse
+import json
 import os
 from pathlib import Path
 import re
@@ -20,6 +28,7 @@ import sys
 SESSION_NAME = re.compile(
     r"^20\d{2}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:-\d{3})?Z_[0-9A-Za-z-]+\.jsonl$"
 )
+TIMESTAMP_PREFIX = re.compile(r"^(20\d{2}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}(?:-\d{3})?Z)")
 
 
 def looks_like_session(path: Path) -> bool:
@@ -29,6 +38,25 @@ def looks_like_session(path: Path) -> bool:
     except OSError:
         return False
     return head.startswith(b'{"type":"session"')
+
+
+def session_id(path: Path) -> str:
+    try:
+        with path.open("rb") as handle:
+            header = json.loads(handle.readline(65536))
+    except (OSError, ValueError):
+        return ""
+    if not isinstance(header, dict):
+        return ""
+    value = header.get("id")
+    return value if isinstance(value, str) else ""
+
+
+def alternate_name(path: Path, header_id: str) -> str:
+    """Name a colliding legacy session after its own header id."""
+    match = TIMESTAMP_PREFIX.match(path.name)
+    prefix = match.group(1) if match else path.stem
+    return f"{prefix}_{header_id}.jsonl"
 
 
 def main(argv: list[str]) -> int:
@@ -62,34 +90,55 @@ def main(argv: list[str]) -> int:
                 continue
             candidates.setdefault(child.name, []).append(child)
 
-    linked = already = existing = collisions = 0
-    for name, paths in sorted(candidates.items()):
-        if len(paths) > 1:
-            collisions += 1
-            print(f"collision, skipped: {name} -> {', '.join(str(path.relative_to(root)) for path in paths)}")
-            continue
-        source = paths[0]
+    counts = {"linked": 0, "already": 0, "existing": 0, "renamed": 0, "duplicate": 0}
+
+    def ensure_link(name: str, source: Path) -> None:
         link_path = root / name
         relative_target = os.path.join(source.parent.name, source.name)
         if link_path.is_symlink():
             current = os.readlink(link_path)
             if current == relative_target:
-                already += 1
-                continue
+                counts["already"] += 1
+                return
             print(f"existing symlink elsewhere, skipped: {name} -> {current}")
-            existing += 1
-            continue
+            counts["existing"] += 1
+            return
         if link_path.exists():
-            existing += 1
-            continue
+            counts["existing"] += 1
+            return
         if args.apply:
             os.symlink(relative_target, link_path)
-        linked += 1
+        counts["linked"] += 1
+
+    for name, paths in sorted(candidates.items()):
+        if len(paths) == 1:
+            ensure_link(name, paths[0])
+            continue
+        identified = [(path, session_id(path)) for path in paths]
+        canonical = [path for path, header_id in identified if header_id and header_id in path.name]
+        primary = canonical[0] if canonical else paths[0]
+        ensure_link(name, primary)
+        for path, header_id in identified:
+            if path == primary:
+                continue
+            if not header_id:
+                print(f"collision without a header id, skipped: {path.relative_to(root)}")
+                counts["duplicate"] += 1
+                continue
+            if header_id in primary.name:
+                print(f"duplicate of {primary.relative_to(root)}, skipped: {path.relative_to(root)}")
+                counts["duplicate"] += 1
+                continue
+            renamed = alternate_name(path, header_id)
+            print(f"collision, linked as {renamed}: {path.relative_to(root)}")
+            ensure_link(renamed, path)
+            counts["renamed"] += 1
 
     action = "linked" if args.apply else "would link"
     print(
-        f"Legacy Pi sessions: {action}={linked} already_linked={already} "
-        f"existing={existing} collisions={collisions}"
+        f"Legacy Pi sessions: {action}={counts['linked']} already_linked={counts['already']} "
+        f"existing={counts['existing']} collisions_relinked={counts['renamed']} "
+        f"duplicates_skipped={counts['duplicate']}"
     )
     return 0
 
