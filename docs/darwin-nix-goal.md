@@ -112,18 +112,20 @@ Verified `macos/defaults.sh` diff against nix-darwin `b5cf18e` (2026-12-21):
     `~/projects/oss-repos/nix-darwin-defaults-delete`: adds
     `system.defaults.deleteUserPreferences` and
     `system.defaults.deleteSystemPreferences` (non-fatal `defaults delete`
-    before writes); all CI checks pass. Not committed, pushed, or opened as a PR.
+    before writes); all CI checks pass, committed locally as `b321489` on
+    branch `defaults-delete`; not pushed or opened as a PR.
   - `chflags nohidden ~/Library` and `/Volumes` are not defaults writes and have
     no nix-darwin option. Drafted on branch `file-flags` in
     `~/projects/oss-repos/nix-darwin-file-flags`: adds `system.fileFlags`
-    (skips nonexistent paths); all CI checks pass. Not committed, pushed, or
-    opened as a PR.
+    (skips nonexistent paths); all CI checks pass, committed locally as
+    `ee89005` on branch `file-flags`; not pushed or opened as a PR.
   - nix-darwin restarts **Dock** when dock defaults change, but not Finder,
     ControlCenter, or SystemUIServer. Drafted on branch
     `restart-finder-systemuiserver` in
     `~/projects/oss-repos/nix-darwin-restart-ui`: restarts Finder when finder
     defaults change and ControlCenter/SystemUIServer for clock and control-center
-    defaults; all CI checks pass. Not committed, pushed, or opened as a PR.
+    defaults; all CI checks pass, committed locally as `3cbf331` on branch
+    `restart-finder-systemuiserver`; not pushed or opened as a PR.
 
 ### W2 — Brew-bound formulae → Nix
 
