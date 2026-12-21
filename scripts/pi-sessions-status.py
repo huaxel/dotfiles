@@ -152,6 +152,9 @@ def main(argv: list[str]) -> int:
         print(f"  written 8 to 30 days ago  {written['last 30 days'] / 1e9:>6.2f} GB")
         print(f"  written over 30 days ago  {written['older'] / 1e9:>6.2f} GB")
         print(f"  churn rate                {written['last 7 days'] / 1e9:>6.2f} GB/week")
+        if audit["broken"]:
+            print(f"  damaged sessions      {len(audit['broken'])} file(s) without a readable "
+                  f"header, e.g. {audit['broken'][0]}")
         groups = audit["duplicate_groups"]
         print(f"  duplicate content    {len(groups)} group(s), "
               f"{audit['duplicate_bytes'] / 1e6:.1f} MB reclaimable")

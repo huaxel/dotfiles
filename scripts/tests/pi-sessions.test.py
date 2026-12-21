@@ -950,6 +950,17 @@ class LibManifestTests(unittest.TestCase):
         self.assertEqual(settled["written"]["older"], 5)
         self.assertEqual(settled["written"]["last 7 days"], audit["bytes"] - 5)
 
+        # A crash can leave a right-sized file of NULs; nothing else in the
+        # toolchain notices, so the audit has to.
+        write(root / "2026-01-04T00-00-00-000Z_01a0e97d-301d-76da-8285-7929e713dacb.jsonl",
+              b"\x00" * 64)
+        damaged = pi_sessions_lib.audit_tree(root)
+        # The fixture's own two .jsonl files are not session documents either, so
+        # all three are reported; what matters is that the NUL file is one of them.
+        self.assertIn("2026-01-04T00-00-00-000Z_01a0e97d-301d-76da-8285-7929e713dacb.jsonl",
+                      damaged["broken"])
+        self.assertEqual(len(damaged["broken"]), 3)
+
     def test_settle_seconds_holds_back_a_file_still_being_written(self):
         # A session another Pi process is appending to is a moving target: a
         # staged copy would send its full size and send it again next run.

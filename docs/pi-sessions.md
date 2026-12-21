@@ -122,6 +122,15 @@ header id keeps the name and the other is linked as
   legacy per-cwd dirs, and 1.5 MB of subagent artifacts, with 14 byte-identical
   duplicate groups worth 0.1 MB. Nothing worth reclaiming: the tree is real
   content, not copies.
+- It also reports **damaged sessions**: files whose first line is not the header
+  Pi expects. This matters because a crash during a write can leave a file of the
+  right length full of NULs, and nothing in the sync notices: such a file is not a
+  prefix of anything, so it is simply carried to every host. On 2026-12-21 that
+  found 90 files (59 entirely NUL, 30 mostly, 136 MB), last written between
+  2026-05-26 and 2026-11-20, byte-identical on acerpepe, with no earlier copy in
+  any restic snapshot of the one sampled. The damage predates the sync work and is
+  filesystem-level, so the audit is the thing that surfaces it rather than the sync.
+  Nothing is deleted: a damaged file is still a file, and `/resume` is what decides.
 - The same report buckets the tree by modification time, which is when a session
   was last appended to, so an old conversation resumed today counts as recent.
   That measures churn rather than age, and churn is what bounds the backup: on

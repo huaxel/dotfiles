@@ -125,6 +125,22 @@ def local_manifest(root: Path) -> dict[str, tuple[int, float]]:
 SESSION_NAME = re.compile(r"^\d{4}-\d{2}-\d{2}T[\d-]+Z_[0-9a-f-]{36}\.jsonl")
 
 
+def _has_session_header(path: Path) -> bool:
+    """Whether the first line of a session file is the header Pi expects.
+
+    A crash during a write can leave a file whose length is right and whose
+    contents are NULs; nothing in the sync notices, because the file is not a
+    prefix of anything and is simply carried along. Checking the header is the
+    cheap way to spot that, and it is what /resume needs to read.
+    """
+    try:
+        with path.open("rb") as handle:
+            header = json.loads(handle.readline(1 << 16))
+    except (OSError, ValueError):
+        return False
+    return header.get("type") == "session" and bool(header.get("id"))
+
+
 def audit_tree(root: Path) -> dict:
     """Where a session tree's bytes are, and how much of it is duplicated.
 
@@ -141,6 +157,7 @@ def audit_tree(root: Path) -> dict:
     written = {"last 7 days": 0, "last 30 days": 0, "older": 0}
     now = time.time()
     lock = 0
+    broken = []
     for dirpath, dirnames, filenames in os.walk(root, followlinks=False):
         dirnames[:] = sorted(name for name in dirnames if not name.startswith("."))
         for name in sorted(filenames):
@@ -156,6 +173,8 @@ def audit_tree(root: Path) -> dict:
             stat = path.stat()
             size = stat.st_size
             total += size
+            if name.endswith(".jsonl") and not _has_session_header(path):
+                broken.append(rel)
             age = now - stat.st_mtime
             if age <= 7 * 86400:
                 written["last 7 days"] += size
@@ -207,6 +226,7 @@ def audit_tree(root: Path) -> dict:
         "duplicate_groups": duplicate_groups,
         "duplicate_bytes": duplicate_bytes,
         "written": written,
+        "broken": broken,
         "stale_lock": lock,
         "largest": [{"bytes": size, "path": paths[0].relative_to(root).as_posix()}
                     for size, paths in largest],
