@@ -17,7 +17,7 @@ git init -q
 git config user.name Fixture; git config user.email fixture@example.invalid
 git config core.hooksPath .githooks
 age-keygen -o "$SOPS_AGE_KEY_FILE" 2>"$work/keygen.log"
-printf 'creation_rules:\n  - path_regex: ^secrets/.*$\n    age: %s\n' "$(age-keygen -y "$SOPS_AGE_KEY_FILE")" >.sops.yaml
+printf 'creation_rules:\n  - path_regex: secrets.*$\n    age: %s\n' "$(age-keygen -y "$SOPS_AGE_KEY_FILE")" >.sops.yaml
 names=(environment.d llama-webui-config.json pi-quota-sessions.json)
 live=("$HOME/.config/environment.d/99-environment.conf" "$HOME/.config/llama.cpp/webui-config.json" "$HOME/dotfiles/pi/agent/quota-sessions.json")
 for i in 0 1 2; do
