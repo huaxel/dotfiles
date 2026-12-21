@@ -14,6 +14,14 @@ SCRIPT="$ROOT/scripts/framearch-mirror.sh"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
+# The mirror script copies with rsync, and only restic and ssh are stubbed here,
+# so a host without rsync (Windows: Scoop has no manifest for it) cannot run
+# these scenarios. recovery-scripts.test.sh skips the same way.
+if ! command -v rsync >/dev/null 2>&1; then
+  echo "  ⚠️  rsync unavailable — framearch mirror tests skipped"
+  exit 0
+fi
+
 fail() {
   echo "FAIL $*" >&2
   exit 1
