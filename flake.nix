@@ -287,22 +287,23 @@
       # owns the system services (see nixos/framearch/home-juan.nix).
       nixosConfigurations.framearch = mkFramearchSystem [ ];
 
-      # macOS system layer. The standalone juan@macbook profile above remains
-      # the active user environment until this is activated deliberately with
-      # darwin-rebuild; see docs/darwin-nix-goal.md (W1). `nix.enable` stays off
-      # so the existing scripted-installer Nix on the encrypted APFS volume and
-      # its daemon keep running untouched; nix-darwin only owns the macOS
-      # system half.
+      # macOS system layer. `nix.enable = true` lets nix-darwin own the Nix
+      # package, nix-daemon launchd unit, build users, and /etc/nix/nix.conf;
+      # bootstrap.sh still supplies the initial Nix on a fresh Mac, then the
+      # first darwin-switch transfers ownership. See docs/darwin-nix-goal.md
+      # (W1).
       darwinConfigurations.macbook = nix-darwin.lib.darwinSystem {
         system = "aarch64-darwin";
         modules = [
           ./darwin/macbook.nix
           home-manager.darwinModules.home-manager
-          {
+          ({ pkgs, ... }: {
             system.stateVersion = 7;
             system.primaryUser = "juanbenjumea";
             users.users.juanbenjumea.home = "/Users/juanbenjumea";
-            nix.enable = false;
+            nix.enable = true;
+            nix.package = pkgs.nixVersions.latest;
+            nix.settings.experimental-features = [ "nix-command" "flakes" ];
             nixpkgs.config.allowUnfree = true;
             home-manager.useGlobalPkgs = true;
             # Keep the standalone-style ~/.nix-profile layout: the login shell
@@ -323,7 +324,7 @@
               ];
               home.file.".config/host-profile".text = "juan@macbook\n";
             };
-          }
+          })
         ];
       };
 
