@@ -3,6 +3,7 @@ import hashlib
 import io
 import os
 from pathlib import Path
+import re
 import shutil
 import subprocess
 import sys
@@ -88,11 +89,14 @@ class SkillBundleTests(unittest.TestCase):
         shutil.copyfile(ROOT / "scripts/skill_bundle.py", script)
         # Execute only the production skill-install step, not system provisioning.
         bootstrap = (ROOT / "bootstrap.sh").read_text()
-        phase = bootstrap.split('step "4/9', 1)[1].split("# Keep npm credentials", 1)[0]
+        # Locate the step by its title: the ordinal shifts whenever bootstrap gains or retires a step.
+        opening = re.search(r'step "[^"]*Link each catalog skill[^"]*"\n', bootstrap)
+        self.assertIsNotNone(opening, "bootstrap.sh has no catalog-skill step")
+        phase = bootstrap[opening.end():].split("# Keep npm credentials", 1)[0]
 
         def install(home):
             subprocess.run(
-                ["bash", "-c", 'step() { :; }; info() { :; }; warn() { :; }; critical() { echo "$*" >&2; };\nstep "4/9' + phase],
+                ["bash", "-c", 'step() { :; }; info() { :; }; warn() { :; }; critical() { echo "$*" >&2; };\n' + phase],
                 env={**os.environ, "SCRIPT_DIR": str(checkout), "HOME": str(home)}, check=True,
             )
 
