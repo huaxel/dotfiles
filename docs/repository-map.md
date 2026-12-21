@@ -96,7 +96,8 @@ Keep deployment paths stable; organize new material under the matching area belo
 
 - `README.md` — installation, workstation bootstrap, backup/restore, and secrets guide.
 - Homelab operations and machine inventory — private `huaxel/homelab` repository.
-- `docs/` — host inventory, migration runbooks, and browser handoff.
+- `docs/` — host inventory, migration runbooks, browser handoff, and
+  [`pi-sessions.md`](pi-sessions.md) (the canonical Pi session tree across machines).
 
 ## Local-only directories
 

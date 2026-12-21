@@ -1,0 +1,226 @@
+#!/usr/bin/env python3
+"""Shared transport helpers for the Pi session tools.
+
+The sync script travels over SSH stdin, so a host needs only sshd and python3 to
+take part. Hosts that expose only a Rex server (the WSL sidecar, Windows) are
+driven through `rex`: a short-lived session runs a report or a transfer, and its
+file is copied back with `rex cp`.
+
+Nothing here writes to a session directory; the callers decide that.
+"""
+from __future__ import annotations
+
+import base64
+import json
+import os
+from pathlib import Path
+import shlex
+import subprocess
+import tempfile
+import time
+
+SSH_OPTIONS = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10"]
+PROBE_TIMEOUT = 90
+PROBE_DEADLINE = 150
+
+# `local` is the canonical hub; ssh hosts merge themselves; rex hosts are staged;
+# rex-win contributes sessions but has no rsync, so it cannot receive the archive.
+HOSTS = (
+    {"name": "framearch", "kind": "local"},
+    {"name": "acerpepe", "kind": "ssh", "target": "acerpepe",
+     "path": "/home/juan/dotfiles/pi/agent/sessions"},
+    {"name": "liedelpi", "kind": "ssh", "target": "liedelpi",
+     "path": "/home/juan/dotfiles/pi/agent/sessions"},
+    {"name": "mac-juan", "kind": "ssh", "target": "mac-juan",
+     "path": "/Users/juanbenjumea/dotfiles/pi/agent/sessions"},
+    {"name": "nixos-wsl", "kind": "rex", "target": "https://nixos-wsl-rex.bonobo-fort.ts.net",
+     "path": "/home/juan/dotfiles/pi/agent/sessions"},
+    {"name": "bf-win", "kind": "rex-win", "target": "https://bf-win-rex.bonobo-fort.ts.net"},
+)
+
+PROBE = """p={path}
+echo "files=$(find "$p" -type f ! -type l 2>/dev/null | wc -l)"
+echo "links=$(find "$p" -maxdepth 1 -type l 2>/dev/null | wc -l)"
+echo "broken=$(find "$p" -maxdepth 1 -type l ! -exec test -e {{}} \\; -print 2>/dev/null | wc -l)"
+echo "kbytes=$(du -sk "$p" 2>/dev/null | cut -f1)"
+echo DONE
+"""
+
+WINDOWS_PROBE = r"""
+$ErrorActionPreference = 'SilentlyContinue'
+$p = Join-Path $env:USERPROFILE 'dotfiles'
+$p = Join-Path $p 'pi'
+$p = Join-Path $p 'agent'
+$p = Join-Path $p 'sessions'
+$files = @(Get-ChildItem -LiteralPath $p -Recurse -File -Force -ErrorAction SilentlyContinue)
+$bytes = 0
+if ($files.Count -gt 0) { $bytes = ($files | Measure-Object -Property Length -Sum).Sum }
+$out = Join-Path $env:USERPROFILE 'pi-sessions-status.txt'
+$lines = @()
+$lines += "files=$($files.Count)"
+$lines += "links=0"
+$lines += "broken=0"
+$lines += "kbytes=$([int]($bytes / 1kb))"
+$lines += "DONE"
+$lines -join "`r`n" | Set-Content -LiteralPath $out -Encoding ASCII
+"""
+
+
+def parse_hub(value: str) -> tuple[bool, str, str]:
+    if ":" in value and not value.startswith("/") and not value.startswith("."):
+        host, path = value.split(":", 1)
+        return True, host, path
+    return False, "", os.path.expanduser(value)
+
+
+def read_counts(text: str) -> dict:
+    counts = {}
+    for line in text.splitlines():
+        key, _, value = line.partition("=")
+        key = key.strip()
+        if key in {"files", "links", "broken", "kbytes"}:
+            counts[key] = value.strip()
+    return counts
+
+
+def human_size(counts: dict) -> str:
+    try:
+        value = int(counts.get("kbytes", ""))
+    except ValueError:
+        return "-"
+    for unit in ("K", "M", "G", "T"):
+        if value < 1024 or unit == "T":
+            return f"{value:.0f}{unit}"
+        value /= 1024
+    return "-"
+
+
+def pending_line(text: str) -> str:
+    for line in text.splitlines():
+        if line.startswith("Pi sessions sync:"):
+            parts = line.split(":", 1)[1].split()
+            wanted = [part for part in parts if part.startswith(("pull=", "push=", "conflicts="))]
+            return " ".join(wanted)
+    for line in reversed(text.splitlines()):
+        if line.strip() and line.strip() != "DONE":
+            return f"no plan: {line.strip()[:70]}"
+    return "no plan"
+
+
+def run(args: list[str], *, timeout: int, stdin: str | None = None,
+        what: str | None = None) -> str:
+    completed = subprocess.run(args, input=stdin, text=True, capture_output=True,
+                               check=False, timeout=timeout)
+    if completed.returncode != 0:
+        detail = completed.stderr.strip() or completed.stdout.strip()
+        label = what or " ".join(args[:2])
+        raise SystemExit(f"{label} failed: {detail.splitlines()[0] if detail else 'exit ' + str(completed.returncode)}")
+    return completed.stdout
+
+
+def ssh_text(target: str, script: str, timeout: int = PROBE_TIMEOUT) -> str:
+    return run(["ssh", *SSH_OPTIONS, target, "bash -s"], timeout=timeout, stdin=script,
+               what=f"probe of {target}")
+
+
+def ssh_python(target: str, script_path: Path, args: list[str],
+               timeout: int = PROBE_DEADLINE) -> str:
+    return run(["ssh", *SSH_OPTIONS, target, "python3", "-", *args], timeout=timeout,
+               stdin=script_path.read_text(), what=f"{script_path.name} on {target}")
+
+
+def local_text(path: str) -> str:
+    return run(["bash", "-s"], timeout=PROBE_TIMEOUT, stdin=PROBE.format(path=shlex.quote(path)),
+               what="local probe")
+
+
+def counts_for(kind: str, path: str, target: str | None = None) -> dict:
+    """File/link/size counts for one host, without running a sync."""
+    if kind == "local":
+        return read_counts(local_text(path))
+    if kind == "ssh":
+        return read_counts(ssh_text(target or "", PROBE.format(path=shlex.quote(path))))
+    local_copy = Path(tempfile.mkdtemp(prefix="pi-count-")) / "report.txt"
+    if kind == "rex-win":
+        encoded = base64.b64encode(WINDOWS_PROBE.encode("utf-16le")).decode()
+        session_id = rex_session(target or "", f"pi-count-{os.getpid()}",
+                                 f"powershell.exe -NoProfile -NonInteractive -EncodedCommand {encoded}")
+        remote_report = "pi-sessions-status.txt"
+    else:
+        remote_report = f"/tmp/pi-count-{os.getpid()}.txt"
+        quoted_report = shlex.quote(remote_report)
+        quoted_path = shlex.quote(path)
+        command = (
+            f"p={quoted_path}; cp /dev/null {quoted_report}; "
+            f"echo files=$(find \"$p\" -type f ! -type l 2>/dev/null | wc -l) >> {quoted_report}; "
+            f"echo links=$(find \"$p\" -maxdepth 1 -type l 2>/dev/null | wc -l) >> {quoted_report}; "
+            f"echo broken=$(find \"$p\" -maxdepth 1 -type l ! -exec test -e {{}} \\; -print 2>/dev/null | wc -l) >> {quoted_report}; "
+            f"echo kbytes=$(du -sk \"$p\" 2>/dev/null | cut -f1) >> {quoted_report}; "
+            f"echo DONE >> {quoted_report}"
+        )
+        session_id = rex_session(target or "", f"pi-count-{os.getpid()}", command)
+    try:
+        text = rex_collect(target or "", remote_report, local_copy)
+    finally:
+        rex_kill(target or "", session_id)
+    return read_counts(text)
+
+
+def rex(*args: str, timeout: int = 60) -> str:
+    return run(["rex", *args], timeout=timeout, what=f"rex {args[0] if args else ''}".strip())
+
+
+def rex_session(url: str, label: str, command: str) -> str:
+    created = rex("-S", url, "new", label, "--shell=none", "--json", "--", "bash", "-lc", command,
+                  timeout=90)
+    return json.loads(created)["session_id"]
+
+
+def rex_kill(url: str, session_id: str) -> None:
+    subprocess.run(["rex", "-S", url, "kill", session_id], text=True, capture_output=True,
+                   check=False, timeout=60)
+
+
+def rex_collect(url: str, remote_report: str, local_copy: Path,
+                deadline_seconds: int = PROBE_DEADLINE) -> str:
+    """Copy a report that a Rex block is still writing, until it says DONE."""
+    text = ""
+    deadline = time.monotonic() + deadline_seconds
+    while time.monotonic() < deadline:
+        time.sleep(2)
+        try:
+            rex("-S", url, "cp", f":{remote_report}", str(local_copy), timeout=60)
+        except SystemExit:
+            continue
+        text = local_copy.read_text(errors="replace")
+        if "DONE" in text.splitlines():
+            break
+    return text
+
+
+def rex_probe(host: dict, hub: str, sync_script: Path) -> tuple[dict, str]:
+    """Counts plus a sync dry-run for a host reached only through Rex."""
+    name = host["name"]
+    url = host["target"]
+    remote_report = f"/tmp/pi-status-{name}.txt"
+    remote_script = f"/tmp/pi-sessions-sync-status-{name}.py"
+    quoted_report = shlex.quote(remote_report)
+    quoted_path = shlex.quote(host["path"])
+    local_copy = Path(tempfile.mkdtemp(prefix="pi-status-")) / "report.txt"
+    command = (
+        f"p={quoted_path}; "
+        f"cp /dev/null {quoted_report}; "
+        f"echo files=$(find \"$p\" -type f ! -type l 2>/dev/null | wc -l) >> {quoted_report}; "
+        f"echo links=$(find \"$p\" -maxdepth 1 -type l 2>/dev/null | wc -l) >> {quoted_report}; "
+        f"echo broken=$(find \"$p\" -maxdepth 1 -type l ! -exec test -e {{}} \\; -print 2>/dev/null | wc -l) >> {quoted_report}; "
+        f"echo kbytes=$(du -sk \"$p\" 2>/dev/null | cut -f1) >> {quoted_report}; "
+        f"python3 {remote_script} --local {quoted_path} --hub {shlex.quote(hub)} "
+        f"--host-label {name} --dry-run >> {quoted_report} 2>&1; echo DONE >> {quoted_report}"
+    )
+    rex("-S", url, "cp", str(sync_script), f":{remote_script}", timeout=60)
+    session_id = rex_session(url, f"pi-status-{name}-{os.getpid()}", command)
+    try:
+        text = rex_collect(url, remote_report, local_copy)
+    finally:
+        rex_kill(url, session_id)
+    return read_counts(text), text

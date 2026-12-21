@@ -13,6 +13,7 @@ ROOT = Path(__file__).resolve().parents[2]
 SYNC = ROOT / "scripts/pi-sessions-sync.py"
 LINK = ROOT / "scripts/pi-sessions-link-legacy.py"
 STATUS = ROOT / "scripts/pi-sessions-status.py"
+SYNC_ALL = ROOT / "scripts/pi-sessions-sync-all.py"
 
 
 def write(path: Path, data: bytes) -> None:
@@ -97,6 +98,29 @@ class PiSessionSyncTests(unittest.TestCase):
         self.assertEqual((self.hub / "s.jsonl").read_bytes(), b"base\nhub\n")
         self.assertEqual((self.hub / "s.jsonl.conflict-testhost").read_bytes(), b"base\nlocal\n")
         self.assertEqual((self.local / "s.jsonl").read_bytes(), b"base\nhub\n")
+
+
+    def test_push_only_sends_up_without_pulling_the_archive_down(self):
+        write(self.local / "mine.jsonl", b"mine\n")
+        write(self.hub / "theirs.jsonl", b"theirs\n")
+
+        result = self.sync("--push-only")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertEqual((self.hub / "mine.jsonl").read_bytes(), b"mine\n")
+        self.assertFalse((self.local / "theirs.jsonl").exists())
+        self.assertIn("holding 1 hub file(s) back", result.stdout)
+
+    def test_push_only_still_restores_the_hub_copy_of_a_conflict(self):
+        write(self.local / "s.jsonl", b"line-a\n")
+        write(self.hub / "s.jsonl", b"line-b\n")
+
+        result = self.sync("--push-only")
+        self.assertEqual(result.returncode, 0, result.stderr)
+        # The diverged copy is preserved on both sides and the hub version is
+        # restored locally, so the path is never left missing.
+        self.assertEqual((self.local / "s.jsonl").read_bytes(), b"line-b\n")
+        self.assertEqual((self.local / "s.jsonl.conflict-testhost").read_bytes(), b"line-a\n")
+        self.assertEqual((self.hub / "s.jsonl.conflict-testhost").read_bytes(), b"line-a\n")
 
     def test_dry_run_changes_nothing(self):
         write(self.hub / "c.jsonl", b"hub c\n")
@@ -383,6 +407,27 @@ class PiSessionStatusTests(unittest.TestCase):
         self.assertIn("host", lines[1])
         row = next(line for line in lines if line.startswith("framearch"))
         self.assertIn("hub (canonical)", row)
+
+class PiSessionFleetTests(unittest.TestCase):
+    def run_fleet(self, *extra, env=None):
+        return subprocess.run(
+            ["python3", str(SYNC_ALL), "--hub", str(ROOT / "pi/agent/sessions"), *extra],
+            text=True, capture_output=True, check=False, env=env,
+        )
+
+    def test_unknown_host_is_rejected(self):
+        result = self.run_fleet("--only", "nosuchhost", "--dry-run")
+        self.assertNotEqual(result.returncode, 0)
+        self.assertIn("unknown host", result.stderr)
+
+    def test_dry_run_describes_work_without_running_tools(self):
+        # A stripped PATH proves the plan needs neither ssh nor rex.
+        env = dict(os.environ, PATH="/usr/bin:/bin")
+        result = self.run_fleet("--dry-run", env=env)
+        self.assertEqual(result.returncode, 0, result.stderr)
+        self.assertIn("would merge over ssh", result.stdout)
+        self.assertIn("would stage with rex", result.stdout)
+        self.assertIn("hosts ok", result.stdout)
 
 
 if __name__ == "__main__":

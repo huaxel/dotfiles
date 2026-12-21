@@ -398,6 +398,9 @@ def main(argv: list[str]) -> int:
     parser.add_argument("--case-insensitive-local", action="store_true",
                         help="force case-insensitive path matching (auto-detected normally)")
     parser.add_argument("--dry-run", action="store_true", help="report the plan without changing files")
+    parser.add_argument("--push-only", action="store_true",
+                        help="only send files to the hub; never copy hub-only files down "
+                             "(a conflict still restores the hub copy of that one path)")
     parser.add_argument("--lock-timeout", type=int, default=900,
                         help="seconds after which a hub lock left by a killed run is broken (default: 900)")
     parser.add_argument("--break-lock", action="store_true",
@@ -606,10 +609,22 @@ def main(argv: list[str]) -> int:
                 to_push.append((conflict_rel, conflict_rel))
                 to_pull.append((rrel, lrel))
 
+    held: list[tuple[str, str]] = []
+    if args.push_only:
+        # A staged contributor should send its sessions up without pulling the
+        # whole archive down into a directory that is thrown away afterwards.
+        # The hub copy of a conflicting path is still restored, because the local
+        # copy was renamed to <file>.conflict-<host> and this path would be lost.
+        keep = {rrel for _, rrel, _ in conflicts}
+        held = [pair for pair in to_pull if pair[0] not in keep]
+        to_pull = [pair for pair in to_pull if pair[0] in keep]
+
     print(
         f"Pi sessions sync: pull={len(to_pull)} push={len(to_push)} "
         f"conflicts={len(conflicts)} skipped_active={len(skipped_active)}"
     )
+    if held:
+        print(f"  holding {len(held)} hub file(s) back (push-only)")
     for rel in skipped_active:
         print(f"  skipped active session: {rel}")
     for rel in skipped_case_variants:

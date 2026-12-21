@@ -286,6 +286,10 @@ pi-sessions-link-legacy *ARGS:
 pi-sessions-status *ARGS:
     python3 scripts/pi-sessions-status.py {{ARGS}}
 
+# Merge every machine's Pi sessions into the hub and relink (try --dry-run first).
+pi-sessions-sync-all *ARGS:
+    python3 scripts/pi-sessions-sync-all.py {{ARGS}}
+
 # Sync pi extensions from the dotfiles repo to the auto-discovery dir
 # (~/.pi/agent/extensions). Run after changing pi/agent/extensions/*.ts,
 # or call just ci afterwards to re-lint.

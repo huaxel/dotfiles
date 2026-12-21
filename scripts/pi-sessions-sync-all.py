@@ -1,0 +1,186 @@
+#!/usr/bin/env python3
+"""Merge every machine's Pi sessions into the hub, then relink the hub.
+
+One command for the whole fleet:
+
+  * hosts with sshd run the sync themselves (pull and push, hub lock respected)
+    and then relink their own legacy sessions;
+  * hosts that only expose a Rex server are staged: their tree is copied here,
+    merged into the hub, and optionally pushed back with --push-back;
+  * Windows contributes its sessions and is never pushed back, because it has
+    no rsync.
+
+A failing host does not stop the others; the run reports every host and exits
+non-zero if any of them failed.
+
+Example:
+    scripts/pi-sessions-sync-all.py --dry-run
+    scripts/pi-sessions-sync-all.py --jobs 4
+"""
+from __future__ import annotations
+
+import argparse
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+from pi_sessions_lib import HOSTS, parse_hub, rex, ssh_python, ssh_text
+
+DEFAULT_HUB = "framearch-juan:/home/juan/dotfiles/pi/agent/sessions"
+DEFAULT_REPO = Path(__file__).resolve().parents[1]
+
+
+def describe(host: dict, push_back: bool) -> str:
+    kind = host["kind"]
+    if kind == "ssh":
+        merge = "merge over ssh, then relink locally"
+    elif kind == "rex":
+        merge = "stage with rex, merge into the hub" + (", push the hub tree back" if push_back else "")
+    elif kind == "rex-win":
+        merge = "stage with rex, merge into the hub (no push back: no rsync)"
+    else:
+        merge = "no work: this is the hub"
+    return merge
+
+
+def merge_ssh(host: dict, hub: str, jobs: int, sync_script: Path, link_script: Path,
+              dry_run: bool) -> str:
+    args = ["--local", host["path"], "--hub", hub, "--host-label", host["name"], "--jobs", str(jobs)]
+    if dry_run:
+        args.append("--dry-run")
+    output = ssh_python(host["target"], sync_script, args)
+    summary = output.splitlines()[0] if output.strip() else "no output"
+    if not dry_run:
+        linked = ssh_python(host["target"], link_script, ["--root", host["path"], "--apply"])
+        summary += "; " + (linked.strip().splitlines()[-1] if linked.strip() else "link: no output")
+    return summary
+
+
+def merge_staged(host: dict, hub: str, hub_is_local: bool, hub_path: str, jobs: int,
+                 sync_script: Path, link_script: Path, push_back: bool, dry_run: bool) -> str:
+    staging = Path(tempfile.mkdtemp(prefix=f"pi-sync-{host['name']}-"))
+    try:
+        # Windows reports its sessions home-relatively; POSIX hosts use the absolute path.
+        remote = host["path"] if host["kind"] == "rex" else "dotfiles/pi/agent/sessions"
+        source = f":{remote}"
+        if dry_run:
+            return f"would copy {source} here, merge it into the hub" + (
+                ", then push the hub tree back" if push_back and host["kind"] == "rex" else "")
+        rex("-S", host["target"], "cp", "-r", source, str(staging), timeout=1800)
+        staged_root = staging / "sessions"
+        if not staged_root.is_dir():
+            raise SystemExit(f"staged copy from {host['name']} has no sessions directory")
+
+        # Push-only: a staged copy is thrown away, so pulling the archive into it
+        # would copy gigabytes for nothing.
+        args = ["--local", str(staged_root), "--hub", hub, "--host-label", host["name"],
+                "--push-only", "--jobs", str(jobs)]
+        completed = subprocess.run([sys.executable, str(sync_script), *args], text=True,
+                                   capture_output=True, check=False)
+        if completed.returncode != 0:
+            detail = completed.stderr.strip() or completed.stdout.strip()
+            raise SystemExit(f"merge from staging failed: {detail.splitlines()[0]}")
+        summary = completed.stdout.splitlines()[0] if completed.stdout.strip() else "no output"
+
+        if hub_is_local and link_script.is_file():
+            linked = subprocess.run([sys.executable, str(link_script), "--root", hub_path, "--apply"],
+                                    text=True, capture_output=True, check=False)
+            if linked.returncode == 0 and linked.stdout.strip():
+                summary += "; " + linked.stdout.strip().splitlines()[-1]
+        elif not hub_is_local:
+            summary += "; relink the hub on its own host"
+
+        if push_back and host["kind"] == "rex" and hub_is_local:
+            rex("-S", host["target"], "cp", "-r", hub_path, f":{Path(remote).parent}", timeout=3600)
+            summary += "; hub tree pushed back"
+        return summary
+    finally:
+        shutil.rmtree(staging, ignore_errors=True)
+
+
+def main(argv: list[str]) -> int:
+    parser = argparse.ArgumentParser(description=__doc__,
+                                     formatter_class=argparse.RawDescriptionHelpFormatter)
+    parser.add_argument("--hub", default=DEFAULT_HUB,
+                        help=f"HOST:/path or local path for canonical sessions (default: {DEFAULT_HUB})")
+    parser.add_argument("--jobs", type=int, default=4, help="parallel rsync transfers per host (default: 4)")
+    parser.add_argument("--only", action="append", default=[], metavar="HOST",
+                        help="sync only these hosts (repeatable)")
+    parser.add_argument("--push-back", action="store_true",
+                        help="copy the hub tree back to Rex hosts after merging (heavy)")
+    parser.add_argument("--no-rex", action="store_true", help="skip hosts that need a Rex transfer")
+    parser.add_argument("--dry-run", action="store_true", help="describe the work without doing it")
+    args = parser.parse_args(argv)
+    if args.jobs < 1 or args.jobs > 16:
+        raise SystemExit("--jobs must be between 1 and 16")
+
+    repo = DEFAULT_REPO
+    sync_script = repo / "scripts/pi-sessions-sync.py"
+    link_script = repo / "scripts/pi-sessions-link-legacy.py"
+    for script in (sync_script, link_script):
+        if not script.is_file():
+            raise SystemExit(f"missing script: {script}")
+
+    hub_is_local, hub_host, hub_path = parse_hub(args.hub)
+    if hub_is_local and not Path(hub_path).is_dir():
+        raise SystemExit(f"local hub not found: {hub_path}")
+
+    selected = []
+    for host in HOSTS:
+        if host["kind"] == "local":
+            continue
+        if args.only and host["name"] not in args.only:
+            continue
+        if host["kind"] in {"rex", "rex-win"} and args.no_rex:
+            continue
+        selected.append(host)
+    if args.only:
+        known = {host["name"] for host in HOSTS}
+        unknown = sorted(set(args.only) - known)
+        if unknown:
+            raise SystemExit(f"unknown host(s): {', '.join(unknown)}")
+    if not selected:
+        print("nothing to sync")
+        return 0
+
+    print(f"hub: {args.hub}")
+    results = []
+    for host in selected:
+        name = host["name"]
+        started = time.monotonic()
+        action = describe(host, args.push_back)
+        try:
+            if args.dry_run:
+                detail = f"would {action}"
+            elif host["kind"] == "ssh":
+                detail = merge_ssh(host, args.hub, args.jobs, sync_script, link_script, args.dry_run)
+            elif host["kind"] in {"rex", "rex-win"}:
+                detail = merge_staged(host, args.hub, hub_is_local, hub_path, args.jobs,
+                                      sync_script, link_script, args.push_back, args.dry_run)
+            else:
+                detail = "skipped"
+            status = "ok"
+        except (SystemExit, subprocess.TimeoutExpired, OSError) as exc:
+            detail = str(exc).splitlines()[0] if str(exc) else "failed"
+            status = "failed"
+        elapsed = time.monotonic() - started
+        results.append((name, status, detail, elapsed))
+        if status == "failed":
+            print(f"{name}: {action}\n  failed after {elapsed:.0f}s: {detail}", file=sys.stderr)
+        else:
+            print(f"{name}: {action}\n  {detail} ({elapsed:.0f}s)")
+
+    failures = [name for name, status, _, _ in results if status == "failed"]
+    print(f"\n{len(results) - len(failures)}/{len(results)} hosts ok")
+    if failures:
+        print(f"failed: {', '.join(failures)}", file=sys.stderr)
+        return 1
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main(sys.argv[1:]))
