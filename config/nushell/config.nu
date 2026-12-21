@@ -103,10 +103,82 @@ const zoxide_source = (if ($zoxide_init | path exists) { $zoxide_init } else { n
 const fzf_source = (if ($fzf_init | path exists) { $fzf_init } else { null })
 const atuin_source = (if ($atuin_init | path exists) { $atuin_init } else { null })
 
-source $starship_source
 source $zoxide_source
 source $fzf_source
-source $atuin_source
+
+# Atuin replaces the Ctrl-R history search with its own and installs
+# pre_execution/pre_prompt hooks - a process spawn on every command, the same
+# ~100 ms per command it cost in PowerShell. Opt in rather than default:
+#   $env.DOTFILES_NU_ATUIN = '1'
+if ($env.DOTFILES_NU_ATUIN? | default '0') == '1' {
+    source $atuin_source
+}
+
+# Prompt: native by default. starship renders by spawning a process on every
+# prompt (~80-100 ms here); the closure below reads .git/HEAD instead and costs
+# a couple of milliseconds. Opt back into starship with
+#   $env.DOTFILES_NU_STARSHIP = '1'
+# Reads the branch from .git/HEAD without running git: a process spawn per
+# prompt is exactly the cost the native prompt exists to avoid. Walks up to the
+# repository root, understands a .git *file* (worktree or submodule), and falls
+# back to a short SHA when HEAD is detached. Defined at top level because a
+# `def` inside an `if` block would be scoped to that block.
+def git-branch [] {
+    let start = ($env.PWD | into string)
+    let ancestors = (0..39 | reduce --fold [$start] {|i, acc|
+        let here = ($acc | last)
+        $acc ++ [($here | path dirname)]
+    })
+    let found = ($ancestors
+        | each {|d| $d | path join '.git' }
+        | where {|p| let k = ($p | path type | default ''); $k == 'dir' or $k == 'file' }
+        | first 1)
+    if ($found | is-empty) { return null }
+    let candidate = ($found | get 0)
+    let kind = ($candidate | path type | default '')
+    let gitdir = (if $kind == 'dir' {
+        $candidate
+    } else {
+        let pointer = (open --raw $candidate | str trim)
+        if not ($pointer | str starts-with 'gitdir:') { return null }
+        let t = ($pointer | str substring 7.. | str trim)
+        if ($t =~ '^([A-Za-z]:[\\/]|/)') { $t } else { ($candidate | path dirname | path join $t) }
+    })
+    let head = ($gitdir | path join 'HEAD')
+    if not ($head | path exists) { return null }
+    let line = (open --raw $head | str trim)
+    if ($line | str starts-with 'ref: refs/heads/') { return ($line | str substring 16..) }
+    if ($line | str length) >= 7 { return ($line | str substring 0..<7) }
+    null
+}
+
+if ($env.DOTFILES_NU_STARSHIP? | default '0') == '1' and $starship_source != null {
+    source $starship_source
+} else {
+    $env.PROMPT_COMMAND = {||
+        let dir = (match (do -i { $env.PWD | path relative-to $nu.home-dir }) {
+            null => $env.PWD
+            '' => '~'
+            $rel => ('~' | path join $rel)
+        })
+        let os = (if $nu.os-info.name == 'windows' { '󰍲 ' } else { ' ' })
+        let user = ($env.USER? | default ($env.USERNAME? | default 'user'))
+        let machine = ($env.HOSTNAME? | default ($env.COMPUTERNAME? | default 'localhost'))
+        let branch = (do -i { git-branch })
+        let branch_part = (if $branch == null {
+            ''
+        } else {
+            $' (ansi {fg: "#7aa2f7"}) ($branch)(ansi reset)'
+        })
+        $'(ansi {fg: "#7aa2f7"})($os)(ansi reset) (ansi {fg: "#7aa2f7"})($user)(ansi {fg: "#f7768e"})@($machine)(ansi reset) (ansi {fg: "#9aa5ce"})($dir)(ansi reset)($branch_part)'
+    }
+
+    $env.PROMPT_COMMAND_RIGHT = {||
+        $'(ansi {fg: "#565f89"})at (date now | format date "%H:%M")(ansi reset)'
+    }
+    $env.PROMPT_INDICATOR = {|| $'(ansi {fg: "#c0caf5"})❯(ansi reset) ' }
+    $env.PROMPT_MULTILINE_INDICATOR = {|| '  ' }
+}
 
 # A missing or stale atuin integration fails silently: history stops being
 # recorded and `atuin output search` returns nothing, with no error anywhere.
@@ -156,21 +228,24 @@ if $nu.os-info.name == "windows" {
     ] | uniq)
 }
 
-# Fish semantics: atuin owns Ctrl-R for history search (its init does
-# `bind ctrl-r _atuin_search`, replacing the default). Nushell's built-in
-# history_menu also binds Ctrl-R, so null out its event to let atuin take
-# over. Reedline ignores bindings whose event is null (documented in
-# line_editor.html#removing-a-default-keybinding).
-$env.config.keybindings = (
-    $env.config.keybindings
-    | each {|kb|
-        if ($kb.name? | default "") == "history_menu" {
-            $kb | upsert event null
-        } else {
-            $kb
+# Fish semantics: when atuin is enabled it owns Ctrl-R for history search (its
+# init does `bind ctrl-r _atuin_search`, replacing the default). Nushell's
+# built-in history_menu also binds Ctrl-R, so null out its event to let atuin
+# take over. Reedline ignores bindings whose event is null (documented in
+# line_editor.html#removing-a-default-keybinding). Without atuin, keep Nu's own
+# history menu.
+if ($env.DOTFILES_NU_ATUIN? | default '0') == '1' {
+    $env.config.keybindings = (
+        $env.config.keybindings
+        | each {|kb|
+            if ($kb.name? | default "") == "history_menu" {
+                $kb | upsert event null
+            } else {
+                $kb
+            }
         }
-    }
-)
+    )
+}
 
 # Modern replacements for externals that don't shadow Nushell builtins.
 # Nu's own ls/open/find/ps/du/watch are structured and pipeline-friendly, so
