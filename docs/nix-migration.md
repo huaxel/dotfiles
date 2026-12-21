@@ -12,7 +12,7 @@ backlog, is tracked in [Darwin Nix goal](darwin-nix-goal.md).
 
 On macOS, Home Manager owns the reproducible CLI baseline, including the
 portable tools in `home/darwin-packages.nix`. The Brewfile keeps Homebrew for
-GUI applications (casks) only: no formulae, 29 casks plus 3 App Store entries;
+GUI applications (casks) only: no formulae, 27 casks; 3 App Store apps are installed by nix-darwin `programs.mas` with Nix-owned `mas`;
 bootstrap tools come from Nix.
 Duplicate CLI formulae should not be added back to the Brewfile — not because
 Nix shadows them, but because it does not: in an interactive zsh
@@ -67,27 +67,28 @@ put `~/.cargo/bin` first for that build, or hand the project the pinned compiler
 
 ### Which GUI applications Nix can own
 
-Nix is not limited to CLIs: `iina`, `localsend`, `the-unarchiver`, and
-Transmission (`transmission_4.override { enableMac = true; }`) are in
-`home/darwin-packages.nix` and macOS launches them from the store. The CLI
-casks `claude-code`, `codex`, and `copilot-cli` are also Nix-owned now. Home
+Nix is not limited to CLIs: `iina`, `localsend`, `the-unarchiver`, VLC, and
+CodexBar are in `home/darwin-packages.nix` and macOS launches them from the
+store; Transmission uses `transmission_4.override { enableMac = true; }`.
+`sshfs` 3.7.7 is Nix-owned too, although it still relies on the macFUSE cask
+for the kernel extension. The CLI casks `claude-code`, `codex`, and
+`copilot-cli` are also Nix-owned now. Home
 Manager needs no `home.file` entry for apps — it links every `.app` in
 `home.packages` into `~/Applications/Home Manager Apps`, which is what
 registers the bundle with LaunchServices. A second link elsewhere registers
 the same app twice.
 
-Four shapes stay on Homebrew, each for a reason that no Nix feature removes:
+Three shapes stay on Homebrew, each for a reason that no Nix feature removes:
 `pkg`/`installer` casks that write to `/Library`, install launch daemons or
 register system extensions the user must approve (`macfuse`, `displaylink`,
 `tailscale-app`, `beid-token`, `beid-viewer`, `logi-options+`,
-`microsoft-office`, `sshfs-mac`); App Store apps, whose receipts only `mas` can
-produce; self-updating/TCC-sensitive apps, whose updater cannot write into a
+`microsoft-office`); self-updating/TCC-sensitive apps, whose updater cannot write into a
 read-only store or whose code identity must stay stable
 (`google-chrome`, `discord`, `vscode`, `obsidian`, `zed`, `obs`, `steam`,
 `chatgpt`); and apps nixpkgs tracks too slowly or not at all (`itsycal`,
 `codexbar`, `hex`/`anomaly-hex`, `whatsapp`, `iptvnator`, `vlc`, `alfred`,
 `amp@beta`, `minecraft`, `jellyfin-media-player`, `llama-app`, `pearcleaner`,
-`scrawl`, `sysdata`). Patching or re-signing a bundle also changes its code
+`scrawl`, `sysdata`). App Store apps (Amphetamine, Connective Plugin, Flow) are installed by nix-darwin `programs.mas` using Nix-owned `mas` rather than Homebrew, though their receipts still require an App Store sign-in. Patching or re-signing a bundle also changes its code
 identity, which resets the Accessibility and Screen Recording grants macOS keys
 to it, so a moved app must be one nixpkgs does not have to modify.
 
