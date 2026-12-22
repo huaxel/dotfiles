@@ -114,11 +114,11 @@ in
       build = lib.mkOption {
         type = lib.types.str;
         # The 2026-12-17 slim build (upstream llama.cpp + umallama carries, built from
-        # umallama-slim 00f4deccc). It reads `cache-disk` keys, not the older
+        # umallama-slim 07d7d9b8f). It reads `cache-disk` keys, not the older
         # `cache-dir`; the previous b024f48bf283 build aborted under concurrent MTP
         # (fixed upstream in d35dc4d9e). Rollback: restore that path and
         # /etc/halo-box/models.ini.pcache-backup.
-        default = "/opt/halo-box/releases/00f4deccca8c-slim-20261222-020021";
+        default = "/opt/halo-box/releases/07d7d9b8f453-slim-20261222-023859";
         description = "Release directory of the Halo Box build (external artifact).";
       };
       preset = lib.mkOption {
@@ -151,8 +151,9 @@ in
           "/cache-27b" = "${aiMount}/cachy-kv-cache/halo-box-qwen38-27b-cdisk";
           "/cache-35b-aligned" = "${aiMount}/cachy-kv-cache/halo-box-qwen36-35b-a3b-mtp-cdisk";
           "/cache-qwen4" = "${aiMount}/cachy-kv-cache/halo-box-qwen4-35b-a3b-cdisk";
+          "/cache-shaders" = "${aiMount}/cachy-kv-cache/vulkan-shaders";
         };
-        description = "Writable disk prompt-cache binds for the preset's cache-dir entries.";
+        description = "Writable sandbox cache binds: prompt-cache-dir entries and the persistent Vulkan SPIR-V shader cache.";
       };
       modelsMax = lib.mkOption {
         type = lib.types.ints.positive;
@@ -293,7 +294,7 @@ in
           ] ++ lib.mapAttrsToList (dst: src: "--bind ${src} ${dst}") cfg.haloBox.promptCaches ++ [
             "--ro-bind ${cfg.haloBox.preset} /preset.ini"
             "--tmpfs /tmp"
-            "${pkgs.coreutils}/bin/env -i PATH=${pkgs.coreutils}/bin HOME=/tmp TMPDIR=/tmp XDG_CACHE_HOME=/tmp/.cache"
+            "${pkgs.coreutils}/bin/env -i PATH=${pkgs.coreutils}/bin HOME=/tmp TMPDIR=/tmp XDG_CACHE_HOME=/tmp/.cache LLAMA_VULKAN_SHADER_CACHE_DIR=/cache-shaders"
             "NIX_LD=/run/current-system/sw/share/nix-ld/lib/ld.so"
             "NIX_LD_LIBRARY_PATH=/run/current-system/sw/share/nix-ld/lib"
             "LD_LIBRARY_PATH=${lib.makeLibraryPath [ pkgs.vulkan-loader pkgs.openssl_4_1 ]}"
