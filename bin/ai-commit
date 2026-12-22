@@ -1,18 +1,25 @@
 #!/usr/bin/env python3
 """ai-commit — draft (and by default make) a git commit message from the staged
-diff using the local llama.cpp router on 127.0.0.1:8000.
+diff using a local llama.cpp router: this Mac (mac-juan) or the Strix Halo box
+(framearch-juan), both reachable over the tailnet by MagicDNS.
 
-Fast path: the small gemma-4-E2B preset is kept warm by the prompt-cache
-daemon, so a typical diff costs a second or two of prefill and <2s of decode at
-~90 tok/s. Pass --model 26b for the larger model on big or subtle diffs.
+Server selection:
+  --server m5 | framearch   explicit
+  (default) auto: LLAMA_URL if set, else whatever answers on 127.0.0.1:8000
+  (this Mac's router, or framearch's own HaloBox when run there), else probe
+  mac-juan then framearch-juan.
 
-  ai-commit                 generate from staged diff and commit
-  ai-commit -p              print the message only (stdout, for scripting)
-  ai-commit -a              stage tracked changes first, then commit
-  ai-commit --model 26b     use gemma-4-26B-A4B
-  ai-commit --diff-file D   generate from a saved diff (no git commit)
+Models are resolved per server; on framearch with no --model it reuses the
+currently loaded model instead of evicting it. Pass any raw model id to use it.
 
-Environment: LLAMA_URL (default http://127.0.0.1:8000), AI_COMMIT_MODEL.
+  ai-commit                      generate from staged diff and commit
+  ai-commit -p                   print the message only
+  ai-commit -a                   stage tracked changes first, then commit
+  ai-commit --server framearch   use the Strix Halo box
+  ai-commit --model 26b          use gemma-4-26B-A4B (m5) / alias list below
+  ai-commit --diff-file D        generate from a saved diff (no git commit)
+
+Environment: LLAMA_URL, AI_COMMIT_SERVER, AI_COMMIT_MODEL.
 """
 
 import argparse
@@ -25,10 +32,33 @@ import time
 import urllib.error
 import urllib.request
 
-URL = os.environ.get("LLAMA_URL", "http://127.0.0.1:8000")
-MODELS = {
-    "e2b": "ggml-org/gemma-4-E2B-it-GGUF:Q8_0",
-    "26b": "ggml-org/gemma-4-26B-A4B-it-GGUF:Q4_0",
+SERVERS = {
+    "m5": {
+        "url": os.environ.get("M5_LLAMA_URL", "http://mac-juan:8000"),
+        "local": "http://127.0.0.1:8000",
+        "default_model": "e2b",
+        "aliases": {
+            "e2b": "ggml-org/gemma-4-E2B-it-GGUF:Q8_0",
+            "fast": "ggml-org/gemma-4-E2B-it-GGUF:Q8_0",
+            "26b": "ggml-org/gemma-4-26B-A4B-it-GGUF:Q4_0",
+            "big": "ggml-org/gemma-4-26B-A4B-it-GGUF:Q4_0",
+            "35b": "unsloth/Qwen3.6-35B-A3B-MTP-GGUF:IQ4_XS",
+            "lfm3": "ggml-org/LFM3-Omni-2B-GGUF:Q8_0",
+        },
+    },
+    "framearch": {
+        "url": os.environ.get("FRAMEARCH_LLAMA_URL", "http://framearch-juan:8000"),
+        "local": "http://127.0.0.1:8000",
+        "default_model": None,  # prefer the already-loaded model
+        "aliases": {
+            "35b": "Qwen3.6-35B-A3B-MTP",
+            "fast": "Qwen3.6-35B-A3B-MTP",
+            "27b": "Qwen3.8-27B",
+            "big": "Qwen3.8-27B",
+            "qwen4": "Qwen4-35B-A3B",
+            "9b": "Qwen3.5-9B-MTP",
+        },
+    },
 }
 
 SYSTEM = (
@@ -52,7 +82,69 @@ def git_diff(args):
     return run(["git", "diff", "--no-color", "--no-ext-diff"] + args)
 
 
-def ask(model_id, prompt, max_tokens, timeout=180):
+def probe(url, timeout=2.0):
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/health", timeout=timeout) as r:
+            return r.status == 200
+    except (urllib.error.URLError, OSError):
+        return False
+
+
+def list_models(url, timeout=3.0):
+    try:
+        with urllib.request.urlopen(url.rstrip("/") + "/v1/models", timeout=timeout) as r:
+            body = json.loads(r.read())
+        return body.get("data") or []
+    except (urllib.error.URLError, OSError, ValueError):
+        return []
+
+
+def local_server():
+    """Identify the router listening on localhost, if any."""
+    url = "http://127.0.0.1:8000"
+    if not probe(url):
+        return None, None
+    ids = [m.get("id") or "" for m in list_models(url)]
+    if any("gemma-4-E2B" in i for i in ids):
+        return "m5", url
+    if ids:
+        return "framearch", url
+    return None, None
+
+
+def pick_server(name):
+    """Return (label, base_url)."""
+    env_url = os.environ.get("LLAMA_URL")
+    if name == "auto" and env_url:
+        return "custom", env_url
+    llabel, lurl = local_server()
+    if name in SERVERS:
+        if llabel == name:
+            return name, lurl
+        return name, SERVERS[name]["url"]
+    if llabel:
+        return llabel, lurl
+    for cand in ("m5", "framearch"):
+        if probe(SERVERS[cand]["url"]):
+            return cand, SERVERS[cand]["url"]
+    sys.exit("ai-commit: no llama server reachable (tried localhost, mac-juan, framearch-juan)")
+
+
+def resolve_model(label, base_url, wanted):
+    aliases = SERVERS.get(label, {}).get("aliases", {})
+    if wanted:
+        return aliases.get(wanted, wanted)
+    if label == "framearch":
+        loaded = [m.get("id") for m in list_models(base_url)
+                  if ((m.get("status") or {}).get("value") == "loaded")]
+        if loaded:
+            return loaded[0]
+        return aliases.get("35b")
+    return aliases.get(SERVERS.get(label, {}).get("default_model", "e2b"),
+                       "ggml-org/gemma-4-E2B-it-GGUF:Q8_0")
+
+
+def ask(url, model_id, prompt, max_tokens, timeout=180):
     payload = {
         "model": model_id,
         "messages": [
@@ -66,7 +158,7 @@ def ask(model_id, prompt, max_tokens, timeout=180):
         "chat_template_kwargs": {"enable_thinking": False},
     }
     req = urllib.request.Request(
-        URL.rstrip("/") + "/v1/chat/completions",
+        url.rstrip("/") + "/v1/chat/completions",
         data=json.dumps(payload).encode(),
         headers={"Content-Type": "application/json"},
     )
@@ -81,28 +173,28 @@ def ask(model_id, prompt, max_tokens, timeout=180):
 
 def clean_message(text):
     text = text.strip()
-    # Strip a single wrapping fence or quote pair if the model added one.
     if text.startswith("```"):
         text = re.sub(r"^```[a-zA-Z]*\n?", "", text)
         text = re.sub(r"\n?```$", "", text).strip()
     if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
         text = text[1:-1].strip()
-    # Drop a leading "Commit message:" label if present.
     text = re.sub(r"(?i)^commit message:\s*", "", text)
-    # Collapse 3+ blank lines and trailing whitespace.
     text = "\n".join(line.rstrip() for line in text.splitlines())
     text = re.sub(r"\n{3,}", "\n\n", text).strip()
     return text
 
 
 def main():
-    ap = argparse.ArgumentParser(description="Draft a git commit message with the local model.")
+    ap = argparse.ArgumentParser(description="Draft a git commit message with a local llama server.")
     ap.add_argument("-p", "--print", dest="print_only", action="store_true",
                     help="print the message instead of committing")
     ap.add_argument("-a", "--all", action="store_true",
                     help="stage tracked changes before generating")
-    ap.add_argument("--model", default=os.environ.get("AI_COMMIT_MODEL", "e2b"),
-                    choices=sorted(MODELS), help="e2b (default, fast) or 26b")
+    ap.add_argument("--server", default=os.environ.get("AI_COMMIT_SERVER", "auto"),
+                    help="m5, framearch, or auto (default)")
+    ap.add_argument("--model", default=os.environ.get("AI_COMMIT_MODEL"),
+                    help="alias for the chosen server, or a raw model id")
+    ap.add_argument("--url", help="override the server base URL")
     ap.add_argument("--diff-file", help="read a diff from this file instead of git")
     ap.add_argument("--max-chars", type=int, default=9000,
                     help="cap on diff text sent to the model")
@@ -110,6 +202,13 @@ def main():
     ap.add_argument("--timeout", type=float, default=180.0)
     ap.add_argument("git_args", nargs="*", help="extra args passed to git commit")
     args = ap.parse_args()
+
+    label, base_url = pick_server(args.server)
+    if args.url:
+        label, base_url = "custom", args.url
+    model_id = resolve_model(label, base_url, args.model)
+    if not model_id:
+        sys.exit("ai-commit: could not resolve a model id for %s" % label)
 
     if args.all and not args.diff_file:
         r = run(["git", "add", "-u"])
@@ -145,11 +244,10 @@ def main():
         stat=stat or "(not available)",
         diff="```diff\n" + diff + ("\n[... diff truncated ...]\n" if truncated else "\n") + "```",
     )
-    model_id = MODELS[args.model]
     try:
-        text, timings, wall = ask(model_id, prompt, args.max_tokens, args.timeout)
+        text, timings, wall = ask(base_url, model_id, prompt, args.max_tokens, args.timeout)
     except (urllib.error.URLError, OSError, TimeoutError) as exc:
-        sys.stderr.write("ai-commit: cannot reach %s: %s\n" % (URL, exc))
+        sys.stderr.write("ai-commit: cannot reach %s: %s\n" % (base_url, exc))
         return 1
 
     msg = clean_message(text)
@@ -160,11 +258,12 @@ def main():
     prompt_ms = timings.get("prompt_ms")
     pred_ms = timings.get("predicted_ms")
     sys.stderr.write(
-        "[ai-commit] %s  model=%s prompt_n=%s prompt=%.2fs gen=%.2fs "
+        "[ai-commit] %s  server=%s model=%s prompt_n=%s prompt=%.2fs gen=%.2fs "
         "pred_n=%s wall=%.2fs\n"
         % (
             time.strftime("%H:%M:%S"),
-            args.model,
+            label,
+            model_id,
             timings.get("prompt_n"),
             (prompt_ms or 0) / 1000.0,
             (pred_ms or 0) / 1000.0,
