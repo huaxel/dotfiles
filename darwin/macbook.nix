@@ -53,7 +53,8 @@ in
       "vlc"
       "whatsapp"
       "zed"
-      "alfred"
+      # Alfred 5: existing Powerpack license; Alfred 6 needs an A6 upgrade key.
+      "alfred@5"
       "displaylink"
       "microsoft-office"
       "minecraft"

@@ -56,6 +56,12 @@ $env.PATH = (
 
 # macOS additions.
 if $nu.os-info.name == "macos" {
+    # Nushell does not source nix-darwin's set-environment, so the CA bundle
+    # nix-darwin exports to zsh/bash never reaches it. Nix wrappers (notably
+    # claude-code, which maps NIX_SSL_CERT_FILE to NODE_EXTRA_CA_CERTS) then
+    # fall back to a CA store that fails on macOS with
+    # UNABLE_TO_GET_ISSUER_CERT_LOCALLY. Match nix-darwin's path here.
+    $env.NIX_SSL_CERT_FILE = ($env.NIX_SSL_CERT_FILE? | default "/etc/ssl/certs/ca-certificates.crt")
     let hm_bin = ($env.HOME | path join ".nix-profile" "bin")
     let system_bin = "/run/current-system/sw/bin"
     let legacy_nix = "/nix/var/nix/profiles/default/bin"
