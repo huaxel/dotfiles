@@ -1,0 +1,191 @@
+#!/usr/bin/env python3
+"""ai-commit — draft (and by default make) a git commit message from the staged
+diff using the local llama.cpp router on 127.0.0.1:8000.
+
+Fast path: the small gemma-4-E2B preset is kept warm by the prompt-cache
+daemon, so a typical diff costs a second or two of prefill and <2s of decode at
+~90 tok/s. Pass --model 26b for the larger model on big or subtle diffs.
+
+  ai-commit                 generate from staged diff and commit
+  ai-commit -p              print the message only (stdout, for scripting)
+  ai-commit -a              stage tracked changes first, then commit
+  ai-commit --model 26b     use gemma-4-26B-A4B
+  ai-commit --diff-file D   generate from a saved diff (no git commit)
+
+Environment: LLAMA_URL (default http://127.0.0.1:8000), AI_COMMIT_MODEL.
+"""
+
+import argparse
+import json
+import os
+import re
+import subprocess
+import sys
+import time
+import urllib.error
+import urllib.request
+
+URL = os.environ.get("LLAMA_URL", "http://127.0.0.1:8000")
+MODELS = {
+    "e2b": "ggml-org/gemma-4-E2B-it-GGUF:Q8_0",
+    "26b": "ggml-org/gemma-4-26B-A4B-it-GGUF:Q4_0",
+}
+
+SYSTEM = (
+    "You write git commit messages. Summarize the change in the imperative "
+    "mood, focused on what changed and why. Reply with only the commit message: "
+    "a single subject line of at most 72 characters, then optionally a blank "
+    "line and a short body wrapped at 72 columns. No code fences, no quotes, no "
+    "prefix like 'Commit message:', no extra commentary."
+)
+USER_TMPL = (
+    "Changed files:\n{stat}\n\nDiff:\n{diff}\n\n"
+    "Write the commit message for this change."
+)
+
+
+def run(cmd, **kw):
+    return subprocess.run(cmd, capture_output=True, text=True, **kw)
+
+
+def git_diff(args):
+    return run(["git", "diff", "--no-color", "--no-ext-diff"] + args)
+
+
+def ask(model_id, prompt, max_tokens, timeout=180):
+    payload = {
+        "model": model_id,
+        "messages": [
+            {"role": "system", "content": SYSTEM},
+            {"role": "user", "content": prompt},
+        ],
+        "temperature": 0,
+        "seed": 13,
+        "max_tokens": max_tokens,
+        "stream": False,
+        "chat_template_kwargs": {"enable_thinking": False},
+    }
+    req = urllib.request.Request(
+        URL.rstrip("/") + "/v1/chat/completions",
+        data=json.dumps(payload).encode(),
+        headers={"Content-Type": "application/json"},
+    )
+    t0 = time.monotonic()
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        body = json.loads(r.read())
+    wall = time.monotonic() - t0
+    timings = body.get("timings") or {}
+    text = (body.get("choices") or [{}])[0].get("message", {}).get("content", "")
+    return text, timings, wall
+
+
+def clean_message(text):
+    text = text.strip()
+    # Strip a single wrapping fence or quote pair if the model added one.
+    if text.startswith("```"):
+        text = re.sub(r"^```[a-zA-Z]*\n?", "", text)
+        text = re.sub(r"\n?```$", "", text).strip()
+    if len(text) >= 2 and text[0] == text[-1] and text[0] in "\"'":
+        text = text[1:-1].strip()
+    # Drop a leading "Commit message:" label if present.
+    text = re.sub(r"(?i)^commit message:\s*", "", text)
+    # Collapse 3+ blank lines and trailing whitespace.
+    text = "\n".join(line.rstrip() for line in text.splitlines())
+    text = re.sub(r"\n{3,}", "\n\n", text).strip()
+    return text
+
+
+def main():
+    ap = argparse.ArgumentParser(description="Draft a git commit message with the local model.")
+    ap.add_argument("-p", "--print", dest="print_only", action="store_true",
+                    help="print the message instead of committing")
+    ap.add_argument("-a", "--all", action="store_true",
+                    help="stage tracked changes before generating")
+    ap.add_argument("--model", default=os.environ.get("AI_COMMIT_MODEL", "e2b"),
+                    choices=sorted(MODELS), help="e2b (default, fast) or 26b")
+    ap.add_argument("--diff-file", help="read a diff from this file instead of git")
+    ap.add_argument("--max-chars", type=int, default=9000,
+                    help="cap on diff text sent to the model")
+    ap.add_argument("--max-tokens", type=int, default=220)
+    ap.add_argument("--timeout", type=float, default=180.0)
+    ap.add_argument("git_args", nargs="*", help="extra args passed to git commit")
+    args = ap.parse_args()
+
+    if args.all and not args.diff_file:
+        r = run(["git", "add", "-u"])
+        if r.returncode != 0:
+            sys.stderr.write(r.stderr)
+            return 1
+
+    if args.diff_file:
+        with open(args.diff_file) as fh:
+            diff = fh.read()
+        stat = ""
+    else:
+        d = git_diff(["--cached"])
+        if d.returncode != 0:
+            sys.stderr.write(d.stderr)
+            return 1
+        diff = d.stdout
+        if not diff.strip():
+            sys.stderr.write("ai-commit: no staged changes (use -a or git add)\n")
+            return 1
+        st = git_diff(["--cached", "--name-status"])
+        stat = st.stdout.strip()
+
+    if not diff.strip():
+        sys.stderr.write("ai-commit: empty diff\n")
+        return 1
+
+    truncated = False
+    if len(diff) > args.max_chars:
+        diff = diff[: args.max_chars]
+        truncated = True
+    prompt = USER_TMPL.format(
+        stat=stat or "(not available)",
+        diff="```diff\n" + diff + ("\n[... diff truncated ...]\n" if truncated else "\n") + "```",
+    )
+    model_id = MODELS[args.model]
+    try:
+        text, timings, wall = ask(model_id, prompt, args.max_tokens, args.timeout)
+    except (urllib.error.URLError, OSError, TimeoutError) as exc:
+        sys.stderr.write("ai-commit: cannot reach %s: %s\n" % (URL, exc))
+        return 1
+
+    msg = clean_message(text)
+    if not msg:
+        sys.stderr.write("ai-commit: model returned an empty message\n")
+        return 1
+
+    prompt_ms = timings.get("prompt_ms")
+    pred_ms = timings.get("predicted_ms")
+    sys.stderr.write(
+        "[ai-commit] %s  model=%s prompt_n=%s prompt=%.2fs gen=%.2fs "
+        "pred_n=%s wall=%.2fs\n"
+        % (
+            time.strftime("%H:%M:%S"),
+            args.model,
+            timings.get("prompt_n"),
+            (prompt_ms or 0) / 1000.0,
+            (pred_ms or 0) / 1000.0,
+            timings.get("predicted_n"),
+            wall,
+        )
+    )
+
+    if args.print_only or args.diff_file:
+        sys.stdout.write(msg + "\n")
+        return 0
+
+    sys.stderr.write("--- commit message ---\n" + msg + "\n----------------------\n")
+    r = run(["git", "commit", "-F", "-"] + args.git_args, input=msg)
+    if r.returncode != 0:
+        sys.stderr.write(r.stdout)
+        sys.stderr.write(r.stderr)
+        return r.returncode
+    sys.stderr.write(r.stdout)
+    return 0
+
+
+if __name__ == "__main__":
+    sys.exit(main())
