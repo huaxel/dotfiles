@@ -6,10 +6,10 @@
 # Division of responsibility after this module:
 #   Nix    - CLI tools and dev toolchain (this file + common.nix)
 #   Brew   - GUI applications (casks), kexts/daemons, and the runtime tools
-#            deliberately left out (see config/Brewfile)
+#            deliberately left out (see darwin/macbook.nix homebrew.casks)
 #
-# When adding a tool, delete its `brew "..."` line from config/Brewfile in the
-# same change. Two managers installing one binary shadow each other silently,
+# When adding a CLI tool, put it here (or in common.nix), never in Homebrew.
+# Two managers installing one binary shadow each other silently,
 # and which one wins is not obvious: in an interactive zsh `/opt/homebrew/bin`
 # comes before `~/.nix-profile/bin`, so an older brew copy of a tool can quietly
 # take precedence over the Nix one. Leftovers are not a fallback, they are a

@@ -3,10 +3,9 @@
 # Usage: git clone <repo> ~/dotfiles && cd ~/dotfiles && ./bootstrap.sh
 #
 # Idempotent — safe to re-run. macOS path is fully automated:
-#   Homebrew → Nix bootstrap tools → brew bundle → nix-darwin + Home Manager
+#   Homebrew → Nix bootstrap tools → nix-darwin + Home Manager
 #
 # Env toggles:
-#   SKIP_BREW_BUNDLE=1    don't install the full Brewfile
 #   INSTALL_SYSTEM_CONFIG=1 install this repo's host-specific /etc files (Linux)
 #   SKIP_NIX_HOME=1         skip Nix/Home Manager setup (not recommended)
 #   INSTALL_NIX_HOME=0      legacy alias for SKIP_NIX_HOME=1
@@ -122,7 +121,7 @@ experimental-features = nix-command flakes" ;;
 
 # ─────────────────────────────────────────────────────────────────
 # Sudo — ask upfront, keep alive for the whole run.
-# brew bundle and nix-darwin activation both need it.
+# nix-darwin activation needs it.
 # ─────────────────────────────────────────────────────────────────
 if [ "$OS" = "Darwin" ]; then
     sudo -v
@@ -291,45 +290,7 @@ step "6/8 — Install packages"
 
 case "$OS" in
     Darwin)
-        BREWFILE="$SCRIPT_DIR/config/Brewfile"
-        if [ "${SKIP_BREW_BUNDLE:-0}" = "1" ]; then
-            info "SKIP_BREW_BUNDLE=1 — skipping."
-        elif [ ! -f "$BREWFILE" ]; then
-            warn "Brewfile not found at $BREWFILE"
-        else
-            # Trust any taps in the Brewfile (e.g. steipete/tap for codexbar)
-            grep '^tap ' "$BREWFILE" 2>/dev/null | while IFS= read -r tap_line; do
-                tap="${tap_line#tap \"}"
-                tap="${tap%\"}"
-                brew trust "$tap" 2>/dev/null || true
-            done
-
-            # Phase 1: taps, formulae, and casks. Exclude App Store entries:
-            # `brew bundle` otherwise attempts them before we can check whether
-            # this fresh machine is signed in to the App Store.
-            info "Installing formulae + casks (this will take a while)..."
-            brewfile_without_mas=$(mktemp "${TMPDIR:-/tmp}/dotfiles-brewfile.XXXXXX")
-            grep -v '^mas "' "$BREWFILE" > "$brewfile_without_mas"
-            if ! brew bundle --file="$brewfile_without_mas"; then
-                critical "Some Homebrew packages failed — review output above"
-            fi
-            rm -f "$brewfile_without_mas"
-
-            # Phase 2: App Store apps. mas 7 removed its old `account`
-            # subcommand, so attempt only missing apps and report failures.
-            # A signed-out machine remains usable and gets a clear next step.
-            info "Installing missing App Store apps..."
-            grep '^mas "' "$BREWFILE" | while IFS= read -r line; do
-                app_name=$(echo "$line" | sed -n 's/^mas "\(.*\)", id: \([0-9]*\)/\1/p')
-                app_id=$(echo "$line" | sed -n 's/^mas "\(.*\)", id: \([0-9]*\)/\2/p')
-                if [ -z "$app_name" ] || [ -z "$app_id" ]; then continue; fi
-                if ! mas list 2>/dev/null | awk '{print $1}' | grep -qx "$app_id"; then
-                    info "  Installing $app_name..."
-                    mas install "$app_id" 2>/dev/null || \
-                        warn "Failed to install $app_name — sign in to App Store.app and retry"
-                fi
-            done
-        fi
+        info "Homebrew casks and App Store apps are applied by nix-darwin activation (step 8)."
         ;;
     Linux)
         if ! command -v pacman &>/dev/null; then
@@ -510,8 +471,8 @@ echo "━━━━━━━━━━━━━━━━━━━━━━━━�
 echo ""
 echo "  Next steps:"
 echo "    1. Restart your shell (or log out/in for defaults to apply)"
-echo "    2. Sign into the App Store to install mas apps:"
-echo "         brew bundle --file=$SCRIPT_DIR/config/Brewfile"
+echo "    2. Sign into the App Store, then re-run activation if App Store apps failed:"
+echo "         just darwin-switch"
 echo "    3. If secrets didn't decrypt: add this machine's age key to"
 echo "       .sops.yaml, re-encrypt secrets, then run: just nix-switch <profile>"
 echo ""

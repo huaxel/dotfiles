@@ -11,30 +11,24 @@ the Mac further into Nix, including upstream blockers and the incremental
 backlog, is tracked in [Darwin Nix goal](darwin-nix-goal.md).
 
 On macOS, Home Manager owns the reproducible CLI baseline, including the
-portable tools in `home/darwin-packages.nix`. The Brewfile keeps Homebrew for
-GUI applications (casks) only: no formulae, 35 casks; 7 App Store apps are installed by nix-darwin `programs.mas` with Nix-owned `mas`;
-bootstrap tools come from Nix.
-Duplicate CLI formulae should not be added back to the Brewfile — not because
-Nix shadows them, but because it does not: in an interactive zsh
-`/opt/homebrew/bin` precedes `~/.nix-profile/bin`, so a leftover brew copy
-silently wins. Bootstrap prepends the activated Nix profile for its remaining
-setup steps.
+portable tools in `home/darwin-packages.nix`. nix-darwin's
+`darwin/macbook.nix` is the single source of truth for Homebrew taps, casks
+(GUI applications only: 35 casks), and the 7 App Store apps in
+`programs.mas`; bootstrap installs Homebrew and Nix, then activation applies
+them through nix-darwin's generated Brewfile.
 
-That rule is enforced instead of remembered, at two levels, because neither
-alone is enough:
+CLI tools belong to Home Manager, and `homebrew.brews` stays empty. A leftover
+brew formula is still a hazard: in an interactive zsh `/opt/homebrew/bin`
+precedes `~/.nix-profile/bin`, so the brew copy silently wins. Bootstrap
+prepends the activated Nix profile for its remaining setup steps.
 
-- `just check-macos` parses the `home.packages` lists and fails when a Brewfile
-  formula installs a command Home Manager already owns (`NIX_NAME_ALIASES`,
-  `BREW_NAME_ALIASES` cover attrs and formulae whose names differ from the
-  binary). It runs everywhere, including hosts without Homebrew, and it is
-  name-based: `poppler` (attr `poppler-utils`) and `kubernetes-cli` (attr
-  `kubectl`) both slipped past it until they were added to the tables.
+- `just check-macos` validates the declared casks, taps, App Store IDs, and
+  that `homebrew.brews` stays empty.
 - `just doctor` resolves each installed formula's real commands from the
-  Cellar symlinks and reports the ones that shadow a Nix-provided command, so
-  a formula installed by hand — or by another agent — is visible on this host.
-  Declared duplicates fail; undeclared ones only warn, because a formula
-  pulled in as a dependency (node for `llama.cpp`, python for `hf`) is
-  Homebrew's business.
+  Cellar symlinks and reports ones that shadow a Nix-provided command, so a
+  formula installed by hand — or by another agent — is visible on this host.
+  Anything installed as a build dependency (node for `llama.cpp`, python for
+  `hf`) is Homebrew's business.
 
 ### Build directories that name their tools
 

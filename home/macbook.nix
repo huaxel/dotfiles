@@ -32,7 +32,6 @@
     unset sopsDomain sopsService
   '';
 
-  home.file.".config/Brewfile".source = ../config/Brewfile;
   home.file.".config/llama.cpp/models-macbook.ini".source = ../config/llama.cpp/models-macbook.ini;
 
   # stateVersion 24.11 defaults to symlinking apps into

@@ -2,8 +2,8 @@
 #
 # Owns the macOS defaults (formerly macos/defaults.sh), launchd, Homebrew
 # casks/MAS, and the integrated Home Manager user. nix-darwin applies these on
-# `darwin-rebuild switch`. Keep the homebrew block synced with config/Brewfile
-# while bootstrap still runs `brew bundle` on a fresh machine.
+# `darwin-rebuild switch`. This module is the single source of truth for
+# Homebrew taps, casks, and App Store apps.
 #
 # Almost everything has a dedicated `system.defaults` option. The exceptions
 # are the three gaps recorded in docs/darwin-nix-goal.md (W1):
@@ -63,7 +63,7 @@ in
       "microsoft-teams"
       "spotify"
     ];
-    # brews stays empty: all CLI formulae live in Nix (see config/Brewfile).
+    # brews stays empty: all CLI tools live in Nix.
     onActivation.cleanup = "none";
   };
 

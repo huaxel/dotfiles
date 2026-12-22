@@ -105,20 +105,12 @@ else
                 WARN) warn "$message" ;;
                 OK)   ok "$message" ;;
             esac
-        done < <(python3 - "$brew_prefix/bin" "$HOME/.nix-profile/bin" "$PATH" \
-                    "$DOTFILES_DIR/config/Brewfile" <<'PY'
+        done < <(python3 - "$brew_prefix/bin" "$HOME/.nix-profile/bin" "$PATH" <<'PY'
 import os, re, sys
 
-brew_bin, nix_bin, path, brewfile = sys.argv[1:5]
+brew_bin, nix_bin, path = sys.argv[1:4]
 # Prerequisites installed before Home Manager exists; documented, deliberate.
 BOOTSTRAP = {"age", "git", "sops"}
-
-declared = set()
-try:
-    with open(brewfile, encoding="utf-8") as handle:
-        declared = set(re.findall(r'^brew "([^"]+)"', handle.read(), re.MULTILINE))
-except OSError:
-    pass
 
 def owner(entry: str) -> str | None:
     """Formula owning a Homebrew bin symlink, e.g. ../Cellar/poppler/26.11.0/bin/pdftotext."""
@@ -151,10 +143,7 @@ else:
         commands = ", ".join(sorted(by_formula[formula])[:6])
         if len(by_formula[formula]) > 6:
             commands += f" +{len(by_formula[formula]) - 6} more"
-        if formula in declared:
-            print(f"FAIL\tBrewfile declares {formula}, which Home Manager also owns ({commands})")
-        else:
-            print(f"WARN\t{formula} is installed outside the Brewfile and duplicates Nix ({commands}) - {winner}")
+        print(f"WARN\t{formula} is installed outside Nix and duplicates a Home Manager command ({commands}) - {winner}")
 PY
                    )
     else
@@ -214,7 +203,7 @@ else
 fi
 
 # ── 2c. macOS app ownership ──────────────────────────────────────────
-# Machine state can drift from config/Brewfile when a cask is installed by
+# Machine state can drift from darwin/macbook.nix when a cask is installed by
 # hand or an App Store app is added outside programs.mas. Read-only audit.
 section "macOS app ownership"
 if [ "$(uname)" = "Darwin" ] && command -v brew >/dev/null 2>&1; then
@@ -225,18 +214,22 @@ if [ "$(uname)" = "Darwin" ] && command -v brew >/dev/null 2>&1; then
             WARN) warn "$message" ;;
             OK)   ok "$message" ;;
         esac
-    done < <(python3 - "$DOTFILES_DIR/config/Brewfile" <<'PY'
+    done < <(python3 - "$DOTFILES_DIR/darwin/macbook.nix" <<'PY'
 import os, re, subprocess, sys
 
-brewfile = sys.argv[1]
+darwin = sys.argv[1]
 try:
-    text = open(brewfile, encoding="utf-8").read()
+    text = open(darwin, encoding="utf-8").read()
 except OSError as exc:
-    print(f"WARN\tcannot read Brewfile: {exc}")
+    print(f"WARN\tcannot read darwin/macbook.nix: {exc}")
     sys.exit(0)
 
-declared_casks = set(re.findall(r'^cask "([^"]+)"', text, re.MULTILINE))
-declared_mas = {name: app_id for name, app_id in re.findall(r'^mas "([^"]+)", id: (\d+)', text, re.MULTILINE)}
+homebrew = re.search(r"homebrew\s*=\s*\{(?P<body>.*?)\n  \};", text, re.S)
+casks_block = re.search(r"casks\s*=\s*\[(?P<body>.*?)\];", homebrew.group("body"), re.S) if homebrew else None
+declared_casks = set(re.findall(r'"([^"]+)"', casks_block.group("body"))) if casks_block else set()
+mas_block = re.search(r"programs\.mas\s*=\s*\{(?P<body>.*?)\n  \};", text, re.S)
+packages_block = re.search(r"packages\s*=\s*\{(?P<body>.*?)\};", mas_block.group("body"), re.S) if mas_block else None
+declared_mas = {name: app_id for name, app_id in re.findall(r'"([^"]+)"\s*=\s*(\d+);', packages_block.group("body"))} if packages_block else {}
 
 env = {**os.environ, "HOMEBREW_NO_AUTO_UPDATE": "1"}
 brew = subprocess.run(["brew", "list", "--cask"], capture_output=True, text=True, env=env)
@@ -251,7 +244,7 @@ else:
     if missing:
         print("WARN\tHomebrew casks declared but not installed: " + ", ".join(missing))
     if not extra and not missing:
-        print(f"OK\tHomebrew casks match Brewfile ({len(declared_casks)} declared)")
+        print(f"OK\tHomebrew casks match darwin/macbook.nix ({len(declared_casks)} declared)")
 
 if not declared_mas:
     pass
@@ -277,7 +270,7 @@ else:
             for app_id in extra_mas:
                 print(f"WARN\tApp Store app installed outside programs.mas: {installed_mas[app_id]} ({app_id})")
             if not extra_mas and not missing_mas:
-                print(f"OK\tApp Store apps match programs.mas ({len(declared_mas)} declared)")
+                print(f"OK\tApp Store apps match darwin/macbook.nix ({len(declared_mas)} declared)")
 PY
                    )
 else
