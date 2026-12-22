@@ -7,24 +7,34 @@ distributions" in its distribution picker; the shared kernel, firmware, Mesa
 and audio stack is the same whichever distribution is chosen. Omarchy is only
 Aurora's flagship distribution, not a dependency.
 
-Status (2026-12-22): **not installed or booted on the Mac**. The system and
-Home Manager layers boot in a QEMU VM (`just aurora-vm`, see below); the
-hardware validation board for `j813` reports 55/70 working, 1 partial,
+Status (2026-12-22): **not installed or booted on the Mac**. The system
+closure builds on an aarch64 Linux builder (Aurora kernel 7.3.0, Aurora
+firmware blobs, Mesa, the `aurora-*` tools), and the same modules boot in a
+QEMU VM with Home Manager activating (`just aurora-build`, `just aurora-vm`).
+The hardware validation board for `j813` reports 55/70 working, 1 partial,
 2 broken and 12 untested, with most working rows stale relative to the current
 kernel/Aura pin. Aurora is beta; back up the Mac first.
 
 ## Smoke test before touching the Mac
 
 ```sh
-just aurora-vm
+just aurora-build   # the real system closure: kernel, firmware, Mesa
+just aurora-vm      # boot that system headless and print a report
 ```
 
-Boots `nixosConfigurations.macbook-aurora-vm` headless and prints a report
+`aurora-build` evaluates and builds
+`nixosConfigurations.macbook-aurora.config.system.build.toplevel`. It is the
+check that was missing before: the Aurora kernel and firmware only build on
+`aarch64-linux`, which this Mac is not.
+
+`aurora-vm` boots `nixosConfigurations.macbook-aurora-vm` and prints a report
 (host, groups, Aurora platform artifacts, Home Manager activation). It runs
 the same modules as the install with the Apple-only pieces off — Aurora's own
 QEMU checks do the same — so a pass means the NixOS and Home Manager layers
-work, not that the M5 does. On macOS the script uses a dedicated Colima
-profile (`aurora-vm`, nested virtualization) and installs Nix in it once.
+work, not that the M5 does. On macOS both commands use a dedicated Colima
+profile (`aurora-vm`, nested virtualization, 14 GiB) with Nix installed in it
+once; the store lives on that profile's disk and the guest image and console
+log under `~/.cache/aurora-vm`.
 
 What the VM deliberately cannot test: the Aurora kernel, WiFi/BT firmware,
 display, speakers, suspend, and the by-label `AURORA_*` mounts and GRUB from

@@ -843,6 +843,13 @@ aurora-vm mode="smoke":
     set -euo pipefail
     exec bash scripts/aurora-vm.sh {{mode}}
 
+# Build macbook-aurora's real system closure (Aurora kernel, firmware, Mesa)
+# on the aarch64 Linux builder, without installing it on the Mac.
+aurora-build:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    exec bash scripts/aurora-vm.sh build
+
 # Rebuild this NixOS system and its integrated Home Manager profile.
 # An optional host argument must match the detected host.
 nixos-switch host="":
