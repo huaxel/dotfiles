@@ -21,6 +21,13 @@ def require(condition: bool, message: str) -> None:
 darwin = read("darwin/macbook.nix")
 require("LaunchServices.LSQuarantine = true;" in darwin,
         "macOS download quarantine is not left at the secure default")
+
+common = read("home/common.nix")
+require(
+    "lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''" in common
+    and "exec nu" in common,
+    "interactive Bash must only hand off to Nushell on Linux",
+)
 require("askForPasswordDelay = 0;" in darwin, "screen lock is not immediate")
 
 homebrew_block = re.search(r"homebrew\s*=\s*\{(?P<body>.*?)\n  \};", darwin, re.S)
