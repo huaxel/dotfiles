@@ -9,6 +9,7 @@ which. See also the [repository map](repository-map.md).
 | framearch | CachyOS in `@` + NixOS 27.05 in `@nixos` (same btrfs), x86_64 | `juan@framearch` (both) | desktop (niri) + llama.cpp inference host; NixOS installed and default in `BootOrder`, CachyOS kept as the rollback |
 | nixos-wsl | NixOS WSL2, x86_64 | `juan@nixos-wsl` | current terminal-only WSL sidecar; system modules live in `nixos-wsl/` |
 | macbook | macOS, aarch64 | `juan@macbook` | portable daily driver (OmniWM) |
+| macbook-aurora | Aurora NixOS, aarch64 (sketch) | `juan@macbook-aurora` | Linux side of the same MacBook Air M5; not yet installed |
 | lenovo-lola | Debian 13, x86_64 | `juan@lenovo-lola` | headless home server; minimal host baseline verified by Ansible |
 | acerpepe | Debian 13, x86_64 | `juan@acerpepe` | deploy/backup server; application services documented in the infrastructure runbook |
 | liedelpi | Pi 5 headless, aarch64 | `juan@liedelpi` | media, DNS, CI runners, deploy target |

@@ -25,8 +25,12 @@ expect nixos-wsl nixos-wsl "$wsl_kernel" ''
 expect nixos-wsl nixos-wsl "$wsl_kernel" nixos-wsl
 expect framearch framearch-juan "$linux_kernel" ''
 expect framearch framearch-juan "$linux_kernel" framearch
+expect macbook-aurora macbook-aurora "$linux_kernel" ''
+expect macbook-aurora macbook-aurora "$linux_kernel" macbook-aurora
 reject nixos-wsl "$wsl_kernel" framearch
 reject framearch-juan "$linux_kernel" nixos-wsl
+reject macbook-aurora "$linux_kernel" framearch
+reject macbook-aurora "$linux_kernel" macbook
 reject framearch-juan "$wsl_kernel" ''
 reject nixos-wsl "$linux_kernel" ''
 reject unknown "$linux_kernel" ''

@@ -40,9 +40,17 @@
     # Rex terminal multiplexer (preview channel); ships a home-manager module
     # that installs the package and runs the personal server as a user unit.
     rex.url = "https://pkgs.superlogical.com/rex/nix/preview.tar.gz";
+
+    # Aurora NixOS: kernel, drivers, firmware and audio for Apple Silicon Macs.
+    # Pin the testing channel and deliberately do NOT make its nixpkgs follow
+    # ours: the hardware module uses Aurora's binary-cached kernel/Mesa built
+    # against Aurora's locked nixpkgs. The host imports nixosModules.hardware
+    # (bring-your-own-nixpkgs) so the rest of the system stays on this flake's
+    # nixpkgs and shares one package set with Home Manager.
+    aurora.url = "github:aurora-silicon/nixos-aurora/channel-testing";
   };
 
-  outputs = { self, nixpkgs, nixos-wsl, home-manager, sops-nix, nixgl, noctalia, rex, nix-darwin, ... }:
+  outputs = { self, nixpkgs, nixos-wsl, home-manager, sops-nix, nixgl, noctalia, rex, nix-darwin, aurora, ... }:
     let
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
 
@@ -102,6 +110,27 @@
             ./home/server-minimal.nix
           ];
         };
+
+      mkMacbookAuroraSystem = extraModules: nixpkgs.lib.nixosSystem {
+        system = "aarch64-linux";
+        modules = [
+          aurora.nixosModules.hardware
+          ./nixos/macbook-aurora/default.nix
+          home-manager.nixosModules.home-manager
+          {
+            home-manager.useGlobalPkgs = true;
+            home-manager.useUserPackages = true;
+            home-manager.backupFileExtension = "hm-backup";
+            home-manager.users.juan = {
+              imports = [
+                sops-nix.homeManagerModules.sops
+                rex.homeManagerModules.default
+                ./nixos/macbook-aurora/home-juan.nix
+              ];
+            };
+          }
+        ] ++ extraModules;
+      };
 
       mkFramearchSystem = extraModules: nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
@@ -368,5 +397,12 @@
           };
         }
       ];
+
+      # NixOS on the MacBook Air 13" M5 (Aurora hardware stack, no Omarchy).
+      # The Mac's Stage 1 boot chain is provisioned by the Aurora Installer;
+      # nixosModules.hardware pulls Aurora's kernel/Mesa/audio/firmware into
+      # this flake's nixpkgs. Sketch: not installed or booted yet; see
+      # nixos/macbook-aurora/README.md for the install sequence.
+      nixosConfigurations.macbook-aurora = mkMacbookAuroraSystem [ ];
     };
 }

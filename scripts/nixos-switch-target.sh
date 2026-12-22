@@ -13,6 +13,7 @@ case "$host:$kernel_lower" in
         echo 'Framearch hostname under WSL; refusing to switch.' >&2
         exit 1 ;;
     framearch-juan:*) target=framearch ;;
+    macbook-aurora:*) target=macbook-aurora ;;
     *)
         printf 'Unsupported NixOS host/kernel: %s (%s); refusing to switch.\n' "$host" "$kernel" >&2
         exit 1 ;;
