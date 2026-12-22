@@ -35,6 +35,14 @@
   home.file.".config/Brewfile".source = ../config/Brewfile;
   home.file.".config/llama.cpp/models-macbook.ini".source = ../config/llama.cpp/models-macbook.ini;
 
+  # stateVersion 24.11 defaults to symlinking apps into
+  # ~/Applications/Home Manager Apps, which Spotlight/Launchpad/Alfred do not
+  # index (the links point into the unindexed /nix volume). Copy real bundles
+  # instead; Home Manager's rsync --delete needs its own subdirectory so it
+  # never wipes unrelated apps in ~/Applications.
+  targets.darwin.copyApps.enable = true;
+  targets.darwin.linkApps.enable = false;
+
   # Manage the app and LaunchAgent, not the writable config.
   # `just nix-switch juan@macbook` links the config to the Git checkout.
   # First launch: separate Spaces ON, log out/in, grant Accessibility and
