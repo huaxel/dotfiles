@@ -1,7 +1,8 @@
 { config, lib, pkgs, ... }:
 
 let
-  codexbar-cli = pkgs.callPackage ../pkgs/codexbar-cli.nix { };
+  custom = import ../pkgs { inherit pkgs; };
+  codexbar-cli = custom.codexbar-cli;
 
   # funes (agent memory) and the trufflehog it scans with. funes shells out to
   # `--no-update`, which nixpkgs' trufflehog wrapper also injects, so the
@@ -10,12 +11,12 @@ let
   # pkgs/funes.nix instead. An installer copy left in ~/.local/bin shadows this
   # one on PATH (that directory wins over ~/.nix-profile/bin), and then
   # `funes update` drifts from the pin — remove such a copy, do not update it.
-  funes = pkgs.callPackage ../pkgs/funes.nix { };
-  trufflehog-funes = pkgs.callPackage ../pkgs/trufflehog.nix { };
+  funes = custom.funes;
+  trufflehog-funes = custom.trufflehog;
 
   # atuin patched for the thread-capture pool wedge and the server's request
   # body limit; pkgs/atuin.nix explains both.
-  atuin = pkgs.callPackage ../pkgs/atuin.nix { };
+  atuin = custom.atuin;
 
   # browse (real-browser driver for agents) and termctrl (PTY capture and TUI
   # driving) pin upstream prebuilt npm artifacts; pkgs/browse.nix and
@@ -23,8 +24,8 @@ let
   # binaries only for darwin-arm64 and linux-x64, so other systems skip them
   # instead of throwing, and both are linked into ~/.local/bin below rather
   # than installed into the profile, because Pi and OpenCode name that path.
-  browse = pkgs.callPackage ../pkgs/browse.nix { };
-  termctrl = pkgs.callPackage ../pkgs/termctrl.nix { };
+  browse = custom.browse;
+  termctrl = custom.termctrl;
 
   # rift (copy-on-write workspaces) comes from the same kind of prebuilt npm
   # artifact; pkgs/rift.nix pins it. It goes on PATH rather than into
@@ -32,7 +33,7 @@ let
   # login shell, and no other config names a fixed path for it. The binary is
   # installed even where the filesystem cannot clone (nixos-wsl is ext4): rift
   # refuses at `init` with a clear message instead of corrupting anything.
-  rift = pkgs.callPackage ../pkgs/rift.nix { };
+  rift = custom.rift;
 in
 {
   # Home Manager is the sole Unix user-configuration owner.
@@ -284,9 +285,11 @@ in
           *":$HOME/.nix-profile/bin:"*) ;;
           *) export PATH="$HOME/.nix-profile/bin:$PATH" ;;
         esac
+        ${lib.optionalString pkgs.stdenv.hostPlatform.isLinux ''
         if [[ -t 0 ]] && command -v nu >/dev/null 2>&1; then
           exec nu
         fi
+        ''}
       fi
       [[ -f ~/.bashrc.local ]] && source ~/.bashrc.local
     '';

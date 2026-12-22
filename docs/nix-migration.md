@@ -72,10 +72,9 @@ Nix is not limited to CLIs: `localsend` and `the-unarchiver` are in
 `sshfs` 3.7.7 is Nix-owned too, although it still relies on the macFUSE cask
 for the kernel extension. The CLI casks `claude-code`, `codex`, and
 `copilot-cli` are also Nix-owned now. Home
-Manager needs no `home.file` entry for apps — it links every `.app` in
-`home.packages` into `~/Applications/Home Manager Apps`, which is what
-registers the bundle with LaunchServices. A second link elsewhere registers
-the same app twice.
+Manager needs no `home.file` entry for apps — `targets.darwin.copyApps`
+materializes real `.app` bundles in `~/Applications/Home Manager Apps` so
+Spotlight/Launchpad can index them.
 
 Two caveats make Nix-owned GUI apps hard to live with: the store is read-only,
 so bundled Sparkle/DevMate updaters cannot install updates; and `~/Applications`
@@ -92,7 +91,7 @@ read-only store or whose code identity must stay stable
 (`google-chrome`, `discord`, `vscode`, `obsidian`, `zed`, `obs`, `steam`,
 `chatgpt`, `iina`, `vlc`, `transmission`, `codexbar`); and apps nixpkgs tracks
 too slowly or not at all (`itsycal`,
-`hex`/`anomaly-hex`, `whatsapp`, `iptvnator`, `alfred`,
+`hex`, `whatsapp`, `iptvnator`, `alfred`,
 `amp@beta`, `minecraft`, `jellyfin-media-player`, `llama-app`, `pearcleaner`,
 `scrawl`). App Store apps (Amphetamine, Connective Plugin, Flow, IPTV Expert, MyWhoosh Indoor Cycling App, OneDrive, Xcode) are installed by nix-darwin `programs.mas` using Nix-owned `mas` rather than Homebrew, though their receipts still require an App Store sign-in. Patching or re-signing a bundle also changes its code
 identity, which resets the Accessibility and Screen Recording grants macOS keys

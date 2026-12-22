@@ -141,15 +141,16 @@
       packages = nixpkgs.lib.genAttrs systems (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
+          custom = import ./pkgs { inherit pkgs; };
         in
         {
-          funes = pkgs.callPackage ./pkgs/funes.nix { };
+          funes = custom.funes;
           # nixpkgs trufflehog plus a wrapper that tolerates funes passing
           # `--no-update` itself; see pkgs/trufflehog.nix.
-          trufflehog = pkgs.callPackage ./pkgs/trufflehog.nix { };
+          trufflehog = custom.trufflehog;
         }
         // nixpkgs.lib.optionalAttrs pkgs.stdenv.hostPlatform.isLinux {
-          codexbar-cli = pkgs.callPackage ./pkgs/codexbar-cli.nix { };
+          codexbar-cli = custom.codexbar-cli;
         }
         # termctrl and browse are prebuilt agent tools pulled from npm platform
         # packages; each derivation throws for systems it has no binary for.
@@ -158,15 +159,14 @@
           "aarch64-darwin"
           "x86_64-linux"
         ]) {
-          termctrl = pkgs.callPackage ./pkgs/termctrl.nix { };
-          browse = pkgs.callPackage ./pkgs/browse.nix { };
+          termctrl = custom.termctrl;
+          browse = custom.browse;
         }
         # rift covers one more system than those two, so ask its own meta instead
         # of repeating the list: home/common.nix gates the profile the same way.
         // nixpkgs.lib.optionalAttrs
-        (nixpkgs.lib.meta.availableOn pkgs.stdenv.hostPlatform
-          (pkgs.callPackage ./pkgs/rift.nix { })) {
-          rift = pkgs.callPackage ./pkgs/rift.nix { };
+        (nixpkgs.lib.meta.availableOn pkgs.stdenv.hostPlatform custom.rift) {
+          rift = custom.rift;
         });
 
       # Evaluation-only helper: `nix flake check` validates it without
