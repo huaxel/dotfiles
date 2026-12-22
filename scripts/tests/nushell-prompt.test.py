@@ -84,6 +84,7 @@ let prompt = (do $env.PROMPT_COMMAND)
 {
   hooks: ($env.config.hooks.pre_execution | length),
   pre_prompt: ($env.config.hooks.pre_prompt | length),
+  atuin_search: ((which _atuin_search | length) > 0),
   history_menu_null: ($env.config.keybindings
     | where name == history_menu
     | get event
@@ -149,6 +150,7 @@ class PromptAndAtuinTests(unittest.TestCase):
         opt_out_env["DOTFILES_NU_ATUIN"] = "0"
         opt_out = probe(opt_out_env, self.glyph, self.host, self.other)
         self.assertEqual(default["hooks"], 1, "Atuin hooks must load by default")
+        self.assertTrue(default["atuin_search"], "_atuin_search must be callable at top level")
         self.assertEqual(default["pre_prompt"], opt_out["pre_prompt"] + 1,
                          "Atuin pre_prompt hook must load by default")
         self.assertTrue(default["history_menu_null"], "Atuin must own Ctrl-R by default")

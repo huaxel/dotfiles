@@ -113,6 +113,16 @@ if ($env.DOTFILES_NU_ATUIN? | default '1') != '0' and $atuin_source != null {
     source $atuin_source
 }
 
+# Nushell scopes commands defined by a `source` inside a block to that block.
+# Atuin's Ctrl-R keybinding executes `_atuin_search` later at top level, so
+# keep that command visible there; the sourced init still supplies hooks and
+# keybindings.
+def _atuin_search [_token: string, ...flags: string] {
+    with-env { ATUIN_QUERY: (commandline), ATUIN_SHELL: nu } {
+        run-external atuin search ...$flags "--interactive" | str trim
+    }
+}
+
 # Prompt: native by default. starship renders by spawning a process on every
 # prompt (~80-100 ms here); the closure below reads .git/HEAD instead and costs
 # a couple of milliseconds. Opt back into starship with
