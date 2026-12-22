@@ -12,7 +12,7 @@ backlog, is tracked in [Darwin Nix goal](darwin-nix-goal.md).
 
 On macOS, Home Manager owns the reproducible CLI baseline, including the
 portable tools in `home/darwin-packages.nix`. The Brewfile keeps Homebrew for
-GUI applications (casks) only: no formulae, 30 casks; 7 App Store apps are installed by nix-darwin `programs.mas` with Nix-owned `mas`;
+GUI applications (casks) only: no formulae, 35 casks; 7 App Store apps are installed by nix-darwin `programs.mas` with Nix-owned `mas`;
 bootstrap tools come from Nix.
 Duplicate CLI formulae should not be added back to the Brewfile — not because
 Nix shadows them, but because it does not: in an interactive zsh

@@ -55,6 +55,11 @@ cask "alfred"
 cask "displaylink"
 cask "microsoft-office"
 cask "minecraft"
+cask "antigravity"
+cask "cuadriver"
+cask "google-drive"
+cask "microsoft-teams"
+cask "spotify"
 
 # ─── Mac App Store (requires `mas` + signed into App Store) ────────────────
 mas "Amphetamine", id: 937984704

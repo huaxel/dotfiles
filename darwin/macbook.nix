@@ -57,6 +57,11 @@ in
       "displaylink"
       "microsoft-office"
       "minecraft"
+      "antigravity"
+      "cuadriver"
+      "google-drive"
+      "microsoft-teams"
+      "spotify"
     ];
     # brews stays empty: all CLI formulae live in Nix (see config/Brewfile).
     onActivation.cleanup = "none";
