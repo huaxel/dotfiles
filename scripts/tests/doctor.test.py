@@ -39,6 +39,8 @@ require("scripts/nu-health.sh" in doctor, "doctor does not delegate to scripts/n
 require("bin/pi-healthcheck" in doctor, "doctor does not delegate to bin/pi-healthcheck")
 require("macOS app ownership" in doctor and "brew list --cask" in doctor and "mas list" in doctor,
         "doctor is missing the Homebrew/App Store drift audit")
+require("no ~/.local/bin entry shadows" in doctor and "broken symlink in ~/.local/bin" in doctor,
+        "doctor is missing the local-bin shadow audit")
 
 # Machine state stays out of the repository gate.
 justfile = read("justfile")

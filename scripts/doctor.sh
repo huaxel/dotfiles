@@ -162,6 +162,57 @@ PY
     fi
 fi
 
+# ~/.local/bin precedes ~/.nix-profile/bin in PATH, so a hand-installed binary
+# or app-installed CLI there silently wins over Nix. Match basenames and flag
+# anything that is not a Nix-store link; Llama.app owns its own llama CLI.
+if [ -d "$HOME/.local/bin" ] && [ -d "$HOME/.nix-profile/bin" ]; then
+    while IFS=$'\t' read -r level message; do
+        [ -z "${message:-}" ] && continue
+        case "$level" in
+            FAIL) fail "$message" ;;
+            WARN) warn "$message" ;;
+            OK)   ok "$message" ;;
+        esac
+    done < <(python3 - "$HOME/.local/bin" "$HOME/.nix-profile/bin" "$PATH" <<'PY'
+import os, sys
+
+local_bin, nix_bin, path = sys.argv[1:4]
+# Symlinks owned by an application rather than installed by hand.
+APP_MANAGED = {"llama": os.path.expanduser("~/.llama-app/")}
+nix_names = set(os.listdir(nix_bin))
+local_names = set(os.listdir(local_bin))
+
+issues: list[str] = []
+for name in sorted(local_names):
+    if name.endswith(".hm-backup"):
+        continue
+    entry = os.path.join(local_bin, name)
+    if os.path.islink(entry) and not os.path.exists(entry):
+        issues.append(f"WARN\tbroken symlink in ~/.local/bin: {name} -> {os.readlink(entry)}")
+        continue
+    if name not in nix_names:
+        continue
+    if os.path.islink(entry) and os.readlink(entry).startswith("/nix/store/"):
+        continue
+    real = os.path.realpath(entry)
+    allow = APP_MANAGED.get(name)
+    if allow and real.startswith(allow):
+        continue
+    paths = path.split(":")
+    local_first = local_bin in paths and (nix_bin not in paths or paths.index(local_bin) < paths.index(nix_bin))
+    winner = "local copy runs" if local_first else "Nix copy runs"
+    issues.append(f"WARN\t~/.local/bin/{name} shadows Nix ({real}) - {winner}")
+
+if issues:
+    print("\n".join(issues))
+else:
+    print("OK\tno ~/.local/bin entry shadows a Nix-provided command or is broken")
+PY
+                   )
+else
+    echo "  n/a (need both ~/.local/bin and a Nix profile)"
+fi
+
 # ── 2c. macOS app ownership ──────────────────────────────────────────
 # Machine state can drift from config/Brewfile when a cask is installed by
 # hand or an App Store app is added outside programs.mas. Read-only audit.
