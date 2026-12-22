@@ -404,5 +404,11 @@
       # this flake's nixpkgs. Sketch: not installed or booted yet; see
       # nixos/macbook-aurora/README.md for the install sequence.
       nixosConfigurations.macbook-aurora = mkMacbookAuroraSystem [ ];
+
+      # QEMU smoke test without the Apple-only pieces; see
+      # nixos/macbook-aurora/vm-test.nix. Runs headless: `just aurora-vm`.
+      nixosConfigurations.macbook-aurora-vm = mkMacbookAuroraSystem [
+        ./nixos/macbook-aurora/vm-test.nix
+      ];
     };
 }

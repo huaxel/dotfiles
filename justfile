@@ -834,6 +834,15 @@ nixos-vm:
     grep -q 'result: PASS' "$log"
     echo "✅ NixOS VM smoke test passed"
 
+# Boot the macbook-aurora system headlessly and print its smoke report
+# (see nixos/macbook-aurora/vm-test.nix). Needs an aarch64 Linux host with
+# KVM; on macOS scripts/aurora-vm.sh runs it inside a Colima profile and
+# installs Nix there once. Pass "interactive" for a serial-console login.
+aurora-vm mode="smoke":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    exec bash scripts/aurora-vm.sh {{mode}}
+
 # Rebuild this NixOS system and its integrated Home Manager profile.
 # An optional host argument must match the detected host.
 nixos-switch host="":

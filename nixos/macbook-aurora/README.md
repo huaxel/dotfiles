@@ -7,10 +7,31 @@ distributions" in its distribution picker; the shared kernel, firmware, Mesa
 and audio stack is the same whichever distribution is chosen. Omarchy is only
 Aurora's flagship distribution, not a dependency.
 
-Status (2026-12-22): **not installed or booted**. The flake host evaluates;
-the hardware validation board for `j813` reports 55/70 working, 1 partial,
+Status (2026-12-22): **not installed or booted on the Mac**. The system and
+Home Manager layers boot in a QEMU VM (`just aurora-vm`, see below); the
+hardware validation board for `j813` reports 55/70 working, 1 partial,
 2 broken and 12 untested, with most working rows stale relative to the current
 kernel/Aura pin. Aurora is beta; back up the Mac first.
+
+## Smoke test before touching the Mac
+
+```sh
+just aurora-vm
+```
+
+Boots `nixosConfigurations.macbook-aurora-vm` headless and prints a report
+(host, groups, Aurora platform artifacts, Home Manager activation). It runs
+the same modules as the install with the Apple-only pieces off — Aurora's own
+QEMU checks do the same — so a pass means the NixOS and Home Manager layers
+work, not that the M5 does. On macOS the script uses a dedicated Colima
+profile (`aurora-vm`, nested virtualization) and installs Nix in it once.
+
+What the VM deliberately cannot test: the Aurora kernel, WiFi/BT firmware,
+display, speakers, suspend, and the by-label `AURORA_*` mounts and GRUB from
+`hardware.nix` (QEMU boots its own disk). Skill hydration and sops activation
+are neutralized there: one needs git history in `~/dotfiles`, the other the
+age key. `just aurora-vm interactive` gives a serial-console login
+(`juan`/`juan`) if you want to look around.
 
 ## Install sequence
 
