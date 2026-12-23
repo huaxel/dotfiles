@@ -68,17 +68,39 @@ in
     onActivation.cleanup = "check";
   };
 
-  # nix-darwin runs `brew bundle` before Home Manager, and an activation step
-  # that fails aborts the rest of the script. A cask that fails to download
-  # would therefore leave the machine without shell configuration, CLI tools or
-  # secrets. Keep the failure, but defer it: print the output, let Home Manager
-  # and the /run/current-system symlink apply, and re-raise the exit status from
-  # an EXIT trap, which fires after the whole script. `darwin-rebuild` still
-  # reports the failure; only the aborting stops.
+  # The App Store and Homebrew steps both run before Home Manager, and an
+  # activation step that fails (or exits) ends the script. A cask that cannot
+  # download, or an App Store that is not signed in yet, would then leave the
+  # machine without shell configuration, CLI tools or secrets while
+  # `darwin-rebuild` reported success (nix-darwin's `programs.mas` step exits 0
+  # with "login required"). Both steps now record a deferred failure instead:
+  # the rest of activation applies, and the exit trap reports every deferred
+  # item and makes the rebuild fail at the end, after /run/current-system.
   #
-  # The command itself is nix-darwin's, so its flags (autoUpdate, upgrade,
-  # extraFlags) keep tracking the module. Nothing else installs an EXIT trap in
-  # the generated script (checked).
+  # The Homebrew command is nix-darwin's own, so its flags (autoUpdate,
+  # upgrade, extraFlags) keep tracking the module. Nothing else in the generated
+  # script installs an EXIT trap (checked), so the trap below is the only one.
+  system.activationScripts.preActivation.text = lib.mkAfter ''
+    _dh_deferred=()
+    _dh_defer() {
+      _dh_deferred+=("$1: $2")
+      printf >&2 '\e[1;31mwarning: %s: %s\e[0m\n' "$1" "$2"
+    }
+    _dh_deferred_exit() {
+      local rc=$? item
+      if [ "''${#_dh_deferred[@]}" -gt 0 ]; then
+        printf >&2 '\n\e[1;31merror: activation finished with deferred failures:\e[0m\n'
+        for item in "''${_dh_deferred[@]}"; do
+          printf >&2 '  - %s\n' "$item"
+        done
+        printf >&2 'The system and Home Manager were still activated. Re-run `just darwin-switch` after fixing the items above.\n'
+        [ "$rc" -eq 0 ] && rc=1
+      fi
+      exit "$rc"
+    }
+    trap _dh_deferred_exit EXIT
+  '';
+
   system.activationScripts.homebrew.text = lib.mkForce ''
     # Homebrew Bundle
     echo >&2 "Homebrew bundle..."
@@ -93,24 +115,60 @@ in
         _dh_homebrew_status=$?
         cat "$_dh_homebrew_log" >&2 || true
         rm -f "$_dh_homebrew_log"
-        _dh_homebrew_failed=1
-        printf >&2 '\n\e[1;31mwarning: Homebrew bundle failed (exit %s); continuing so the rest of activation applies\e[0m\n' \
-          "$_dh_homebrew_status"
-        printf >&2 'Fix it with: cd ~/dotfiles && just darwin-switch\n\n'
+        _dh_defer Homebrew "brew bundle failed (exit $_dh_homebrew_status)"
       fi
-      _dh_homebrew_exit() {
-        local rc=$?
-        if [ "''${_dh_homebrew_failed:-0}" = 1 ]; then
-          printf >&2 '\n\e[1;31merror: Homebrew bundle failed; the system and Home Manager were still activated, but casks or App Store state may be incomplete.\e[0m\n'
-          [ "$rc" = 0 ] && rc=1
-        fi
-        exit "$rc"
-      }
-      trap _dh_homebrew_exit EXIT
     else
       echo -e "\e[1;31merror: Homebrew is not installed, skipping...\e[0m" >&2
+      _dh_defer Homebrew "not installed at ${config.homebrew.prefix}"
     fi
   '';
+
+  # Replaces nix-darwin's programs.mas activation step, which exits 0 when the
+  # App Store is signed out (see above). The app IDs still come from
+  # programs.mas.packages.
+  # mkForce, not mkIf: `text` concatenates definitions, which would run
+  # nix-darwin's fragment (with the early `exit 0`) and then this one.
+  system.activationScripts.mas.text = lib.mkForce (lib.optionalString config.programs.mas.enable ''
+    echo >&2 "setting up App Store apps (mas)..."
+    _dh_mas() {
+      sudo --preserve-env=PATH --set-home --user=${lib.escapeShellArg config.programs.mas.user} "$@"
+    }
+    _dh_mas_bin=${lib.escapeShellArg "${config.programs.mas.package}/bin/mas"}
+    if _dh_mas_out=$(_dh_mas "$_dh_mas_bin" list 2>&1); then
+      _dh_mas_installed=()
+      while IFS= read -r _dh_mas_line; do
+        [ -n "$_dh_mas_line" ] || continue
+        _dh_mas_line="''${_dh_mas_line#"''${_dh_mas_line%%[![:space:]]*}"}"
+        _dh_mas_id="''${_dh_mas_line%% *}"
+        [ -n "$_dh_mas_id" ] && _dh_mas_installed+=("$_dh_mas_id")
+      done <<<"$_dh_mas_out"
+      ${lib.optionalString config.programs.mas.update ''
+        # An opportunistic refresh of already-installed apps: it is not the
+        # state this configuration owns, so a failure is reported, not deferred.
+        if ! _dh_mas "$_dh_mas_bin" update >/dev/null 2>&1; then
+          echo >&2 "warning: mas update failed (installed apps may be behind)"
+        fi
+      ''}
+      for _dh_mas_want in ${lib.concatStringsSep " " (map toString (lib.attrValues config.programs.mas.packages))}; do
+        case " ''${_dh_mas_installed[*]} " in
+          *" $_dh_mas_want "*) continue ;;
+        esac
+        if ! _dh_mas "$_dh_mas_bin" install "$_dh_mas_want" >/dev/null 2>&1; then
+          _dh_defer "App Store" "could not install app id $_dh_mas_want"
+        fi
+      done
+    else
+      printf >&2 '%s\n' "$_dh_mas_out"
+      _dh_defer "App Store" "mas list failed (signed in?); installs and updates skipped"
+    fi
+  '');
+
+  assertions = [
+    {
+      assertion = !config.programs.mas.cleanup;
+      message = "darwin/macbook.nix replaces the programs.mas activation step and does not implement cleanup; leave programs.mas.cleanup off.";
+    }
+  ];
 
   # Declarative App Store receipts through nix-darwin's programs.mas module.
   # Unlike homebrew.masApps this does not involve Homebrew; activation runs the

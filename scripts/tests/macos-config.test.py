@@ -103,10 +103,15 @@ require("config/Brewfile" not in bootstrap and "brew bundle" not in bootstrap,
         "bootstrap still owns Homebrew package provisioning; nix-darwin should")
 require("just darwin-switch" in bootstrap, "bootstrap does not activate nix-darwin")
 require(
-    "system.activationScripts.homebrew.text = lib.mkForce" in darwin
-    and "trap _dh_homebrew_exit EXIT" in darwin,
-    "a failed brew bundle would abort activation before Home Manager runs",
+    "trap _dh_deferred_exit EXIT" in darwin,
+    "nothing defers activation failures past Home Manager",
 )
+require(
+    "system.activationScripts.mas.text = lib.mkForce" in darwin,
+    "nix-darwin's App Store step can exit 0 before Home Manager; it must be replaced",
+)
+for fragment in ("system.activationScripts.homebrew.text = lib.mkForce",):
+    require(fragment in darwin, f"missing override: {fragment}")
 
 require('critical "nix-darwin activation failed' in bootstrap,
         "failed nix-darwin activation is not reported as incomplete")
@@ -117,11 +122,11 @@ require('critical "nix-darwin activation failed' in bootstrap,
 import subprocess
 
 behaviour = subprocess.run(
-    ["bash", str(ROOT / "scripts/tests/darwin-homebrew-passivity.test.sh")],
+    ["bash", str(ROOT / "scripts/tests/darwin-activation-passivity.test.sh")],
     capture_output=True,
     text=True,
 )
 require(behaviour.returncode == 0,
-        "a failed brew bundle would abort activation:\n" + behaviour.stdout + behaviour.stderr)
+        "activation can stop before Home Manager:\n" + behaviour.stdout + behaviour.stderr)
 
 print("macOS static checks passed")
