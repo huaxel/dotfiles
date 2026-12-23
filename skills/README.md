@@ -41,12 +41,14 @@ Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
 - **reflect:** diagnose repeated agent mistakes from bounded session evidence and recommend a targeted fix; read-only by default.
 - **journey-audit:** walk one real user flow from a cold start and identify the first consequential friction.
 - **branch-and-release:** triage every branch and converge to the default branch where safe; verify landings and deletions. Release only when requested.
+- **ontology-audit:** enumerate code that compensates for a missing type, identity, or authority (shims, duplicated truths, sentinels, inferred aliases). Explicit-only because it is a deliberate whole-codebase audit, not a routine edit step.
 - **commit:** split work into a coherent stack of reviewable commits with focused checks and plain-language Mitchell-style messages. Invoke explicitly as `/skill:commit`.
 - **mutation-testing:** bounded campaigns or analysis of surviving mutants; ordinary coverage/test requests do not start campaigns.
 - **inference-optimisation:** hill-climb a local model server against a measured ceiling.
 - **improve:** audit read-only and write self-contained plans for a cheaper executor; dispatch and review one plan, or reconcile the backlog. Diff review goes to code-review.
 - **skill-diet:** slim or correct a skill using frozen old/new/no-skill comparisons; never launch evaluations merely because a skill was edited.
 - **unslop:** edit an existing draft for direct, specific prose without changing its meaning or voice.
+- **natural-prose:** write or revise text under a strict sentence-level style contract: common word combinations, canonical verb senses, explicit relative pronouns, imperative commands, and literal language.
 - **why:** trace a repository decision to its historical record; distinguish documented rationale from inference.
 - **create-verification-skill:** generate a project-local verification skill that drives the app the way a user does.
 - **show-me, wizard, design-system-audit:** episodic workflows kept one command away.

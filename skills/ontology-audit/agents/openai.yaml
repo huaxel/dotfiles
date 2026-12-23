@@ -1,0 +1,5 @@
+interface:
+  display_name: "Ontology Audit"
+  short_description: "Inventory code compensating for an underlying model mismatch"
+policy:
+  allow_implicit_invocation: false
