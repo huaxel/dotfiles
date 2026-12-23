@@ -11,9 +11,13 @@ const {
   collectRenameContext,
   sanitizeSessionName,
   MAX_SESSION_NAME_LENGTH,
+  defaultRexWindowLabel,
+  isDefaultRexWindowLabel,
 } = await import(new URL("./session-rename.ts", import.meta.url));
 
 const MODEL = { provider: "test", id: "session-model" };
+const originalRexBlock = process.env.REX_BLOCK;
+delete process.env.REX_BLOCK;
 
 function msg(role, text) {
   return { role, content: [{ type: "text", text }] };
@@ -59,6 +63,15 @@ async function waitFor(predicate, label) {
 
 await runTests(
   {
+    "defaultRexWindowLabel / isDefaultRexWindowLabel detect default Rex tab labels": async () => {
+      const id = "window:01a2a29f-c311-7db1-9b88-3abd4edf5c73";
+      assert(defaultRexWindowLabel(id) === "Window 4edf5c73", "label from window id suffix");
+      assert(isDefaultRexWindowLabel(id, "Window 4edf5c73") === true, "default label should match");
+      assert(isDefaultRexWindowLabel(id, undefined) === true, "missing label treated as default");
+      assert(isDefaultRexWindowLabel(id, "Custom tab") === false, "custom label should not match");
+      assert(defaultRexWindowLabel("window:short") === undefined, "short id has no default label");
+    },
+
     "sanitizeSessionName normalizes model output": async () => {
       assert(sanitizeSessionName('"Fix Auth Callback!"') === "fix-auth-callback", "quoted title not normalized");
       assert(sanitizeSessionName("Session name: Fix Auth") === "fix-auth", "label not stripped");
@@ -212,4 +225,7 @@ await runTests(
     },
   },
   { name: "session-rename tests" },
-);
+).finally(() => {
+  if (originalRexBlock === undefined) delete process.env.REX_BLOCK;
+  else process.env.REX_BLOCK = originalRexBlock;
+});

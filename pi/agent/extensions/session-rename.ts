@@ -1,4 +1,8 @@
+import { execFile } from "node:child_process";
+import { promisify } from "node:util";
 import type { ExtensionAPI, ExtensionContext } from "@earendil-works/pi-coding-agent";
+
+const execFileAsync = promisify(execFile);
 
 export const MAX_SESSION_NAME_LENGTH = 48;
 
@@ -37,6 +41,17 @@ interface ModelResponse {
   readonly stopReason?: unknown;
   readonly errorMessage?: unknown;
   readonly content?: unknown;
+}
+
+interface RexLocation {
+  readonly sessionId: string;
+  readonly windowId: string;
+}
+
+interface RexRenameOutcome {
+  readonly window: boolean;
+  readonly session: boolean;
+  readonly errors: string[];
 }
 
 function collapseWhitespace(text: string): string {
@@ -214,6 +229,95 @@ async function generateSessionName(
   return name;
 }
 
+function asRecord(value: unknown): Record<string, unknown> | undefined {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return value as Record<string, unknown>;
+}
+
+function extractRexLocation(stdout: string): RexLocation | undefined {
+  const parsed = asRecord(JSON.parse(stdout) as unknown);
+  const sessionId = parsed?.["session_id"];
+  const windowId = parsed?.["window_id"];
+  if (typeof sessionId !== "string" || !sessionId.trim()) return undefined;
+  if (typeof windowId !== "string" || !windowId.trim()) return undefined;
+  return { sessionId, windowId };
+}
+
+async function getRexLocation(): Promise<RexLocation | undefined> {
+  if (!process.env["REX_BLOCK"]?.trim()) return undefined;
+  const { stdout } = await execFileAsync("rex", ["whoami", "--json"]);
+  return extractRexLocation(stdout);
+}
+
+export function defaultRexWindowLabel(windowId: string): string | undefined {
+  const compact = windowId.replace(/^window:/, "").replace(/-/g, "");
+  if (compact.length < 8) return undefined;
+  return `Window ${compact.slice(-8)}`;
+}
+
+export function isDefaultRexWindowLabel(windowId: string, label: string | undefined): boolean {
+  const trimmed = label?.trim();
+  if (!trimmed) return true;
+  return trimmed === defaultRexWindowLabel(windowId);
+}
+
+async function getRexWindowLabel(windowId: string): Promise<string | undefined> {
+  const { stdout } = await execFileAsync("rex", ["window", "inspect", windowId, "--json"]);
+  const parsed = asRecord(JSON.parse(stdout) as unknown);
+  const label = parsed?.["label"];
+  return typeof label === "string" ? label : undefined;
+}
+
+async function renameRexTargets(name: string): Promise<RexRenameOutcome> {
+  const errors: string[] = [];
+  let window = false;
+  let session = false;
+
+  let location: RexLocation | undefined;
+  try {
+    location = await getRexLocation();
+  } catch (error) {
+    errors.push(`Rex rename failed: ${error instanceof Error ? error.message : String(error)}`);
+    return { window, session, errors };
+  }
+  if (!location) return { window, session, errors };
+
+  try {
+    await execFileAsync("rex", ["window", "rename", location.windowId, name]);
+    window = true;
+  } catch (error) {
+    errors.push(`Rex tab rename failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  try {
+    await execFileAsync("rex", ["session", "rename", location.sessionId, name]);
+    session = true;
+  } catch (error) {
+    errors.push(`Rex session rename failed: ${error instanceof Error ? error.message : String(error)}`);
+  }
+
+  return { window, session, errors };
+}
+
+async function renameRexTabIfDefault(name: string): Promise<void> {
+  const location = await getRexLocation();
+  if (!location) return;
+
+  const label = await getRexWindowLabel(location.windowId);
+  if (isDefaultRexWindowLabel(location.windowId, label)) {
+    await execFileAsync("rex", ["window", "rename", location.windowId, name]);
+  }
+}
+
+function formatRenameMessage(name: string, rex: RexRenameOutcome): { message: string; level: "info" | "warning" } {
+  const targets: string[] = [];
+  if (rex.window) targets.push("Rex tab");
+  if (rex.session) targets.push("Rex session");
+  const summary = targets.length > 0 ? `Session and ${targets.join(", ")} renamed: ${name}` : `Session renamed: ${name}`;
+  if (rex.errors.length > 0) return { message: `${summary}\n${rex.errors.join("\n")}`, level: "warning" };
+  return { message: summary, level: "info" };
+}
+
 export default function sessionRename(pi: ExtensionAPI): void {
   let autoAttempted = false;
   let active: AbortController | null = null;
@@ -236,6 +340,18 @@ export default function sessionRename(pi: ExtensionAPI): void {
 
   function finish(controller: AbortController): void {
     if (active === controller) active = null;
+  }
+
+  async function syncRex(name: string): Promise<RexRenameOutcome> {
+    try {
+      return await renameRexTargets(name);
+    } catch (error) {
+      return {
+        window: false,
+        session: false,
+        errors: [`Rex rename failed: ${error instanceof Error ? error.message : String(error)}`],
+      };
+    }
   }
 
   async function renameFromConversation(
@@ -262,9 +378,17 @@ export default function sessionRename(pi: ExtensionAPI): void {
     }
   }
 
-  pi.on("session_start", () => {
+  pi.on("session_start", async () => {
     cancelActive();
     autoAttempted = false;
+
+    const name = pi.getSessionName()?.trim();
+    if (!name) return;
+    try {
+      await renameRexTabIfDefault(name);
+    } catch {
+      // Keep session startup quiet if Rex is unavailable or rejects the rename.
+    }
   });
 
   pi.on("session_shutdown", () => {
@@ -282,7 +406,10 @@ export default function sessionRename(pi: ExtensionAPI): void {
     void (async () => {
       try {
         const outcome = await renameFromConversation(ctx, controller, { onlyIfUnnamed: true });
-        if (outcome.ok) ctx.ui.notify(`Session named: ${outcome.name}`, "info");
+        if (outcome.ok) {
+          ctx.ui.notify(`Session named: ${outcome.name}`, "info");
+          void syncRex(outcome.name).catch(() => {});
+        }
       } finally {
         finish(controller);
       }
@@ -296,7 +423,9 @@ export default function sessionRename(pi: ExtensionAPI): void {
       if (literal) {
         cancelActive();
         pi.setSessionName(literal);
-        ctx.ui.notify(`Session renamed: ${literal}`, "info");
+        const rex = await syncRex(literal);
+        const note = formatRenameMessage(literal, rex);
+        ctx.ui.notify(note.message, note.level);
         return;
       }
 
@@ -307,7 +436,9 @@ export default function sessionRename(pi: ExtensionAPI): void {
           ctx.ui.notify(`Could not rename session: ${outcome.error}`, "error");
           return;
         }
-        ctx.ui.notify(`Session renamed: ${outcome.name}`, "info");
+        const rex = await syncRex(outcome.name);
+        const note = formatRenameMessage(outcome.name, rex);
+        ctx.ui.notify(note.message, note.level);
       } finally {
         finish(controller);
       }
@@ -336,9 +467,10 @@ export default function sessionRename(pi: ExtensionAPI): void {
             isError: true,
           };
         }
+        const rex = await syncRex(outcome.name);
         return {
           content: [{ type: "text", text: `Session renamed to "${outcome.name}".` }],
-          details: { name: outcome.name },
+          details: { name: outcome.name, rex },
         };
       } finally {
         finish(controller);
