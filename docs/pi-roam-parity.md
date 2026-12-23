@@ -21,9 +21,9 @@ under `pi/agent/prompts/`, and shared config files under `pi/agent/`.
 |---|---|---|
 | `local.antigravity` | `config/pi/plugins/antigravity` | Antigravity CLI provider |
 | `local.append-system` | `config/pi/plugins/append-system` | Adds `APPEND_SYSTEM.md` to Roam session prompts |
-| `local.blended` | `config/pi/plugins/blended-providers` | Virtual pooled model with quota-aware sticky routing including the Vibe ACP candidate |
+| `local.blended` | `config/pi/plugins/blended-providers` | Virtual pooled model with quota-aware sticky routing including the Vibe ACP candidate; `blended_status` tool |
 | `local.claude-code` | `config/pi/plugins/claude-code` | Claude Code CLI provider |
-| `local.context-extras` | `config/pi/plugins/context-extras` | `pin` constraints, `projection_note` working notes, manual projection fold/scope/unfold/state, and AGENTS.md duplicate removal |
+| `local.context-extras` | `config/pi/plugins/context-extras` | `projection_note` working notes, manual projection fold/scope/unfold/state, and AGENTS.md duplicate removal |
 | `local.git-guard` | `config/pi/plugins/git-guard` | Blocks `git commit --no-verify` and keeps editors non-interactive |
 | `local.go-on` | `config/pi/plugins/go-on` | Go-on auto mode, `/go-on-mode`, `go_on` tool |
 | `local.graphs` | `config/pi/plugins/graphs` | `mpl_render` matplotlib charts |
@@ -32,10 +32,10 @@ under `pi/agent/prompts/`, and shared config files under `pi/agent/`.
 | `local.opendesign` | `config/pi/plugins/opendesign` | OpenDesign Router provider with live catalog discovery |
 | `local.skills-drift` | `config/pi/plugins/skills-drift` | Prompt notice when non-symlink entries appear in `~/.agents/skills` |
 | `local.tailnet-host` | `config/pi/plugins/tailnet-host` | Tailnet Serve host plugin for Pi Roam |
-| `local.todos` | `config/pi/plugins/todos` | Shared project todo tools |
-| `local.usage` | `config/pi/plugins/usage` | `provider_usage` quota tool with vendored usage fetcher plus Vercel, OpenDesign and Vibe quota adapters |
+| `local.todos` | `config/pi/plugins/todos` | Shared project todo tools (local filesystem, plus remote session ExecutionEnv storage) |
+| `local.usage` | `config/pi/plugins/usage` | `provider_usage` quota tool with vendored usage fetcher plus Vercel, OpenDesign and Vibe quota adapters; `Usage` app page with provider cards and refresh, plus a chat composer footer showing the current provider's quota windows |
 | `local.vibe` | `config/pi/plugins/vibe` | Mistral Vibe ACP provider |
-| `local.web` | `config/pi/plugins/web` | `web_search` and `fetch_content` tools |
+| `local.web` | `config/pi/plugins/web` | `web_search` (including `includeContent`), `fetch_content` (HTML, raw, PDF text, images, answer, Firecrawl fallback, GitHub repo clone, GitHub issue/PR, YouTube transcripts), `get_search_content`, and `source_check` tools |
 
 ## Shared config and prompt templates
 
@@ -52,6 +52,16 @@ under `pi/agent/prompts/`, and shared config files under `pi/agent/`.
   continuation prompt
 - `pi/agent/prompts/go-on-mode.md` provides `/go-on-mode [on|off]`, backed by
   `local.go-on`
+- `pi/agent/prompts/blended.md` provides `/blended [refresh]`, which asks the
+  agent to call `blended_status`
+- `pi/agent/prompts/context.md` provides `/context` to call `projection_state`
+  and `/context gauge on|off` to toggle the optional request gauge
+- `pi/agent/prompts/context-gauge.md` provides `/context-gauge on|off` as a
+  composer-menu alias for the gauge command
+- `pi/agent/prompts/memory-summary.md` provides `/memory-summary`, a manual
+  summary-into-daily-log equivalent of the TUI exit summary
+- `pi/agent/prompts/handoff.md` provides `/handoff [goal]`, mapping the TUI
+  restart handoff flow to Pi Roam's native context handoff tool
 - `pi/agent/prompts/usage.md` provides `/usage [provider]`, which asks the agent
   to call `provider_usage`
 
@@ -61,25 +71,34 @@ under `pi/agent/prompts/`, and shared config files under `pi/agent/`.
   cache retention/warm settings per provider. The TUI's warning notifications
   (model switch, thinking-level change, idle gap) are not ported because Roam
   has no corresponding user-facing hook surface.
+- `pi-web-access`: `local.web` ports `web_search` (Exa/Brave/Firecrawl/DuckDuckGo,
+  including `includeContent`), `fetch_content` readable/raw/answer/PDF text,
+  GitHub repository shallow-clone and GitHub issue/PR extraction modes,
+  `get_search_content`, `source_check`, Firecrawl page fallback, and YouTube
+  caption transcripts; the remaining TUI search-provider zoo, interactive curator, and video
+  visual/frame analysis are not ported.
 - `pi-dynamic-footer` and `pi-tidy-tools`: TUI-only rendering features. Quota
-  data is available through `/usage` and `provider_usage`; Roam draws its own
-  transcript and composer.
+  data is available through `/usage`, `provider_usage`, the `Usage` app, and
+  the chat composer footer chip/meter; Roam draws its own transcript and
+  composer, so tidy-tools styling has no equivalent.
 - `pi-go-on` keyboard shortcuts and compaction-before-nudge: the manual
   `/go-on` nudge and `/go-on-mode` auto bursts are available through
   `local.go-on`; global keyboard chords and compaction hooks have no Pi Roam
   equivalent.
 - `pi-context-bundle` restart/projection helpers: Roam's native context tools
   cover conversation search, read and handoff, and `local.context-extras`
-  provides `pin`, `projection_note`, and manual `projection_fold`,
-  `projection_unfold`, `projection_scope`, and `projection_state`; full age/
-  cache-gated projection, gauge, restart and parent-lookup flows do not map
-  directly.
-- `pi-memory` exit summaries: depend on TUI session-exit hooks.
+  provides `projection_note`, manual `projection_fold`, `projection_unfold`,
+  `projection_scope`, and `projection_state`, plus the optional approximate
+  context gauge; `/handoff` maps restart-style summaries to Pi Roam's native
+  context handoff, while full age/cache-gated projection, reviewed new-session
+  restart and parent lookup do not map directly.
+- `pi-memory` exit summaries: automatic TUI session-exit summaries are not
+  available without a session-exit hook; `/memory-summary` provides a manual
+  summary into today's daily log.
 - `context-file-dedup`: ported in `local.context-extras` with a request hook
   that deduplicates physically identical AGENTS.md sections by realpath and
   content (Roam's built-in reader only deduplicates folders).
-- `pi-todos`: operations use the Pi server machine's filesystem; remote
-  SSH/Radius session todo storage needs an environment-aware version later.
+- `pi-todos`: local sessions retain the existing Git ignore visibility and lock behavior; remote SSH/Radius sessions use an ExecutionEnv-backed store for todo files (git-ignore warnings skipped remotely).
 - MCP OAuth sign-in for `cloudflare-builds`, `motherduck` and `superlogical`
   remains user-gated.
 

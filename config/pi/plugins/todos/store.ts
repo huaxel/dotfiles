@@ -100,7 +100,7 @@ function dueTime(todo: TodoFrontMatter): number {
 	return Number.isFinite(time) ? time : Number.POSITIVE_INFINITY;
 }
 
-function sortTodos(todos: TodoFrontMatter[]): TodoFrontMatter[] {
+export function sortTodos(todos: TodoFrontMatter[]): TodoFrontMatter[] {
 	return [...todos].sort((a, b) =>
 		stateRank(a) - stateRank(b) ||
 		(dueTime(a) === dueTime(b) ? 0 : dueTime(a) < dueTime(b) ? -1 : 1) ||
@@ -190,7 +190,7 @@ export function splitFrontMatter(content: string): { frontMatter: string; body: 
 	};
 }
 
-function parseJsonObject(text: string): Record<string, unknown> | null {
+export function parseJsonObject(text: string): Record<string, unknown> | null {
 	try {
 		const parsed = JSON.parse(text);
 		return parsed && typeof parsed === "object" ? parsed : null;

@@ -2,14 +2,16 @@ import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import type { Api, Model, Provider } from "@earendil-works/pi-roam/v1";
-import { defineFacet } from "@earendil-works/pi-roam/v1";
-import { thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
+import { bool, contribute, defineFacet, obj, opt } from "@earendil-works/pi-roam/v1";
+import { defineExtension } from "@earendil-works/pi-roam/v1/worker";
+import { defineTool, HarnessPlugins, thingHarness } from "@earendil-works/pi-roam/v1/worker/harness";
 import { ModelProviderCode } from "@earendil-works/pi-roam/v1/worker/providers";
 import { lazyStream, loadProvider, openAICompletionsApi } from "@earendil-works/pi-roam/v1/worker";
 import { POOL_KINDS, type PoolKind } from "./contract.ts";
+import { blendedPlugin } from "./plugin.ts";
 import type { CandidateConfig, PoolConfig } from "./config.ts";
 import { FailureTracker } from "./lib/failures.ts";
-import { candidateKey, quotaHealth, rankCandidates } from "./lib/policy.ts";
+import { candidateKey, quotaHealth, quotaPace, quotaRemainingPercent, rankCandidates } from "./lib/policy.ts";
 import { QuotaCache, usageFetcherQuotaSource, type QuotaSnapshot } from "./lib/quota.ts";
 
 const ZERO_COST = { input: 0, output: 0, cacheRead: 0, cacheWrite: 0 };
@@ -216,6 +218,61 @@ async function orderedCandidates(
 	return [selected, ...ready.filter((entry) => entry !== selected)];
 }
 
+
+function formatNumber(value: number): string {
+	if (!Number.isFinite(value)) return "?";
+	return Number.isInteger(value) ? String(value) : value.toFixed(1);
+}
+
+function formatPressure(pressure: number): string {
+	return Number.isFinite(pressure) ? pressure.toFixed(2) : "infinite";
+}
+
+function formatQuotaWindow(window: QuotaSnapshot["windows"][number]): string {
+	const reset = window.resetsIn
+		? `resets in ${window.resetsIn}`
+		: window.resetsAt
+			? `resets ${String(window.resetsAt)}`
+			: undefined;
+	return `${window.label} ${formatNumber(window.usedPercent)}%${reset ? ` (${reset})` : ""}`;
+}
+
+async function formatBlendedStatus(refresh: boolean): Promise<string> {
+	const now = Date.now();
+	const lines: string[] = [];
+	for (const entry of POOL_KINDS) {
+		const { pool } = entry;
+		const poolKey = `${pool.provider}/${pool.id}`;
+		const currentKey = sticky.get(poolKey);
+		lines.push(`${pool.provider}/${pool.id} (${pool.name})`);
+		lines.push(`  session route: ${currentKey ? currentKey.replace("\u0000", "/") : "none (new sessions pick by quota pace)"}`);
+		const meters = [...new Set(pool.candidates.map((candidate) => quotaMeter(candidate)))];
+		const results = await Promise.all(
+			meters.map(async (meter) => [meter, await quotaCache.get(meter, { force: refresh })] as const),
+		);
+		const snapshots = new Map<string, QuotaSnapshot>();
+		for (const [meter, snapshot] of results) {
+			if (snapshot) snapshots.set(meter, snapshot);
+		}
+		for (const [index, candidate] of pool.candidates.entries()) {
+			const available = (await resolveCandidate(candidate, index)) !== undefined;
+			const snapshot = snapshotFor(candidate, snapshots);
+			const health = quotaHealth(snapshot, pool.lowReservePercent);
+			const remaining = quotaRemainingPercent(snapshot);
+			const pace = quotaPace(snapshot, now);
+			const parts = [available ? "available" : "unavailable", health];
+			if (failures.isRecent(candidate)) parts.push("recent failure");
+			if (remaining !== undefined) parts.push(`remaining ${formatNumber(remaining)}%`);
+			if (pace) parts.push(`${pace.state} pace ${formatPressure(pace.pressure)}`);
+			else if (snapshot && health !== "unknown") parts.push("pace unknown");
+			if (snapshot && snapshot.windows.length > 0) parts.push(snapshot.windows.map(formatQuotaWindow).join(", "));
+			const current = candidateKey(candidate) === currentKey;
+			lines.push(`  ${current ? "[x]" : "[ ]"} ${candidate.provider}/${candidate.model}: ${parts.join(", ")}`);
+		}
+	}
+	return lines.join("\n");
+}
+
 function poolProvider(entry: PoolKind): Provider {
 	const { pool } = entry;
 	const poolKey = `${pool.provider}/${pool.id}`;
@@ -273,7 +330,7 @@ function poolProvider(entry: PoolKind): Provider {
 	};
 }
 
-export default defineFacet((_host, self) => {
+export default defineFacet((host, self) => {
 	for (const entry of POOL_KINDS) {
 		thingHarness(self, entry.Kind);
 	}
@@ -284,4 +341,23 @@ export default defineFacet((_host, self) => {
 			load: async () => poolProvider(entry),
 		})),
 	);
+	contribute(host, blendedPlugin.id("status"), (part) => {
+		part.contribute(HarnessPlugins, [
+			defineExtension({
+				name: blendedPlugin.id("status-tool"),
+				tools: [
+					defineTool({
+						name: "blended_status",
+						direct: true,
+						description:
+							"Report blended pool routes, candidate availability, recent failures, quota windows, and cycle pace. Set refresh=true to bypass cached quota snapshots.",
+						parameters: obj({ refresh: opt(bool()) }),
+						execute: async (params) => ({
+							output: [{ type: "text" as const, text: await formatBlendedStatus(params.refresh === true) }],
+						}),
+					}),
+				],
+			}),
+		]);
+	});
 });

@@ -3,6 +3,19 @@ import { defineExtension } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool, HarnessPlugins, SessionSettings } from "@earendil-works/pi-roam/v1/worker/harness";
 import { todosPlugin } from "./plugin.ts";
 import {
+	appendTodoRemote,
+	claimTodoRemote,
+	createTodoRemote,
+	deleteTodoRemote,
+	getTodoRemote,
+	listTodosRemote,
+	releaseTodoRemote,
+	remoteTodosDir,
+	updateTodoRemote,
+	validateTodosRemote,
+	type RemoteEnv,
+} from "./lib/remote-store.ts";
+import {
 	appendTodoText,
 	claimTodoAssignment,
 	createTodo,
@@ -99,36 +112,64 @@ function todoTool(getSessionFolder: () => string | undefined) {
 			"Todo ids are shown as TODO-<hex>; id parameters accept TODO-<hex> or the raw hex filename. " +
 			"Claim tasks before working on them to avoid conflicts, and close them when complete.",
 		parameters: TodoParams,
-		execute: async (params, api) => {
-			const cwd = getSessionFolder() ?? api.env?.cwd ?? process.cwd();
-			const todosDir = getTodosDir(cwd);
+		execute: async (params, api, context) => {
+			const env = api.env as RemoteEnv | undefined;
+			const remote = env !== undefined && env.id !== "node:local";
+			const cwd = getSessionFolder() ?? env?.cwd ?? process.cwd();
+			const todosDir = remote ? await remoteTodosDir(env, cwd, context) : getTodosDir(cwd);
 			const action = params.action;
 			const ok = (text: string) => ({ output: [{ type: "text" as const, text }] });
 			const fail = (text: string) => ({ output: [{ type: "text" as const, text }], isError: true });
 
 			if (action === "list" || action === "list-all") {
 				const status = params.status?.trim() || (action === "list" ? "open" : undefined);
-				const todos = selectTodos(await listTodos(todosDir), {
-					status,
-					tag: params.tag,
-					query: params.query,
-					limit: params.limit,
-				});
-				const warning = await getTodoGitWarning(todosDir);
+				const todos = selectTodos(
+					remote ? await listTodosRemote(env, todosDir, context) : await listTodos(todosDir),
+					{ status, tag: params.tag, query: params.query, limit: params.limit },
+				);
+				const warning = remote ? undefined : await getTodoGitWarning(todosDir);
 				const text = serializeList(todos);
 				return ok(warning ? `${warning}\n\n${text}` : text);
 			}
 
 			if (action === "validate") {
-				const outcome = await validateTodos(todosDir, Boolean(params.repair));
-				const warning = await getTodoGitWarning(todosDir);
+				const outcome = remote
+					? await validateTodosRemote(env, todosDir, Boolean(params.repair), context)
+					: await validateTodos(todosDir, Boolean(params.repair));
+				const warning = remote ? undefined : await getTodoGitWarning(todosDir);
 				const text = serializeValidateResult(outcome);
 				return ok(warning ? `${warning}\n\n${text}` : text);
 			}
 
 			const owner = { session: String(api.conversationId) };
-			const result = await runRecordAction(todosDir, { ...params, id: params.id }, owner);
-			if ("error" in result) return fail(result.error);
+			let result;
+			if (remote) {
+				const force = Boolean(params.force);
+				if (action === "get") {
+					result = params.id ? await getTodoRemote(env, todosDir, params.id, context) : { error: "id required" };
+				} else if (action === "create") {
+					result = params.title
+						? await createTodoRemote(env, todosDir, { title: params.title, status: params.status, tags: params.tags, body: params.body, due: params.due }, owner, context)
+						: { error: "title required" };
+				} else if (!params.id) {
+					result = { error: "id required" };
+				} else if (action === "update") {
+					result = await updateTodoRemote(env, todosDir, params.id, { title: params.title, status: params.status, tags: params.tags, body: params.body, due: params.due }, owner, force, context);
+				} else if (action === "append") {
+					result = await appendTodoRemote(env, todosDir, params.id, params.body ?? "", owner, force, context);
+				} else if (action === "claim") {
+					result = await claimTodoRemote(env, todosDir, params.id, owner, force, context);
+				} else if (action === "release") {
+					result = await releaseTodoRemote(env, todosDir, params.id, owner, force, context);
+				} else if (action === "delete") {
+					result = await deleteTodoRemote(env, todosDir, params.id, owner, force, context);
+				} else {
+					result = { error: `unknown action ${action}` };
+				}
+			} else {
+				result = await runRecordAction(todosDir, { ...params, id: params.id }, owner);
+			}
+			if (result === null || typeof result !== "object" || "error" in result) return fail((result as { error?: string })?.error ?? "unknown error");
 			return ok(serializeRecord(result));
 		},
 	});

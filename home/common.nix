@@ -384,6 +384,16 @@ in
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/pi/agent/prompts/usage.md";
   home.file.".config/pi/prompts/go-on-mode.md".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/pi/agent/prompts/go-on-mode.md";
+  home.file.".config/pi/prompts/blended.md".source =
+    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/pi/agent/prompts/blended.md";
+  home.file.".config/pi/prompts/context.md".source =
+    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/pi/agent/prompts/context.md";
+  home.file.".config/pi/prompts/context-gauge.md".source =
+    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/pi/agent/prompts/context-gauge.md";
+  home.file.".config/pi/prompts/memory-summary.md".source =
+    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/pi/agent/prompts/memory-summary.md";
+  home.file.".config/pi/prompts/handoff.md".source =
+    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/pi/agent/prompts/handoff.md";
   home.file.".config/pi/server/default/models.json".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/pi/agent/models.json";
   home.file.".config/pi/mcp.json".text =

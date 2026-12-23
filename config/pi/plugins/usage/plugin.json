@@ -1,6 +1,6 @@
 {
-	"name": "local.usage",
-	"version": "0.1.0",
-	"title": "Provider usage",
-	"description": "Quota and usage windows for AI providers, ported from @juanbenjumea/pi-provider-usage-fetcher."
+  "name": "local.usage",
+  "version": "0.1.0",
+  "title": "Provider usage",
+  "description": "Quota and usage windows for AI providers with provider_usage tool, /usage template, Usage app page, and a chat composer footer for the current provider."
 }
