@@ -13,7 +13,7 @@ backlog, is tracked in [Darwin Nix goal](darwin-nix-goal.md).
 On macOS, Home Manager owns the reproducible CLI baseline, including the
 portable tools in `home/darwin-packages.nix`. nix-darwin's
 `darwin/macbook.nix` is the single source of truth for Homebrew taps, casks
-(GUI applications only: 35 casks), and the 7 App Store apps in
+(GUI applications only: 33 casks), and the 7 App Store apps in
 `programs.mas`; bootstrap installs Homebrew and Nix, then activation applies
 them through nix-darwin's generated Brewfile.
 
@@ -61,7 +61,8 @@ put `~/.cargo/bin` first for that build, or hand the project the pinned compiler
 
 ### Which GUI applications Nix can own
 
-Nix is not limited to CLIs: `localsend` and `the-unarchiver` are in
+Nix is not limited to CLIs: `localsend`, `the-unarchiver`, `beid-viewer`, and
+`jellyfin-media-player` are in
 `home/darwin-packages.nix` and macOS launches them from the store.
 `sshfs` 3.7.7 is Nix-owned too, although it still relies on the macFUSE cask
 for the kernel extension. The CLI casks `claude-code`, `codex`, and
@@ -79,14 +80,14 @@ Launchpad.
 Three shapes stay on Homebrew, each for a reason that no Nix feature removes:
 `pkg`/`installer` casks that write to `/Library`, install launch daemons or
 register system extensions the user must approve (`macfuse`, `displaylink`,
-`tailscale-app`, `beid-token`, `beid-viewer`, `logi-options+`,
+`tailscale-app`, `beid-token`, `logi-options+`,
 `microsoft-office`); self-updating/TCC-sensitive apps, whose updater cannot write into a
 read-only store or whose code identity must stay stable
 (`google-chrome`, `discord`, `vscode`, `obsidian`, `zed`, `obs`, `steam`,
 `chatgpt`, `iina`, `vlc`, `transmission`, `codexbar`); and apps nixpkgs tracks
 too slowly or not at all (`itsycal`,
 `hex`, `whatsapp`, `iptvnator`, `alfred`,
-`amp@beta`, `minecraft`, `jellyfin-media-player`, `llama-app`, `pearcleaner`,
+`amp@beta`, `minecraft`, `llama-app`, `pearcleaner`,
 `scrawl`). App Store apps (Amphetamine, Connective Plugin, Flow, IPTV Expert, MyWhoosh Indoor Cycling App, OneDrive, Xcode) are installed by nix-darwin `programs.mas` using Nix-owned `mas` rather than Homebrew, though their receipts still require an App Store sign-in. Patching or re-signing a bundle also changes its code
 identity, which resets the Accessibility and Screen Recording grants macOS keys
 to it, so a moved app must be one nixpkgs does not have to modify.

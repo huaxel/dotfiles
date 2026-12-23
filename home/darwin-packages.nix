@@ -34,6 +34,9 @@
 # writes. Both are in the documents group.
 { pkgs, ... }:
 
+let
+  custom = import ../pkgs { inherit pkgs; };
+in
 {
   home.packages = with pkgs; [
     # -- Core utilities --------------------------------------------------
@@ -180,11 +183,12 @@
     # extension, or self-updater (and with stable TCC identity where needed).
     # Everything else stays on Homebrew for reasons the header records.
     #
-    # No home.file entry is needed: Home Manager already links every .app in
-    # home.packages into ~/Applications/Home Manager Apps, which is what
-    # registers it with LaunchServices. Adding a second link beside it would
-    # register the same bundle twice and produce the duplicate-appearance
-    # problem that made these awkward in the first place.
+    # No home.file entry is needed: targets.darwin.copyApps (home/macbook.nix)
+    # copies every .app here into ~/Applications/Home Manager Apps. Those copies
+    # are writable, so a self-updating app would update itself and then be
+    # rolled back by the next switch; keep such apps on Homebrew.
+    custom.beid-viewer
+    custom.jellyfin-media-player
     localsend
     the-unarchiver
   ];

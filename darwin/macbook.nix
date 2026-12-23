@@ -29,7 +29,6 @@ in
     casks = [
       "amp@beta"
       "beid-token"
-      "beid-viewer"
       "chatgpt"
       "codexbar"
       "discord"
@@ -38,7 +37,6 @@ in
       "iina"
       "iptvnator"
       "itsycal"
-      "jellyfin-media-player"
       "llama-app"
       "logi-options+"
       "macfuse"
@@ -65,7 +63,9 @@ in
       "spotify"
     ];
     # brews stays empty: all CLI tools live in Nix.
-    onActivation.cleanup = "none";
+    # Abort a switch when Homebrew holds anything undeclared, instead of letting
+    # it linger ("none") or silently uninstalling it ("uninstall"/"zap").
+    onActivation.cleanup = "check";
   };
 
   # Declarative App Store receipts through nix-darwin's programs.mas module.
