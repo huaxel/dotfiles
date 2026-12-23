@@ -92,7 +92,7 @@ for line in mas_packages.group("body").splitlines():
         darwin_mas[match.group(1)] = int(match.group(2))
 require(bool(darwin_mas), "darwin/macbook.nix programs.mas declares no packages")
 
-cleanup = read("macos/cleanup.sh")
+cleanup = read("scripts/macos-cleanup.sh")
 require("set -euo pipefail" in cleanup, "cleanup failures can be ignored")
 require("eval " not in cleanup, "cleanup executes commands through eval")
 require('case "$value" in' in cleanup, "cleanup mode inputs are not validated")

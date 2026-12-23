@@ -6,9 +6,9 @@
 # run, unless you pass AGGRESSIVE=1.
 #
 # Usage:
-#   ./macos/cleanup.sh           # safe wins (~9-10 GiB, zero data loss)
-#   AGGRESSIVE=1 ./macos/cleanup.sh   # also Claude VM bundles + Playwright (~7 GiB more)
-#   DRY_RUN=1 ./macos/cleanup.sh  # print what would run, do nothing
+#   ./scripts/macos-cleanup.sh           # safe wins (~9-10 GiB, zero data loss)
+#   AGGRESSIVE=1 ./scripts/macos-cleanup.sh   # also Claude VM bundles + Playwright (~7 GiB more)
+#   DRY_RUN=1 ./scripts/macos-cleanup.sh  # print what would run, do nothing
 set -euo pipefail
 
 [ "$(uname -s)" = "Darwin" ] || { echo "Not macOS — skipping."; exit 0; }
