@@ -42,6 +42,7 @@ in
       "macfuse"
       "obs"
       "obsidian"
+      "opencode-desktop"
       "pearcleaner"
       "scrawl"
       "steam"
