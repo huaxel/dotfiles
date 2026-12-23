@@ -1,7 +1,6 @@
 {
   "enabledModels": [
     "opencode-go/deepseek-v4.1-flash",
-    "claude-code/claude-opus-5-5",
     "antigravity/gemini-4-neon",
     "antigravity/gemini-4-hydrogen",
     "antigravity/claude-opus-5-5",
@@ -15,7 +14,8 @@
     "mistral/deepseek-v4-1-flash-1017",
     "vercel-ai-gateway/deepseek/deepseek-v4.1-flash",
     "vercel-ai-gateway/deepseek/deepseek-v4.1-flash-1214",
-    "opendesign/deepseek-v4.1-flash-1214"
+    "opendesign/deepseek-v4.1-flash-1214",
+    "claude-code/claude-opus-5-6"
   ],
   "lastChangelogVersion": "0.0.0",
   "theme": "high-contrast",
