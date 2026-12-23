@@ -157,10 +157,9 @@
     # ships 2.1.347 while nixpkgs master already has 2.1.354 (PR for 2.1.355
     # pending). Drop this override once unstable reaches >= 2.1.355.
     (claude-code.override {
-      manifest = builtins.fromJSON (builtins.readFile (fetchurl {
-        url = "https://downloads.claude.ai/claude-code-releases/2.1.355/manifest.zst.json";
-        hash = "sha256-Yxi/oJisthC6coiHpuV3mG03uAgw0Jode8I2BKNFNAo=";
-      }));
+      # Vendored from claude-code-releases/2.1.355/manifest.zst.json: reading a
+      # fetchurl result here is import-from-derivation, which `just ci` forbids.
+      manifest = lib.importJSON ../pkgs/claude-code-manifest.json;
     })
     codex
     github-copilot-cli
