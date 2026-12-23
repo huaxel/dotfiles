@@ -161,8 +161,81 @@ def git-branch [] {
     null
 }
 
+# Dirty-state signs for the prompt, matching starship.toml's [git_status]
+# glyphs and order (deleted, renamed, modified, staged, untracked, ahead/behind).
+# This spawns git once per prompt inside a repository; outside one the caller
+# skips it. --no-optional-locks avoids racing an index refresh with the user's
+# own git commands.
+def git-status-signs [] {
+    let result = (do -i {
+        ^git --no-optional-locks status --porcelain=v2 --branch --untracked-files=normal
+    } | complete)
+    if ($result.exit_code? | default 1) != 0 { return '' }
+    mut ahead = 0
+    mut behind = 0
+    mut staged = 0
+    mut modified = 0
+    mut deleted = 0
+    mut renamed = 0
+    mut untracked = 0
+    for line in ($result.stdout | lines) {
+        if ($line | str starts-with '# branch.ab ') {
+            let ab = ($line | parse --regex '^# branch\.ab \+(?<ahead>\d+) -(?<behind>\d+)')
+            if ($ab | is-not-empty) {
+                $ahead = ($ab.0.ahead | into int)
+                $behind = ($ab.0.behind | into int)
+            }
+        } else if ($line | str starts-with '? ') {
+            $untracked += 1
+        } else if ($line | str starts-with '1 ') {
+            let xy = ($line | str substring 2..<4)
+            let x = ($xy | str substring 0..<1)
+            let y = ($xy | str substring 1..<2)
+            if $x == 'D' or $y == 'D' {
+                $deleted += 1
+            } else {
+                if $x == 'R' or $y == 'R' {
+                    $renamed += 1
+                } else if $x == 'M' or $x == 'T' or $x == 'A' {
+                    $staged += 1
+                }
+                if $y == 'M' or $y == 'T' {
+                    $modified += 1
+                }
+            }
+        } else if ($line | str starts-with '2 ') {
+            let xy = ($line | str substring 2..<4)
+            let y = ($xy | str substring 1..<2)
+            $renamed += 1
+            if $y == 'M' or $y == 'T' {
+                $modified += 1
+            }
+        } else if ($line | str starts-with 'u ') {
+            $modified += 1
+        }
+    }
+    let parts = ([
+        (if $deleted > 0 { $'󰩹 ($deleted)' })
+        (if $renamed > 0 { $'󰑕 ($renamed)' })
+        (if $modified > 0 { $'󰝶 ($modified)' })
+        (if $staged > 0 { $'󰐗 ($staged)' })
+        (if $untracked > 0 { $'󰋗 ($untracked)' })
+        (if $ahead > 0 { $'󰁠 ($ahead)' })
+        (if $behind > 0 { $'󰁡 ($behind)' })
+    ] | where {|part| $part != null })
+    $parts | str join ' '
+}
+
 if ($env.DOTFILES_NU_STARSHIP? | default '0') == '1' and $starship_source != null {
     source $starship_source
+    # starship's nu init clears PROMPT_INDICATOR but not the vi variants. With
+    # edit_mode = vi, Nushell renders PROMPT_INDICATOR_VI_INSERT/NORMAL/VISUAL
+    # and falls back to its own `: ` / `> `, so the prompt showed starship's
+    # character followed by a second indicator (`❯ :`). Leave only starship's.
+    $env.PROMPT_INDICATOR = {|| '' }
+    $env.PROMPT_INDICATOR_VI_INSERT = {|| '' }
+    $env.PROMPT_INDICATOR_VI_NORMAL = {|| '' }
+    $env.PROMPT_INDICATOR_VI_VISUAL = {|| '' }
 } else {
     $env.PROMPT_COMMAND = {||
         let dir = (match (do -i { $env.PWD | path relative-to $nu.home-dir }) {
@@ -189,7 +262,13 @@ if ($env.DOTFILES_NU_STARSHIP? | default '0') == '1' and $starship_source != nul
         let branch_part = (if $branch == null {
             ''
         } else {
-            $' (ansi {fg: "#7aa2f7"}) ($branch)(ansi reset)'
+            let signs = (do -i { git-status-signs })
+            let signs_part = (if ($signs | is-empty) {
+                ''
+            } else {
+                $' (ansi {fg: "#bb9af7"})($signs)(ansi reset)'
+            })
+            $' (ansi {fg: "#7aa2f7"}) ($branch)(ansi reset)($signs_part)'
         })
         $'(ansi {fg: "#7aa2f7"})($os)(ansi reset) (ansi {fg: "#7aa2f7"})($user)(ansi {fg: "#f7768e"})@($machine)(ansi reset) (ansi {fg: "#9aa5ce"})($dir)(ansi reset)($branch_part)' + (char nl)
     }

@@ -8,7 +8,10 @@ hostname came from `$env.HOSTNAME` (which Nushell does not export). Atuin
 integration flips between opt-in and default; these tests pin the current
 contract: native prompt by default with the platform's own glyph and short
 hostname, the same glyph table as starship.toml, Atuin sourced by default and
-owning Ctrl-R, and `DOTFILES_NU_ATUIN=0` restoring Nu's own history menu.
+owning Ctrl-R, and `DOTFILES_NU_ATUIN=0` restoring Nu's own history menu. The
+opt-in starship branch must also clear Nushell's vi-mode fallback indicators,
+because starship.nu only clears PROMPT_INDICATOR and edit_mode is vi, which
+otherwise rendered starship's `❯` followed by Nushell's own `: `.
 
 Runs against an isolated HOME/cache so it never depends on or mutates the live
 shell setup.
@@ -73,7 +76,7 @@ def glyph_for_host():
     return GLYPHS["linux"] if Path("/etc/NIXOS").exists() else TUX
 
 
-def probe(env, glyph, host, other_glyph=None):
+def probe(env, glyph, host, other_glyph=None, cwd=None):
     env = dict(env)
     env["PROBE_GLYPH"] = glyph
     env["PROBE_GLYPH_OTHER"] = other_glyph or ""
@@ -89,6 +92,7 @@ let prompt = (do $env.PROMPT_COMMAND)
     | where name == history_menu
     | get event
     | all {|event| $event == null }),
+  raw_prompt: ($prompt | ansi strip),
   glyph: ($prompt | str contains $env.PROBE_GLYPH),
   glyph_other: ($prompt | str contains $env.PROBE_GLYPH_OTHER),
   host: ($prompt | str contains $env.PROBE_HOST),
@@ -99,6 +103,59 @@ let prompt = (do $env.PROMPT_COMMAND)
   vi_default_left: ([$env.PROMPT_INDICATOR_VI_INSERT? $env.PROMPT_INDICATOR_VI_NORMAL?]
     | any {|i| $i == null or (do $i | ansi strip) == ': ' or (do $i | ansi strip) == '> '}),
   info_line_last: ($prompt | str ends-with "\n"),
+} | to json -r
+"""
+    result = subprocess.run(
+        [
+            NU,
+            "--env-config",
+            str(ENV_NU),
+            "--config",
+            str(CONFIG_NU),
+            "--no-history",
+            "-c",
+            script,
+        ],
+        env=env,
+        capture_output=True,
+        text=True,
+        timeout=60,
+        cwd=cwd,
+    )
+    if result.returncode != 0:
+        raise AssertionError(
+            f"nu exited {result.returncode}\nstdout:\n{result.stdout}\nstderr:\n{result.stderr}"
+        )
+    return json.loads(result.stdout.strip().splitlines()[-1])
+
+
+STARSHIP_NU = """export-env {
+    load-env {
+        PROMPT_INDICATOR: ""
+        PROMPT_MULTILINE_INDICATOR: "  "
+        PROMPT_COMMAND: {|| "STARSHIP" }
+        PROMPT_COMMAND_RIGHT: {|| "" }
+    }
+}
+"""
+
+
+def probe_starship(env):
+    env = dict(env)
+    env["DOTFILES_NU_STARSHIP"] = "1"
+    script = """
+def eval_ind [] {
+    let value = $in
+    if ($value | describe) == 'closure' { do $value } else { $value }
+}
+{
+  prompt: (do $env.PROMPT_COMMAND | ansi strip),
+  vi_set: ([$env.PROMPT_INDICATOR_VI_INSERT? $env.PROMPT_INDICATOR_VI_NORMAL?
+    $env.PROMPT_INDICATOR_VI_VISUAL?] | all {|i| $i != null}),
+  vi_empty: ([$env.PROMPT_INDICATOR_VI_INSERT? $env.PROMPT_INDICATOR_VI_NORMAL?
+    $env.PROMPT_INDICATOR_VI_VISUAL?]
+    | all {|i| $i != null and (($i | eval_ind | ansi strip) == '')}),
+  indicator_empty: (($env.PROMPT_INDICATOR? | default '' | eval_ind | ansi strip) == ''),
 } | to json -r
 """
     result = subprocess.run(
@@ -175,6 +232,89 @@ class PromptAndAtuinTests(unittest.TestCase):
             default["info_line_last"],
             "native prompt must end with a newline so the indicator gets its own line",
         )
+
+    def test_native_prompt_shows_git_status_signs(self):
+        if not shutil.which("git"):
+            self.skipTest("git required")
+        repo = self.home / "repo"
+        repo.mkdir()
+
+        def git(*args):
+            subprocess.run(
+                ["git", "-C", str(repo), *args],
+                check=True,
+                capture_output=True,
+                text=True,
+                timeout=60,
+            )
+
+        git("init", "-q")
+        git("config", "user.email", "test@example.com")
+        git("config", "user.name", "Test")
+        for name, content in (
+            ("tracked.txt", "a\n"),
+            ("staged.txt", "b\n"),
+            ("deleted.txt", "c\n"),
+            ("rename.txt", "d\n"),
+        ):
+            (repo / name).write_text(content)
+        git("add", ".")
+        git("commit", "-qm", "init")
+
+        clean = probe(self.env, self.glyph, self.host, cwd=repo)
+        self.assertNotIn("󰝶", clean["raw_prompt"], "clean repo must not show modified signs")
+        self.assertNotIn("󰋗", clean["raw_prompt"], "clean repo must not show untracked signs")
+
+        (repo / "tracked.txt").write_text("a\nmodified\n")
+        (repo / "staged.txt").write_text("b\nstaged\n")
+        git("add", "staged.txt")
+        (repo / "deleted.txt").unlink()
+        git("mv", "rename.txt", "renamed.txt")
+        (repo / "untracked.txt").write_text("u\n")
+
+        dirty = probe(self.env, self.glyph, self.host, cwd=repo)
+        self.assertIn(
+            "󰩹 1 󰑕 1 󰝶 1 󰐗 1 󰋗 1",
+            dirty["raw_prompt"],
+            "native prompt must show deleted/renamed/modified/staged/untracked counts",
+        )
+
+    def test_starship_branch_clears_nushell_vi_indicators(self):
+        (self.integrations / "starship.nu").write_text(STARSHIP_NU)
+        result = probe_starship(self.env)
+        self.assertEqual(result["prompt"], "STARSHIP",
+                         "DOTFILES_NU_STARSHIP=1 must source the starship integration")
+        # The three VI indicators must exist and render nothing after starship.
+        # starship's nu init leaves VI_* unset; config.nu must override all three
+        # so edit_mode vi does not append Nushell's ': ' / '> ' after starship's
+        # character.
+        self.assertTrue(result["vi_set"],
+                        "starship branch must define all VI prompt indicators")
+        self.assertTrue(result["vi_empty"],
+                        "starship branch must clear Nushell's vi fallback indicators")
+        self.assertTrue(result["indicator_empty"],
+                        "starship branch must leave no second prompt indicator")
+
+    def test_inline_nushell_configs_clear_starship_vi_indicators(self):
+        # server-minimal and the WSL workstation baseline inline their Nushell
+        # configs and source starship unconditionally with edit_mode vi.
+        indicators = (
+            "PROMPT_INDICATOR",
+            "PROMPT_INDICATOR_VI_INSERT",
+            "PROMPT_INDICATOR_VI_NORMAL",
+            "PROMPT_INDICATOR_VI_VISUAL",
+        )
+        for relative in ("home/server-minimal.nix", "nixos-wsl/workstation-baseline.nix"):
+            text = (ROOT / relative).read_text(encoding="utf-8")
+            self.assertIn('$env.config.edit_mode = "vi"', text, relative)
+            source_at = text.index("source ${starship")
+            for name in indicators:
+                assignment = f'$env.{name} = {{|| "" }}'
+                self.assertIn(assignment, text, f"{relative}: missing {name} override")
+                self.assertGreater(
+                    text.index(assignment), source_at,
+                    f"{relative}: {name} override must come after starship init",
+                )
 
     def test_atuin_opt_out_skips_integration(self):
         env = dict(self.env)

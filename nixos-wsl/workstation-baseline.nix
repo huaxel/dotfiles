@@ -37,6 +37,13 @@ in {
     $env.config.completions.case_sensitive = false
     $env.PATH = ($env.PATH | prepend ($env.HOME | path join ".local/bin") | uniq)
     source ${starshipNu}
+    # starship's nu init only clears PROMPT_INDICATOR. With edit_mode vi,
+    # Nushell renders the VI_* indicators and falls back to its own `: ` / `> `,
+    # appending a second indicator after starship's character (`❯ :`).
+    $env.PROMPT_INDICATOR = {|| "" }
+    $env.PROMPT_INDICATOR_VI_INSERT = {|| "" }
+    $env.PROMPT_INDICATOR_VI_NORMAL = {|| "" }
+    $env.PROMPT_INDICATOR_VI_VISUAL = {|| "" }
     source ${zoxideNu}
     alias ll = eza -la --group-directories-first
     alias la = eza -a --group-directories-first
