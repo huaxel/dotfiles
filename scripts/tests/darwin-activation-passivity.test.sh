@@ -43,8 +43,13 @@ case "$pre" in
 esac
 
 # Stand-ins: sudo runs its arguments, brew and mas answer from FAKE_* variables.
+# The single-quoted bodies are intentional: the expansion belongs to the
+# generated stand-in, not to this script.
+# shellcheck disable=SC2016
 mkdir -p "$TMP/bin" "$TMP/prefix/bin"
+# shellcheck disable=SC2016
 printf '#!/bin/sh\nwhile [ "$#" -gt 0 ]; do case "$1" in --*) shift ;; *) break ;; esac; done\nexec "$@"\n' > "$TMP/bin/sudo"
+# shellcheck disable=SC2016
 printf '#!/bin/sh\nexit "${FAKE_BREW_STATUS:-0}"\n' > "$TMP/prefix/bin/brew"
 cat > "$TMP/bin/mas" <<'EOF'
 #!/bin/sh
