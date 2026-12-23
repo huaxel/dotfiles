@@ -359,6 +359,7 @@ test-pi-extensions:
     node pi/agent/extensions/git-interceptor.test.mjs
     node pi/agent/extensions/skills-drift.test.mjs
     node pi/agent/extensions/cache-guard.test.mjs
+    node pi/agent/extensions/session-rename.test.mjs
     node pi/agent/extensions/harness.test.mjs
     node pi/agent/extensions/answer.test.mjs
     # The todo tool ships from the GitHub-managed Pi package; run its suite when synced.

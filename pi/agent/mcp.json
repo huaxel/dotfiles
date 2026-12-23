@@ -87,6 +87,19 @@
         "mcp"
       ],
       "description": "Drive and inspect real terminal apps in PTYs: named sessions, visible-screen reads, typed and mouse input, PNG/JSON artifacts, recordings. Use for TUI testing and demo evidence."
+    },
+    "canvas": {
+      "type": "stdio",
+      "command": "npx",
+      "args": [
+        "-y",
+        "canvas-lms-mcp"
+      ],
+      "env": {
+        "CANVAS_API_TOKEN": "${CANVAS_API_KEY}",
+        "CANVAS_BASE_URL": "https://canvas.ehb.be"
+      },
+      "description": "EHB Canvas LMS (canvas.ehb.be): courses, assignments, submissions, rubrics, quizzes, pages, files. Token read from CANVAS_API_KEY env var."
     }
   }
 }
