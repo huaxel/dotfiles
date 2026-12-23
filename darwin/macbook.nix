@@ -68,6 +68,50 @@ in
     onActivation.cleanup = "check";
   };
 
+  # nix-darwin runs `brew bundle` before Home Manager, and an activation step
+  # that fails aborts the rest of the script. A cask that fails to download
+  # would therefore leave the machine without shell configuration, CLI tools or
+  # secrets. Keep the failure, but defer it: print the output, let Home Manager
+  # and the /run/current-system symlink apply, and re-raise the exit status from
+  # an EXIT trap, which fires after the whole script. `darwin-rebuild` still
+  # reports the failure; only the aborting stops.
+  #
+  # The command itself is nix-darwin's, so its flags (autoUpdate, upgrade,
+  # extraFlags) keep tracking the module. Nothing else installs an EXIT trap in
+  # the generated script (checked).
+  system.activationScripts.homebrew.text = lib.mkForce ''
+    # Homebrew Bundle
+    echo >&2 "Homebrew bundle..."
+    if [ -f "${config.homebrew.prefix}/bin/brew" ]; then
+      _dh_homebrew_log="''${TMPDIR:-/tmp}/dotfiles-homebrew-bundle.$$"
+      # shellcheck disable=SC2024  # the redirect is meant for sudo's output,
+      # which carries the bundle's; capturing the child alone would need tee.
+      if ${config.homebrew.onActivation.brewBundleCmd { onlyCheck = false; }} \
+        > "$_dh_homebrew_log" 2>&1; then
+        rm -f "$_dh_homebrew_log"
+      else
+        _dh_homebrew_status=$?
+        cat "$_dh_homebrew_log" >&2 || true
+        rm -f "$_dh_homebrew_log"
+        _dh_homebrew_failed=1
+        printf >&2 '\n\e[1;31mwarning: Homebrew bundle failed (exit %s); continuing so the rest of activation applies\e[0m\n' \
+          "$_dh_homebrew_status"
+        printf >&2 'Fix it with: cd ~/dotfiles && just darwin-switch\n\n'
+      fi
+      _dh_homebrew_exit() {
+        local rc=$?
+        if [ "''${_dh_homebrew_failed:-0}" = 1 ]; then
+          printf >&2 '\n\e[1;31merror: Homebrew bundle failed; the system and Home Manager were still activated, but casks or App Store state may be incomplete.\e[0m\n'
+          [ "$rc" = 0 ] && rc=1
+        fi
+        exit "$rc"
+      }
+      trap _dh_homebrew_exit EXIT
+    else
+      echo -e "\e[1;31merror: Homebrew is not installed, skipping...\e[0m" >&2
+    fi
+  '';
+
   # Declarative App Store receipts through nix-darwin's programs.mas module.
   # Unlike homebrew.masApps this does not involve Homebrew; activation runs the
   # Nix-provided mas as primaryUser. Signing into the App Store is still

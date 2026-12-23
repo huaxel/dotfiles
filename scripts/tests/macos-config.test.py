@@ -102,7 +102,26 @@ bootstrap = read("bootstrap.sh")
 require("config/Brewfile" not in bootstrap and "brew bundle" not in bootstrap,
         "bootstrap still owns Homebrew package provisioning; nix-darwin should")
 require("just darwin-switch" in bootstrap, "bootstrap does not activate nix-darwin")
+require(
+    "system.activationScripts.homebrew.text = lib.mkForce" in darwin
+    and "trap _dh_homebrew_exit EXIT" in darwin,
+    "a failed brew bundle would abort activation before Home Manager runs",
+)
+
 require('critical "nix-darwin activation failed' in bootstrap,
         "failed nix-darwin activation is not reported as incomplete")
+
+# A failing `brew bundle` once aborted activation before Home Manager ran, which
+# leaves a fresh machine without shell configuration. The check is behavioural
+# because that ordering lives in the generated script, not in this tree.
+import subprocess
+
+behaviour = subprocess.run(
+    ["bash", str(ROOT / "scripts/tests/darwin-homebrew-passivity.test.sh")],
+    capture_output=True,
+    text=True,
+)
+require(behaviour.returncode == 0,
+        "a failed brew bundle would abort activation:\n" + behaviour.stdout + behaviour.stderr)
 
 print("macOS static checks passed")
