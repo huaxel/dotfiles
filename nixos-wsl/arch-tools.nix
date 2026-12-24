@@ -37,7 +37,6 @@
     llvm
     lm_sensors
     lowdown
-    lsd
     lsof
     lua
     luajit
