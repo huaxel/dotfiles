@@ -6,6 +6,36 @@ let
   # The embedding server is shared with the NixOS system module; see
   # pkgs/llama-embed.nix for why it runs on the CPU and binds to the tailnet.
   memoryfieldEmbeddingScript = pkgs.callPackage ../pkgs/llama-embed.nix { };
+
+  # OpenCode's web UI and API, bound to the tailnet address only so the phone
+  # can reach it without exposing the agent on the LAN. Resolve the IPv4 at
+  # start like the datastore server: a re-enrolled node gets a new address,
+  # and 0.0.0.0 would bind every interface. Without OPENCODE_SERVER_PASSWORD
+  # serve generates a fresh password on every start; keep one random password
+  # machine-local (like OpenCode's OAuth credentials) in server.env (0600).
+  opencodeServe = pkgs.writeShellScript "opencode-serve" ''
+    set -eu
+    secret="${home}/.config/opencode/server.env"
+    if [ ! -s "$secret" ]; then
+      mkdir -p "$(dirname "$secret")"
+      umask 077
+      printf 'OPENCODE_SERVER_PASSWORD=%s\n' "$(${pkgs.openssl}/bin/openssl rand -hex 32)" > "$secret"
+    fi
+    set -a
+    . "$secret"
+    set +a
+    attempts=0
+    while [ "$attempts" -lt 30 ]; do
+      ip="$(${pkgs.tailscale}/bin/tailscale ip -4 2>/dev/null | ${pkgs.coreutils}/bin/head -1 || true)"
+      if [ -n "$ip" ]; then
+        exec ${pkgs.opencode}/bin/opencode serve --hostname "$ip" --port 4096
+      fi
+      attempts=$((attempts + 1))
+      sleep 2
+    done
+    echo "Tailscale IPv4 address did not become available; not binding anywhere else" >&2
+    exit 1
+  '';
 in
 {
   imports = [ ./linux-desktop.nix ./rex.nix ./llama-cpp.nix ];
@@ -61,6 +91,7 @@ in
     ++ [
       pkgs.rclone
       pkgs.ghostty
+      pkgs.opencode
       pkgs.mako
       pkgs.swaybg
       pkgs.swayidle
@@ -218,6 +249,29 @@ in
       ExecStart = "${memoryfieldEmbeddingScript}";
       Restart = "on-failure";
       RestartSec = "5s";
+    };
+    Install.WantedBy = [ "default.target" ];
+  };
+
+  # OpenCode web server for browser/app access from other tailnet devices.
+  # URL: http://framearch-juan.bonobo-fort.ts.net:4096 (or the tailnet IPv4).
+  # Basic-auth user: opencode; password: OPENCODE_SERVER_PASSWORD in
+  # ~/.config/opencode/server.env on this host.
+  systemd.user.services.opencode-serve = {
+    Unit = {
+      Description = "OpenCode web server on the tailnet";
+      After = [ "network-online.target" ];
+      Wants = [ "network-online.target" ];
+      StartLimitIntervalSec = 0;
+    };
+    Service = {
+      Type = "simple";
+      WorkingDirectory = home;
+      ExecStart = "${opencodeServe}";
+      Restart = "on-failure";
+      RestartSec = 15;
+      NoNewPrivileges = true;
+      PrivateTmp = true;
     };
     Install.WantedBy = [ "default.target" ];
   };
