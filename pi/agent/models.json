@@ -9,6 +9,34 @@
           }
         }
       }
+    },
+    "inferrax": {
+      "name": "inferrax (local MLX)",
+      "baseUrl": "http://127.0.0.1:18080/v1",
+      "api": "openai-completions",
+      "apiKey": "local",
+      "models": [
+        {
+          "id": "qwen4",
+          "name": "Qwen4-35B-A3B (inferrax)",
+          "input": ["text"],
+          "reasoning": false,
+          "contextWindow": 60000,
+          "maxTokens": 4096,
+          "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }
+        },
+        {
+          "id": "nemochonk95",
+          "name": "NemoChonk 95B-A7B (inferrax)",
+          "api": "openai-completions",
+          "baseUrl": "http://127.0.0.1:18082/v1",
+          "input": ["text"],
+          "reasoning": false,
+          "contextWindow": 30000,
+          "maxTokens": 4096,
+          "cost": { "input": 0, "output": 0, "cacheRead": 0, "cacheWrite": 0 }
+        }
+      ]
     }
   }
 }
