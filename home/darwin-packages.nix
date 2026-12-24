@@ -171,7 +171,6 @@ in
     git-secrets
     gitleaks
     hunk
-    opencode
     sqlcmd
     usage
     xcodegen
