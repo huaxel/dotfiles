@@ -37,7 +37,7 @@ for key in ("FZF_DEFAULT_OPTS", "FZF_CTRL_T_OPTS", "FZF_CTRL_R_OPTS",
             "FZF_CTRL_R_COMMAND", "FZF_ALT_C_OPTS", "MANPAGER",
             "PYTHONPYCACHEPREFIX", "PI_CODING_AGENT_DIR",
             "PI_CODING_AGENT_SESSION_DIR", "PRIME_AGENT_CODING_AGENT_DIR",
-            "BUN_INSTALL", "JUST_GLOBAL_JUSTFILE"):
+            "BUN_INSTALL"):
     require(key in nu, f"env.nu no longer sets {key}")
 
 # Keys owned by 10-dotfiles.conf must not be re-hardcoded in Nushell.

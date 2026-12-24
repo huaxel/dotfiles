@@ -25,7 +25,6 @@ $env.PI_CODING_AGENT_DIR = ($env.PI_CODING_AGENT_DIR? | default ($env.HOME | pat
 $env.PI_CODING_AGENT_SESSION_DIR = ($env.PI_CODING_AGENT_SESSION_DIR? | default ($env.PI_CODING_AGENT_DIR | path join "sessions"))
 $env.PRIME_AGENT_CODING_AGENT_DIR = ($env.HOME | path join "prime-agent/agent")
 $env.BUN_INSTALL = ($env.HOME | path join ".bun")
-$env.JUST_GLOBAL_JUSTFILE = ($env.HOME | path join ".config/just/justfile")
 
 # fzf defaults stay in Nushell because they require quoting.
 $env.FZF_DEFAULT_OPTS = "--height 40% --layout=reverse --border --preview 'bat --color=always --style=numbers --line-range=:500 {}' --preview-window=right:60%"

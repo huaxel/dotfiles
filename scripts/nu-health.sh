@@ -97,7 +97,7 @@ if health_output=$(run_nu --no-history \
         let atuin_enabled = (($env.DOTFILES_NU_ATUIN? | default "0") == "1")
         let atuin_kb = ($env.config.keybindings | where name == "atuin" | length)
         let fzf_kb = ($env.config.keybindings | where name =~ "fzf" | length)
-        let required_aliases = ["ll","cat","grep","v","g","j","b","openf"]
+        let required_aliases = ["ll","cat","grep","v","g","b","openf"]
         let missing_aliases = ($required_aliases
             | where {|a| which $a | is-empty}
             | str join ",")

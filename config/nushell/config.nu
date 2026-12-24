@@ -358,7 +358,6 @@ alias gc = git commit
 alias gp = git push
 alias gl = git log --oneline --graph --decorate
 alias glg = git log --oneline --graph --decorate
-alias j = just --justfile ($env.HOME | path join ".config/just/justfile")
 alias b = bun
 alias bi = bun install
 alias br = bun run
