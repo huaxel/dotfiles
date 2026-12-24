@@ -131,12 +131,10 @@ in
     ledger
 
     # -- Terminal UX and shell -------------------------------------------
-    broot
     duf
     dust
     gum
     hyperfine
-    nnn
     procs
     viddy
 
