@@ -12,6 +12,12 @@
     pinentry.package = pkgs.pinentry_mac;
   };
 
+  # Project-pinned Rust toolchains (tenderpad pins 1.89.0) need rustup, not
+  # one shared nixpkgs rustc. Disable the nix rustc/cargo pair so the rustup
+  # proxies are the only owner; toolchains stay in ~/.rustup (user state).
+  dotfiles.nixRust.enable = false;
+  home.packages = [ pkgs.rustup ];
+
   home.homeDirectory = "/Users/juanbenjumea";
 
   # sops-nix currently bootstraps immediately after an asynchronous bootout.

@@ -52,12 +52,16 @@ Expect one full rebuild: CMake writes its own path into every command line, and
 ninja treats a changed command as a changed target.
 
 Rust is the other half. A project that pins a toolchain in `rust-toolchain.toml`
-still resolves `rustc` through PATH, and `~/.nix-profile/bin` now comes before
-`~/.cargo/bin`, so the pinned shim loses to Nix's rustc. A rustc newer than the
-pin compiles fine until it deprecates something the tree uses, which the project
-compiles with `-Dwarnings`: the error then names a crate nobody touched. Either
-put `~/.cargo/bin` first for that build, or hand the project the pinned compiler
-(Ladybird takes `-DRUST_RUSTC="$(rustup which rustc)"`).
+only gets the pinned compiler when `cargo` and `rustc` resolve to rustup
+proxies that read the pin. On macbook, `home/macbook.nix` therefore disables
+`dotfiles.nixRust.enable` and installs nixpkgs `rustup`, whose proxies in
+`~/.nix-profile/bin` take precedence over `~/.cargo/bin`; toolchains stay in
+`~/.rustup`. Keep the pair together: enabling `nixRust` puts a fixed Nix
+`rustc` in front of the proxies, and a rustc newer than the pin compiles fine
+until it deprecates something the tree uses, which the project compiles with
+`-Dwarnings` — the error then names a crate nobody touched. If a toolchain is
+still missing, run `rustup toolchain install` for the pinned channel (Ladybird
+also accepts `-DRUST_RUSTC="$(rustup which rustc)"`).
 
 ### Which GUI applications Nix can own
 
