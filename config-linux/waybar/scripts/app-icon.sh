@@ -55,7 +55,6 @@ get_icon() {
         "ranger"*) echo "󰉋" ;;
         
         # Git/Dev tools
-        "lazygit"*) echo "󰊢" ;;
         "github-desktop"*) echo "󰊢" ;;
         
         # Mail

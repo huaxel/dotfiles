@@ -112,12 +112,6 @@ local settings: OmniWMSettings = {
         {
             assignToWorkspace = "4",
             bundleId = "com.mitchellh.ghostty",
-            id = "2F24F2C0-1360-44CB-AA8B-2D64C2A7771A",
-            titleRegex = "(?i)lazygit",
-        },
-        {
-            assignToWorkspace = "4",
-            bundleId = "com.mitchellh.ghostty",
             id = "7D21DAFD-B398-4D42-9C9E-34E56999DFD5",
             titleRegex = "(?i)himalaya",
         },

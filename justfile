@@ -14,7 +14,7 @@ dotfiles-dir := `git rev-parse --show-toplevel 2>/dev/null || echo "."`
 list:
     @just --list --justfile "{{justfile()}}"
 
-# Regenerate Nushell shell integrations (starship/atuin/zoxide/fzf)
+# Regenerate Nushell shell integrations (atuin/zoxide/fzf)
 # after installing or upgrading those tools.
 nushell-setup:
     @if [ -x scripts/setup-nushell.sh ]; then bash scripts/setup-nushell.sh; else echo "  ⚠️  scripts/setup-nushell.sh not found"; exit 1; fi
@@ -570,12 +570,12 @@ check-gitignore:
 
 # ── Template syntax ──
 
-# Check template markers used by the model and Starship renderers
+# Check template markers used by the model renderer
 check-templates:
     #!/usr/bin/env bash
     echo "=== Templates ==="
     errors=0
-    for f in starship.toml llama-models.ini; do
+    for f in llama-models.ini; do
         if [ ! -f "$f" ]; then continue; fi
         b_open=$(grep -o '{' "$f" 2>/dev/null | wc -l | tr -d ' ')
         b_close=$(grep -o '}' "$f" 2>/dev/null | wc -l | tr -d ' ')

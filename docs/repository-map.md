@@ -31,8 +31,8 @@ Keep deployment paths stable; organize new material under the matching area belo
 - `config-windows/gitconfig` — Windows Git settings and identity placeholders,
   rendered by `scripts/deploy-windows.ps1`. Unix Git settings live in
   `home/common.nix`.
-- Root dotfiles (`ssh_config`, `starship.toml`) — sources consumed by Home
-  Manager and Windows deployment.
+- Root dotfiles (`ssh_config`) — sources consumed by Home Manager and Windows
+  deployment.
 - `secrets/` — encrypted inputs only; plaintext and decrypted files stay local.
 
 ## Executables and maintenance

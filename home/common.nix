@@ -65,7 +65,6 @@ in
     bun
     bat
     btop
-    eza
     fd
     fzf
     gh
@@ -75,12 +74,10 @@ in
     # Referenced by `just check-secret-history` and the pre-commit staged scan;
     # both silently skip the scan when it is missing.
     gitleaks
-    glow
     # make: project-atom's pre-push hook runs `make check`, and without it a
     # code push dies with "env: 'make': No such file or directory".
     gnumake
     jq
-    lazygit
     # Runs OmniWM's Luau config checks (`just check-macos`) on every host and
     # lets `luau` be used interactively without entering the CI dev shell.
     luau
@@ -111,7 +108,6 @@ in
     taplo
     tree
     uv
-    yazi
     zoxide
   ]
   # codexbar-cli is pinned to a prebuilt Linux release (see

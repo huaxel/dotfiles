@@ -60,8 +60,8 @@ if (Test-Path -LiteralPath $uvTools) {
 # tool is *absent* is the expensive case: a `Get-Command` miss or a scan of all
 # 70 PATH entries costs ~95-107 ms here, while a couple of file stats costs ~1.
 #
-# Some apps are not shimmed at all - starship is exposed on PATH straight from
-# scoop\apps\starship\current - so that layout is probed as well. Tools
+# Some apps are not shimmed at all, so scoop\apps\<name>\current is probed as
+# well. Tools
 # installed outside scoop are not found; everything this profile resolves comes
 # from scoop. Aliases that only need a bare command name are unaffected, because
 # they go through Set-Alias rather than this function.
@@ -117,10 +117,10 @@ function Get-ToolPath {
 # ============================
 # Generated init caches
 # ============================
-# `starship init powershell` and `just --completions powershell` do NOT emit
-# their init script: they emit a two-line stub that re-runs the tool and
-# Invoke-Expressions the result. Caching that output therefore still spawns the
-# tool on every single shell. Cache the expanded script instead.
+# `just --completions powershell` does NOT emit its completion script: it emits
+# a two-line stub that re-runs the tool and Invoke-Expressions the result.
+# Caching that output therefore still spawns the tool on every single shell.
+# Cache the expanded script instead.
 #
 # The marker line carries the tool binary's write timestamp, so upgrading a tool
 # through scoop invalidates its cache automatically. Reading the timestamp is a
@@ -170,58 +170,24 @@ function Initialize-GeneratedScript {
 }
 
 # ============================
-# Starship Prompt
+# Tool integration switches
 # ============================
 $UsingAtuin = $env:DOTFILES_ENABLE_ATUIN -eq '1'
 
 # ============================
-# Prompt
+# Native prompt
 # ============================
-# Native prompt is the default: it renders in ~11 ms against starship's ~101 ms
-# (measured here, both in a git repo) because it reads .git/HEAD instead of
-# running a process. starship stays wired up as the fallback - set
-# DOTFILES_NATIVE_PROMPT=0 and reload (`rp`) to go back - so this stays a
-# one-line rollback rather than a rewrite if anything about the layout is wrong.
-#
-# DOTFILES_NATIVE_PROMPT=0 -> starship, DOTFILES_NATIVE_PROMPT=1 (or unset) -> native.
-$NativePrompt = $env:DOTFILES_NATIVE_PROMPT -ne '0'
-
-if ($InteractiveSession -and -not $NativePrompt) {
-    $env:STARSHIP_CONFIG = "$env:USERPROFILE\.config\starship.toml"
-    $starship = Get-ToolPath 'starship'
-    if ($starship) {
-        Initialize-GeneratedScript -Path (Join-Path $cacheRoot 'starship-init.ps1') -ToolPath $starship -Generate {
-            $expanded = & $starship init powershell --print-full-init | Out-String
-
-            # The generated module shells out to `starship prompt --continuation`
-            # while loading, which is a ~73 ms spawn on every shell. The value is
-            # just a string, so compute it here (during cache generation, where a
-            # spawn is already happening) and bake it in. If the generated shape
-            # ever changes, leave it alone rather than guess at a rewrite.
-            $continuation = (& $starship prompt --continuation | Out-String).TrimEnd("`r", "`n")
-            $pattern = '(?s)Set-PSReadLineOption -ContinuationPrompt \(\s*Invoke-Native .*?"--continuation"\s*\)\s*\)'
-            if ([regex]::Matches($expanded, $pattern).Count -eq 1) {
-                $literal = $continuation.Replace("'", "''")
-                $expanded = [regex]::Replace($expanded, $pattern, "Set-PSReadLineOption -ContinuationPrompt '$literal'")
-            }
-
-            $expanded
-        }
-    }
-}
-
-# ============================
-# Native prompt (default)
-# ============================
-if ($InteractiveSession -and $NativePrompt) {
-    # Colours mirror starship.toml: os/user #7aa2f7, hostname #f7768e,
+# Renders in ~11 ms because it reads .git/HEAD instead of running a process;
+# spawning a prompt tool costs tens of milliseconds per render.
+if ($InteractiveSession) {
+    # Tokyo Night colours: os/user #7aa2f7, hostname #f7768e,
     # directory #9aa5ce, branch #7aa2f7, time #565f89, character #c0caf5.
     #
     # Escape sequences are built once here, not per prompt: a PowerShell
     # function call costs ~0.5 ms and each [Convert]::ToInt32 a little more, so
     # the obvious "helper per colour" version measured 11.8 ms per render. The
     # constants below bring it to ~2 ms, which is the whole reason this prompt
-    # exists (starship: 49 ms, all of it process startup).
+    # exists (spawning an external prompt tool costs tens of ms).
     $esc = [string][char]27
     $global:__Ansi = @{
         Reset = "$esc[0m"
@@ -425,10 +391,7 @@ Set-Alias -Name vim -Value nvim
 Set-Alias -Name vi -Value nvim
 Set-Alias -Name g -Value git
 Set-Alias -Name cat -Value bat
-if (Get-ToolPath 'eza') {
-    Set-Alias -Name ls -Value eza
-}
-function ll { eza -la @args }
+function ll { Get-ChildItem -Force @args }
 
 # ============================
 # Modern Tool Aliases
@@ -442,25 +405,6 @@ if (Get-ToolPath 'dust') {
 if (Get-ToolPath 'duf') {
     Set-Alias -Name df -Value duf
 }
-if (Get-ToolPath 'glow') {
-    Set-Alias -Name md -Value glow
-}
-
-# ============================
-# Yazi Integration
-# ============================
-function y() {
-    $tmp = New-TemporaryFile
-    yazi $args --cwd-file $tmp
-    if (Test-Path $tmp) {
-        $cwd = Get-Content $tmp
-        Remove-Item $tmp
-        if ($cwd -ne "") {
-            Set-Location $cwd
-        }
-    }
-}
-
 # ============================
 # Utility Functions
 # ============================
@@ -504,7 +448,6 @@ function weather($city = "Brussels") {
 # ============================
 $DotfilesRoot = Split-Path -Parent (Split-Path -Parent $PSScriptRoot)
 $env:BAT_THEME = "tokyonight_night"
-$env:EZA_CONFIG_DIR = "$env:USERPROFILE\.config\eza"
 $env:PI_CODING_AGENT_DIR = (Join-Path $DotfilesRoot "pi\agent")
 $env:PI_CODING_AGENT_SESSION_DIR = (Join-Path $DotfilesRoot "pi\agent\sessions")
 

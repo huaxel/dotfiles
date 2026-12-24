@@ -18,7 +18,7 @@ which. See also the [repository map](repository-map.md).
 ## Minimal Debian server profiles
 
 The Debian profiles import the same `home/shell-base.nix` as the workstations:
-Nushell, Starship, `just`, the shared prompt theme, and Nix flake support.
+Nushell, `just`, and Nix flake support.
 They do not import workstation secrets, services, or agent tools. The account
 login shell and any existing `env.nu` are left alone. Use a Nerd Font in the
 **connecting terminal** for the prompt icons; no server fonts are required.
@@ -132,8 +132,7 @@ as Framearch's CachyOS boot or macOS.
   PowerShell 7. `rex.exe` never reads the app's `config.ini`, and no shell
   variable reaches it (`SHELL=nu.exe` in the server's environment changes
   nothing), so a restart does not help — use `rex new -- nu` instead. Those
-  PowerShell panes stay usable because the profile's native prompt mirrors
-  starship.
+  PowerShell panes stay usable because the profile has its own native prompt.
 
 ## Where truth lives
 

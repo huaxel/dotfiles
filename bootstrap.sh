@@ -302,7 +302,7 @@ case "$OS" in
             # before or during the first Home Manager activation.
             packages=(
                 git just age sops
-                procs dust duf bottom opencode
+                duf opencode
                 gnupg make curl wget tree
             )
             extra=()
@@ -333,7 +333,7 @@ esac
 
 step "7/8 — Nix + Home Manager"
 
-# Nushell, Starship, session variables, and several shared configs are now
+# Nushell, session variables, and several shared configs are now
 # Home Manager-owned. Skipping this step leaves a fresh machine incomplete.
 if [ "${SKIP_NIX_HOME:-0}" = "1" ] || [ "${INSTALL_NIX_HOME:-1}" = "0" ]; then
     warn "Skipping Nix/Home Manager — canonical shell and shared configs will not be activated"

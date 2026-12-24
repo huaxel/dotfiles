@@ -34,7 +34,7 @@ $env.FZF_CTRL_R_OPTS = "--preview 'echo {}' --preview-window=up:3:hidden:wrap --
 # Atuin owns Ctrl-R for history; disable fzf's Ctrl-R binding.
 $env.FZF_CTRL_R_COMMAND = ""
 # Alt-C (cd into subdir) tree preview.
-$env.FZF_ALT_C_OPTS = "--preview 'eza --tree --color=always --icons=always {} | head -200' --preview-window=right:60%"
+$env.FZF_ALT_C_OPTS = "--preview 'ls -la {} | head -200' --preview-window=right:60%"
 
 let preferred_path = [
     ($env.HOME | path join ".nix-profile" "bin")

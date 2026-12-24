@@ -1,11 +1,6 @@
 # Share the interactive shell, not the workstation toolchain, services or secrets.
-{ pkgs, ... }:
-let
-  starshipInit = pkgs.runCommand "starship-init.nu" {} ''
-    export HOME="$TMPDIR"
-    ${pkgs.starship}/bin/starship init nu > "$out"
-  '';
-in {
+{ ... }:
+{
   imports = [ ./shell-base.nix ];
 
   home.username = "juan";
@@ -28,13 +23,5 @@ in {
       ($nu.home-dir | path join ".nix-profile" "bin")
       "/nix/var/nix/profiles/default/bin"
     ] | where {|p| $p | path exists }) | uniq)
-    source ${starshipInit}
-    # starship's nu init only clears PROMPT_INDICATOR. With edit_mode vi,
-    # Nushell renders the VI_* indicators and falls back to its own `: ` / `> `,
-    # appending a second indicator after starship's character (`❯ :`).
-    $env.PROMPT_INDICATOR = {|| "" }
-    $env.PROMPT_INDICATOR_VI_INSERT = {|| "" }
-    $env.PROMPT_INDICATOR_VI_NORMAL = {|| "" }
-    $env.PROMPT_INDICATOR_VI_VISUAL = {|| "" }
   '';
 }

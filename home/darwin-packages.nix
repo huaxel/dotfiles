@@ -131,7 +131,6 @@ in
     ledger
 
     # -- Terminal UX and shell -------------------------------------------
-    bottom
     broot
     duf
     dust

@@ -14,7 +14,6 @@
   environment.systemPackages = with pkgs; [
     bc
     bind
-    bottom
     bubblewrap
     cifs-utils
     clang
@@ -22,7 +21,6 @@
     csvkit
     csvlens
     curl
-    dust
     e2fsprogs
     earlyoom
     ffmpeg
@@ -54,7 +52,6 @@
     perl
     pinentry-curses
     poppler
-    procs
     python3
     qpdf
     rsync
@@ -83,7 +80,6 @@
     wget
     which
     whois
-    yazi
     yq
     zip
     zsh

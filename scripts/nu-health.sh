@@ -49,7 +49,6 @@ check_integration() {
     fi
 }
 
-check_integration starship "$CACHE_DIR/starship.nu" "starship.nu"
 check_integration zoxide "$CACHE_DIR/zoxide.nu" "zoxide.nu"
 check_integration fzf "$CACHE_DIR/fzf.nu" "fzf.nu"
 check_integration atuin "$ATUIN_INIT" "atuin init.nu"
@@ -94,7 +93,6 @@ if health_output=$(run_nu --no-history \
     --config config/nushell/config.nu \
     --env-config config/nushell/env.nu \
     -e '
-        let starship = ($env.STARSHIP_SHELL? | default "not loaded")
         let z = (which z | get -o type | first | default "not loaded")
         let atuin_enabled = (($env.DOTFILES_NU_ATUIN? | default "0") == "1")
         let atuin_kb = ($env.config.keybindings | where name == "atuin" | length)
@@ -106,8 +104,7 @@ if health_output=$(run_nu --no-history \
         let aliases = ($required_aliases
             | where {|a| not (which $a | is-empty)}
             | str join ",")
-        print $"starship: ($starship)
-z: ($z)
+        print $"z: ($z)
 atuin_kb: ($atuin_kb)
 fzf_kb: ($fzf_kb)
 missing_aliases: ($missing_aliases)

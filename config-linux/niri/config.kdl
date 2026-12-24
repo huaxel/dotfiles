@@ -190,10 +190,6 @@ window-rule {
     match app-id=r#"^discord$"#
     open-on-workspace "3"
 }
-window-rule {
-    match app-id=r#"^lazygit$"#
-    open-on-workspace "4"
-}
 // Steam is X11-only with forced GDK_SCALE=2: pin it to the 4K center
 // (workspace "4" lives on DP-4) where 2x is correct. X11 can't do
 // per-monitor scale, so it will look oversized if moved to a 1080p out.

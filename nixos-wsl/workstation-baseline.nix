@@ -1,14 +1,10 @@
 { pkgs, ... }:
 let
-  starshipNu = pkgs.runCommand "workstation-starship.nu" {} ''
-    export HOME="$TMPDIR"
-    ${pkgs.starship}/bin/starship init nu > "$out"
-  '';
   zoxideNu = pkgs.runCommand "workstation-zoxide.nu" {} ''
     ${pkgs.zoxide}/bin/zoxide init nushell > "$out"
   '';
 in {
-  environment.systemPackages = with pkgs; [ starship zoxide eza bat btop duf ];
+  environment.systemPackages = with pkgs; [ zoxide bat btop duf ];
   environment.localBinInPath = true;
   environment.variables = {
     EDITOR = "nvim";
@@ -18,11 +14,10 @@ in {
 
   # Interactive only: automation and noninteractive Bash remain unchanged.
   programs.bash.interactiveShellInit = ''
-    eval "$(${pkgs.starship}/bin/starship init bash)"
     eval "$(${pkgs.zoxide}/bin/zoxide init bash)"
-    alias ll='eza -la --group-directories-first'
-    alias la='eza -a --group-directories-first'
-    alias lt='eza --tree'
+    alias ll='ls -la --group-directories-first'
+    alias la='ls -a --group-directories-first'
+    alias lt='ls -R --group-directories-first'
     alias v='nvim'
     alias gs='git status'
     alias gd='git diff'
@@ -36,18 +31,10 @@ in {
     $env.config.history.max_size = 100000
     $env.config.completions.case_sensitive = false
     $env.PATH = ($env.PATH | prepend ($env.HOME | path join ".local/bin") | uniq)
-    source ${starshipNu}
-    # starship's nu init only clears PROMPT_INDICATOR. With edit_mode vi,
-    # Nushell renders the VI_* indicators and falls back to its own `: ` / `> `,
-    # appending a second indicator after starship's character (`❯ :`).
-    $env.PROMPT_INDICATOR = {|| "" }
-    $env.PROMPT_INDICATOR_VI_INSERT = {|| "" }
-    $env.PROMPT_INDICATOR_VI_NORMAL = {|| "" }
-    $env.PROMPT_INDICATOR_VI_VISUAL = {|| "" }
     source ${zoxideNu}
-    alias ll = eza -la --group-directories-first
-    alias la = eza -a --group-directories-first
-    alias lt = eza --tree
+    alias ll = ls -la
+    alias la = ls -a
+    alias lt = ls -a **/*
     alias v = nvim
     alias gs = git status
     alias gd = git diff

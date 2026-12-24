@@ -93,12 +93,10 @@ $env.config.color_config = ($env.config.color_config | merge $tn_colors)
 # repository so each machine can use its installed tool versions. Run
 # `just nushell-setup` (or scripts/setup-nushell.sh) after installing or
 # upgrading these tools.
-const starship_init = ($nu.cache-dir | path join "starship.nu")
 const zoxide_init = ($nu.cache-dir | path join "zoxide.nu")
 const fzf_init = ($nu.cache-dir | path join "fzf.nu")
 const atuin_init = ($nu.cache-dir | path join "atuin.nu")
 
-const starship_source = (if ($starship_init | path exists) { $starship_init } else { null })
 const zoxide_source = (if ($zoxide_init | path exists) { $zoxide_init } else { null })
 const fzf_source = (if ($fzf_init | path exists) { $fzf_init } else { null })
 const atuin_source = (if ($atuin_init | path exists) { $atuin_init } else { null })
@@ -123,15 +121,10 @@ def _atuin_search [_token: string, ...flags: string] {
     }
 }
 
-# Prompt: native by default. starship renders by spawning a process on every
-# prompt (~80-100 ms here); the closure below reads .git/HEAD instead and costs
-# a couple of milliseconds. Opt back into starship with
-#   $env.DOTFILES_NU_STARSHIP = '1'
-# Reads the branch from .git/HEAD without running git: a process spawn per
-# prompt is exactly the cost the native prompt exists to avoid. Walks up to the
-# repository root, understands a .git *file* (worktree or submodule), and falls
-# back to a short SHA when HEAD is detached. Defined at top level because a
-# `def` inside an `if` block would be scoped to that block.
+# Prompt: native and self-contained. It reads .git/HEAD instead of spawning a
+# process on every prompt. Walks up to the repository root, understands a .git
+# *file* (worktree or submodule), and falls back to a short SHA when HEAD is
+# detached. Defined at top level so prompt and tests can call it directly.
 def git-branch [] {
     let start = ($env.PWD | into string)
     let ancestors = (0..39 | reduce --fold [$start] {|i, acc|
@@ -161,8 +154,7 @@ def git-branch [] {
     null
 }
 
-# Dirty-state signs for the prompt, matching starship.toml's [git_status]
-# glyphs and order (deleted, renamed, modified, staged, untracked, ahead/behind).
+# Dirty-state signs for the prompt (deleted, renamed, modified, staged, untracked, ahead/behind).
 # This spawns git once per prompt inside a repository; outside one the caller
 # skips it. --no-optional-locks avoids racing an index refresh with the user's
 # own git commands.
@@ -226,65 +218,53 @@ def git-status-signs [] {
     $parts | str join ' '
 }
 
-if ($env.DOTFILES_NU_STARSHIP? | default '0') == '1' and $starship_source != null {
-    source $starship_source
-    # starship's nu init clears PROMPT_INDICATOR but not the vi variants. With
-    # edit_mode = vi, Nushell renders PROMPT_INDICATOR_VI_INSERT/NORMAL/VISUAL
-    # and falls back to its own `: ` / `> `, so the prompt showed starship's
-    # character followed by a second indicator (`❯ :`). Leave only starship's.
-    $env.PROMPT_INDICATOR = {|| '' }
-    $env.PROMPT_INDICATOR_VI_INSERT = {|| '' }
-    $env.PROMPT_INDICATOR_VI_NORMAL = {|| '' }
-    $env.PROMPT_INDICATOR_VI_VISUAL = {|| '' }
-} else {
-    $env.PROMPT_COMMAND = {||
-        let dir = (match (do -i { $env.PWD | path relative-to $nu.home-dir }) {
-            null => $env.PWD
-            '' => '~'
-            $rel => ('~' | path join $rel)
-        })
-        # Same glyphs as starship.toml's [os.symbols]: a single Tux for every
-        # non-Windows platform drew a penguin on macOS.
-        let os = (if $nu.os-info.name == 'windows' {
-            '󰍲 ' # U+F0372 windows
-        } else if $nu.os-info.name == 'macos' {
-            ' ' # U+F179 apple
-        } else if ('/etc/NIXOS' | path exists) {
-            ' ' # U+F313 nixos
-        } else {
-            ' ' # U+F31A tux
-        })
-        let user = ($env.USER? | default ($env.USERNAME? | default 'user'))
-        # `sys host` returns the full name (mac-juan.bonobo-fort.ts.net here); cut
-        # at the first dot for the short name starship's hostname module showed.
-        let machine = (((do -i { sys host | get hostname }) | default ($env.HOSTNAME? | default ($env.COMPUTERNAME? | default 'localhost'))) | split row '.' | first)
-        let branch = (do -i { git-branch })
-        let branch_part = (if $branch == null {
+$env.PROMPT_COMMAND = {||
+    let dir = (match (do -i { $env.PWD | path relative-to $nu.home-dir }) {
+        null => $env.PWD
+        '' => '~'
+        $rel => ('~' | path join $rel)
+    })
+    # Platform glyphs: a single Tux for every non-Windows platform drew a
+    # penguin on macOS.
+    let os = (if $nu.os-info.name == 'windows' {
+        '󰍲 ' # U+F0372 windows
+    } else if $nu.os-info.name == 'macos' {
+        ' ' # U+F179 apple
+    } else if ('/etc/NIXOS' | path exists) {
+        ' ' # U+F313 nixos
+    } else {
+        ' ' # U+F31A tux
+    })
+    let user = ($env.USER? | default ($env.USERNAME? | default 'user'))
+    # `sys host` returns the full name (mac-juan.bonobo-fort.ts.net here); cut
+    # at the first dot for the short hostname.
+    let machine = (((do -i { sys host | get hostname }) | default ($env.HOSTNAME? | default ($env.COMPUTERNAME? | default 'localhost'))) | split row '.' | first)
+    let branch = (do -i { git-branch })
+    let branch_part = (if $branch == null {
+        ''
+    } else {
+        let signs = (do -i { git-status-signs })
+        let signs_part = (if ($signs | is-empty) {
             ''
         } else {
-            let signs = (do -i { git-status-signs })
-            let signs_part = (if ($signs | is-empty) {
-                ''
-            } else {
-                $' (ansi {fg: "#bb9af7"})($signs)(ansi reset)'
-            })
-            $' (ansi {fg: "#7aa2f7"}) ($branch)(ansi reset)($signs_part)'
+            $' (ansi {fg: "#bb9af7"})($signs)(ansi reset)'
         })
-        $'(ansi {fg: "#7aa2f7"})($os)(ansi reset) (ansi {fg: "#7aa2f7"})($user)(ansi {fg: "#f7768e"})@($machine)(ansi reset) (ansi {fg: "#9aa5ce"})($dir)(ansi reset)($branch_part)' + (char nl)
-    }
-
-    $env.PROMPT_COMMAND_RIGHT = {||
-        $'(ansi {fg: "#565f89"})at (date now | format date "%H:%M")(ansi reset)'
-    }
-    # edit_mode is vi, so nushell renders PROMPT_INDICATOR_VI_INSERT/_VI_NORMAL and
-    # never PROMPT_INDICATOR. Leaving them unset silently fell back to nushell's own
-    # cyan `: ` (insert) and `> ` (normal), which is why the prompt ended in `main:`.
-    $env.PROMPT_INDICATOR = {|| $'(ansi {fg: "#c0caf5"})❯(ansi reset) ' }
-    $env.PROMPT_INDICATOR_VI_INSERT = {|| $'(ansi {fg: "#c0caf5"})❯(ansi reset) ' }
-    $env.PROMPT_INDICATOR_VI_NORMAL = {|| $'(ansi {fg: "#c0caf5"})❯(ansi reset) ' }
-    $env.PROMPT_INDICATOR_VI_VISUAL = {|| $'(ansi {fg: "#c0caf5"})❯(ansi reset) ' }
-    $env.PROMPT_MULTILINE_INDICATOR = {|| '  ' }
+        $' (ansi {fg: "#7aa2f7"}) ($branch)(ansi reset)($signs_part)'
+    })
+    $'(ansi {fg: "#7aa2f7"})($os)(ansi reset) (ansi {fg: "#7aa2f7"})($user)(ansi {fg: "#f7768e"})@($machine)(ansi reset) (ansi {fg: "#9aa5ce"})($dir)(ansi reset)($branch_part)' + (char nl)
 }
+
+$env.PROMPT_COMMAND_RIGHT = {||
+    $'(ansi {fg: "#565f89"})at (date now | format date "%H:%M")(ansi reset)'
+}
+# edit_mode is vi, so nushell renders PROMPT_INDICATOR_VI_INSERT/_VI_NORMAL and
+# never PROMPT_INDICATOR. Leaving them unset silently fell back to nushell's own
+# cyan `: ` (insert) and `> ` (normal), which is why the prompt ended in `main:`.
+$env.PROMPT_INDICATOR = {|| $'(ansi {fg: "#c0caf5"})❯(ansi reset) ' }
+$env.PROMPT_INDICATOR_VI_INSERT = {|| $'(ansi {fg: "#c0caf5"})❯(ansi reset) ' }
+$env.PROMPT_INDICATOR_VI_NORMAL = {|| $'(ansi {fg: "#c0caf5"})❯(ansi reset) ' }
+$env.PROMPT_INDICATOR_VI_VISUAL = {|| $'(ansi {fg: "#c0caf5"})❯(ansi reset) ' }
+$env.PROMPT_MULTILINE_INDICATOR = {|| '  ' }
 
 # A missing or stale atuin integration fails silently: history stops being
 # recorded and `atuin output search` returns nothing, with no error anywhere.
@@ -358,9 +338,9 @@ if ($env.DOTFILES_NU_ATUIN? | default '1') != '0' and $atuin_source != null {
 # Modern replacements for externals that don't shadow Nushell builtins.
 # Nu's own ls/open/find/ps/du/watch are structured and pipeline-friendly, so
 # they stay intact.
-alias ll = eza -la --icons=always
-alias la = eza -a --icons=always
-alias lt = eza --tree --icons=always
+alias ll = ls -la
+alias la = ls -a
+alias lt = ls -a **/*
 alias cat = bat --style=numbers,changes --theme=tokyonight_night
 alias grep = rg
 alias df = duf

@@ -190,13 +190,6 @@ function Render-WindowsGitConfig {
     Write-Generated (Join-Path $HOME ".gitconfig") $content
 }
 
-function Render-Starship {
-    $source = Join-Path $RepoRoot "starship.toml"
-    $content = [System.IO.File]::ReadAllText($source)
-    $content = $content.Replace("{{hostname_color}}", "fg:#f7768e")
-    Write-Generated (Join-Path $HOME ".config\starship.toml") $content
-}
-
 function Render-PowerShellProfiles {
     # Documents is redirected to OneDrive on managed machines, so the profile
     # path cannot be assumed to be $HOME\Documents. A copy would break the
@@ -406,33 +399,6 @@ function Render-WindowsTerminalSettings {
     Write-Generated $Target $content
 }
 
-function Render-ClinkStarship {
-    # Starship reaches cmd.exe through Clink (Starship requires Clink >= 1.2.30).
-    # Clink loads *.lua from its state directory, so the generated hook lives
-    # there rather than in the repository; AutoRun is only created when the
-    # user has none, so an existing hook is never overwritten.
-    if (-not (Get-Command clink -ErrorAction SilentlyContinue)) {
-        Write-Host "  [SKIP] clink not installed; cmd.exe keeps its default prompt"
-        return
-    }
-    if (-not (Get-Command starship -ErrorAction SilentlyContinue)) {
-        Write-Host "  [SKIP] starship not installed; cmd.exe keeps its default prompt"
-        return
-    }
-
-    $target = Join-Path $env:LOCALAPPDATA "clink\starship.lua"
-    $content = ((& starship init cmd) -join [Environment]::NewLine) + [Environment]::NewLine
-    Write-Generated $target $content
-
-    $autoRun = (Get-ItemProperty -Path "HKCU:\Software\Microsoft\Command Processor" -Name AutoRun -ErrorAction SilentlyContinue).AutoRun
-    if (-not $autoRun) {
-        & clink autorun install | Out-Null
-        Write-Host "  [AUTORUN] clink autorun installed for cmd.exe"
-    } else {
-        Write-Host "  [OK] cmd.exe AutoRun already configured"
-    }
-}
-
 function Render-LlamaModels {
     $source = Join-Path $RepoRoot "llama-models.ini"
     $base = Join-Path $HOME ".cache\huggingface\hub"
@@ -513,9 +479,7 @@ foreach ($link in $links) {
 }
 
 Render-WindowsGitConfig
-Render-Starship
 Render-WindowsTerminalSettings $terminalSettingsPath
-Render-ClinkStarship
 Render-LlamaModels
 Render-PowerShellProfiles
 

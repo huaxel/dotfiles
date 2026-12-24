@@ -67,12 +67,8 @@ generate_integration() {
     fi
 }
 
-if command -v starship >/dev/null 2>&1; then
-    generate_integration "$CACHE_DIR/starship.nu" starship init nu
-    echo "Generated Starship integration"
-else
-    rm -f "$CACHE_DIR/starship.nu"
-fi
+# starship was dropped from the dotfiles; remove any stale cached integration.
+rm -f "$CACHE_DIR/starship.nu"
 
 if command -v zoxide >/dev/null 2>&1; then
     generate_integration "$CACHE_DIR/zoxide.nu" zoxide init nushell

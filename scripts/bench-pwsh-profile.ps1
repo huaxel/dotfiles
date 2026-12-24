@@ -118,41 +118,13 @@ Format-Row 'profile overhead (wall)' ($profiled.Wall - $bare.Wall)
 
 # ------------------------------------------------------- spawn cost
 Write-Host "`nprocess spawn baseline" -ForegroundColor Cyan
-foreach ($tool in 'git', 'starship', 'eza', 'bat') {
+foreach ($tool in 'git', 'bat') {
     if (-not (Get-Command $tool -ErrorAction Ignore)) { continue }
     $samples = @()
     for ($i = 0; $i -le $Runs; $i++) {
         $samples += (Measure-Command { & $tool --version 2>&1 | Out-Null }).TotalMilliseconds
     }
     Format-Row "$tool --version" (Get-Median $samples[1..($samples.Count - 1)])
-}
-
-# ------------------------------------------------------- prompt
-Write-Host "`nstarship prompt render (per command)" -ForegroundColor Cyan
-if (Get-Command starship -ErrorAction Ignore) {
-    $env:STARSHIP_CONFIG = Join-Path $HOME '.config\starship.toml'
-    $render = { & starship prompt --terminal-width 120 --status 0 2>&1 | Out-Null }
-
-    $samples = @()
-    Push-Location $HOME
-    try {
-        for ($i = 0; $i -le $Runs; $i++) { $samples += (Measure-Command $render).TotalMilliseconds }
-    } finally { Pop-Location }
-    Format-Row 'outside a git repo' (Get-Median $samples[1..($samples.Count - 1)])
-
-    if (-not $Repository) { $Repository = Split-Path -Parent $PSScriptRoot }
-    if ($Repository -and (Test-Path -LiteralPath (Join-Path $Repository '.git'))) {
-        $samples = @()
-        Push-Location $Repository
-        try {
-            for ($i = 0; $i -le $Runs; $i++) { $samples += (Measure-Command $render).TotalMilliseconds }
-        } finally { Pop-Location }
-        Format-Row 'inside a git repo' (Get-Median $samples[1..($samples.Count - 1)])
-    } else {
-        Write-Host '  (no git repository found; pass -Repository)' -ForegroundColor DarkGray
-    }
-} else {
-    Write-Host '  starship not installed' -ForegroundColor DarkGray
 }
 
 # ------------------------------------------------------- git scan

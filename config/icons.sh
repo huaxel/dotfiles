@@ -16,7 +16,7 @@ export ICON_DEV=󰅨 # xcode, vscode, intellij
 export ICON_TELEGRAM=
 export ICON_VIM=
 export ICON_FILE=󰉋 # ranger, finder
-export ICON_GIT=󰊢 # lazygit
+export ICON_GIT=󰊢 # git
 export ICON_CONTROLCENTER=􀜊
 
 export ICON_BLUETOOTH=󰂯

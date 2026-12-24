@@ -121,14 +121,14 @@ $packages = @(
     "git", "neovim", "nodejs", "python", "rust"
     # Shell, prompt, and fonts used by Windows Terminal
     # NOTE: the manifest is "nu" — "nushell" does not exist in any bucket.
-    "nu", "starship", "zoxide", "atuin", "fzf"
+    "nu", "zoxide", "atuin", "fzf"
     "JetBrainsMono-NF", "FiraCode-NF"
     # File management
-    "eza", "bat", "fd", "ripgrep", "yazi"
+    "bat", "fd", "ripgrep"
     # System info
-    "btop", "bottom", "procs", "dust", "duf"
+    "btop", "procs", "dust", "duf"
     # Dev tools
-    "gh", "jq", "glow", "viddy", "just", "lazygit", "uv"
+    "gh", "jq", "viddy", "just", "uv"
     # Browser & launcher (zen-browser intentionally dropped: not used)
     "flow-launcher"
     # Encryption
