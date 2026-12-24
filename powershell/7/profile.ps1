@@ -372,7 +372,7 @@ if ($InteractiveSession) {
 # ============================
 # FZF helpers
 # ============================
-function fd() {
+function fdir() {
     $dir = Get-ChildItem -Directory -Recurse -ErrorAction SilentlyContinue |
         ForEach-Object { $_.FullName } |
         fzf --height 40% --reverse
@@ -469,6 +469,6 @@ if ($InteractiveSession) {
     Write-Host "`n  PowerShell $($PSVersionTable.PSVersion)" -ForegroundColor Cyan
     Write-Host "  $(Get-Location)" -ForegroundColor Yellow
     $hint = if ($UsingAtuin) { "Ctrl+r for atuin search" } else { "Ctrl+r for history" }
-    Write-Host "  Tip: $hint, 'fd' for dir search, 'ff' for file search" -ForegroundColor Gray
+    Write-Host "  Tip: $hint, 'fdir' for dir search, 'ff' for file search" -ForegroundColor Gray
     Write-Host ""
 }
