@@ -5,6 +5,11 @@ set -eu
 if [ "${SKIP_PUSH_CHECKS:-0}" = "1" ]; then
     exit 0
 fi
+# Git exports GIT_DIR to hooks when pushing from a linked worktree. The checks
+# create throwaway repositories, and an inherited GIT_DIR points their commands at
+# this one instead: it once left the shared config with core.bare = true.
+# shellcheck disable=SC2046 # one variable name per word is intended
+unset $(git rev-parse --local-env-vars)
 if command -v just >/dev/null 2>&1; then
     if ! just check-push; then
         printf >&2 '\n%s\n\n' "❌ push checks failed — fix them, or SKIP_PUSH_CHECKS=1 git push to bypass."

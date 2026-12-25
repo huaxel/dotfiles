@@ -7,7 +7,10 @@
 # own `@nixos` subvolume beside them and boots from the same partition. The
 # snapshot deletion freed ~160 GiB, so there was no reason to shrink anything.
 #
-# Two subvolumes are deliberately SHARED with CachyOS, and that is the point of
+# CachyOS and its `@` were removed on 2026-12-25. What follows explains why the
+# layout looks the way it does; nothing is shared any more.
+#
+# Two subvolumes were deliberately SHARED with CachyOS, and that is the point of
 # this layout:
 #
 #   @home   both systems mount it at /home, so Home Manager activation runs
@@ -114,8 +117,7 @@ in
   # turns itself on when /boot is a separate partition, and here it is not.
   fileSystems."/" = btrfsFs "@nixos";
 
-  # The existing ESP (nvme0n1p1), mounted where CachyOS already mounts it.
-  # NixOS adds /EFI/nixos beside /EFI/cachyos; both bootloaders stay.
+  # The ESP (nvme0n1p1), at the mount point the CachyOS install used.
   fileSystems."/boot/efi" = {
     device = "/dev/disk/by-uuid/CA99-5E0A";
     fsType = "vfat";

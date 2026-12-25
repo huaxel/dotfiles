@@ -1051,3 +1051,17 @@ present, and both EFI binaries are intact PE images. Pre-change copies of the ES
 directories, `grub.cfg` and the firmware variables are in
 `/root/cachyos-boot-backup-20261220`; delete it after a reboot confirms the new
 setup.
+
+## 2026-12-25: CachyOS removed
+
+`@`, its nested `@home-pre-nixos-install` snapshot, `@cache`, `@log`, `@tmp`,
+`@root` and `@srv` are deleted, along with the `cachyos` firmware entry. Every
+rollback step above that boots CachyOS no longer works: the ways back are an older
+NixOS generation in GRUB, or physical access.
+
+The btrfs default subvolume was `@`; it is now the top level (ID 5). NixOS mounts
+its subvolumes by name and does not use the default.
+
+Data that existed only there is in
+`/mnt/ai_models/juan-backup/framearch-pre-nixos-rescue-20261225`. It contains
+credentials. `/EFI/cachyos` is still on the ESP, unused.
