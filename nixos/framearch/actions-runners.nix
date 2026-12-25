@@ -71,6 +71,12 @@ let
       User = user;
       Group = "users";
       WorkingDirectory = dir;
+      # Keep runner jobs in the shared CI slice and make them the first OOM
+      # candidates. Without this, user services carry oom_score_adj=200 while a
+      # runner sits at 0, so earlyoom killed atuin/rex/opencode instead of the
+      # retryable test job (measured 2026-12-24, three runners at infinity).
+      Slice = "ci-runners.slice";
+      OOMScoreAdjust = 500;
       ExecStart = "${pkgs.bash}/bin/bash ${dir}/runsvc.sh";
       # GitHub's own svc.sh unit: the service forwards SIGTERM to the listener so
       # a job is not killed mid-run on stop or restart.
@@ -94,6 +100,19 @@ in
     isSystemUser = true;
     group = "actions-runner";
     home = "/var/lib/belpolsim-runner";
+  };
+
+  # One bounded cgroup for the persistent runners. The jobs are retryable and
+  # their memory use is what pushed the workstation into global OOM on
+  # 2026-12-24 (tests + a GPU benchmark + this slice). 28 GiB high throttles
+  # first, 36 GiB max kills inside the slice before the kernel or earlyoom has
+  # to choose among desktop and model-serving services.
+  systemd.slices."ci-runners" = {
+    description = "GitHub Actions runner jobs (bounded so CI cannot take down the workstation)";
+    sliceConfig = {
+      MemoryHigh = "28G";
+      MemoryMax = "36G";
+    };
   };
 
   systemd.services = {
@@ -132,6 +151,8 @@ in
       serviceConfig = {
         User = "actions-runner";
         Group = "actions-runner";
+        Slice = "ci-runners.slice";
+        OOMScoreAdjust = 500;
         StateDirectory = "belpolsim-runner";
         StateDirectoryMode = "0700";
         WorkingDirectory = state;
