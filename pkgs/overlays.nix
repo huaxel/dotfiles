@@ -30,4 +30,18 @@ in
   # Track OmniWM GitHub releases ahead of the nixpkgs bump; see
   # pkgs/omniwm.nix. Explicit `omniwm = prev.omniwm` avoids `final.omniwm`.
   omniwm = final.callPackage ./omniwm.nix { inherit (prev) omniwm; };
+
+  # Python 3.14.11's Doc/conf.py sets html_search_scorer to a path relative to
+  # Doc/, while nixpkgs' sphinx hook runs from the source root. This breaks the
+  # python3.14 doc output and therefore every NixOS system closure containing
+  # python3 (issue NixOS/nixpkgs#607229; fixed upstream by #607275). The
+  # workaround is the upstream fix and can be dropped once nixpkgs is bumped
+  # past it.
+  python314 = prev.python314.overrideAttrs (old: {
+    passthru = (old.passthru or { }) // {
+      doc = old.passthru.doc.overrideAttrs (_: {
+        preBuildSphinx = "ln -s Doc/tools tools";
+      });
+    };
+  });
 }
