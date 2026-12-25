@@ -8,15 +8,22 @@ import { assert, runTests, tempDir } from "./pi-test-harness.mjs";
 registerHooks({ resolve });
 
 const {
+  DEFAULT_BASE_URL,
   DEFAULT_MODEL_ID,
   FALLBACK_MODELS,
+  compactTokens,
   createDlExtension,
+  envDlKey,
+  escapeLiteralApiKey,
   dlKeyPath,
   fetchDlModels,
+  fetchDlUsage,
+  formatUsage,
   modelLabel,
   parseModels,
   planName,
   providerName,
+  readDlCredential,
   readDlKey,
 } = await import(new URL("./dl.ts", import.meta.url));
 
@@ -30,15 +37,20 @@ function writeKey(dir, value = { version: 1, key: "dl_sk_test", baseUrl: "https:
 function mockPi(options = {}) {
   const calls = [];
   const handlers = new Map();
+  const commands = new Map();
   const setModelCalls = [];
   const settings = options.settings ?? { retry: { enabled: true } };
   return {
     calls,
     handlers,
+    commands,
     setModelCalls,
     pi: {
       registerProvider(name, config) {
         calls.push({ name, config });
+      },
+      registerCommand(name, options) {
+        commands.set(name, options);
       },
       on(event, handler) {
         const list = handlers.get(event) ?? [];
@@ -91,6 +103,28 @@ function switchCtx({ provider = "anthropic", model, notifications = [] } = {}) {
     },
   };
   return { ctx, found, notifications };
+}
+
+function commandCtx() {
+  const notifications = [];
+  return {
+    ctx: {
+      ui: {
+        notify(message, type) {
+          notifications.push({ message, type });
+        },
+      },
+    },
+    notifications,
+  };
+}
+
+async function runCommand(commands, name, args = "") {
+  const command = commands.get(name);
+  assert(command !== undefined, `${name} is registered`);
+  const { ctx, notifications } = commandCtx();
+  await command.handler(args, ctx);
+  return notifications;
 }
 
 function fakeFetch(handler) {
@@ -147,6 +181,33 @@ await runTests(
           dlKeyPath({ XDG_CONFIG_HOME: "/tmp/xdg" }, "/home/u") === "/tmp/xdg/directionallylocal/dl-key.json",
           "XDG_CONFIG_HOME is honored",
         );
+      } finally {
+        cleanup();
+      }
+    },
+
+    "escapes literal API keys so Pi does not interpolate or execute them": async () => {
+      const { dir, cleanup } = tempDir("dl-key-escape-");
+      try {
+        const trickyKey = "!printf pwned$HOME";
+        const keyPath = writeKey(dir, {
+          version: 1,
+          key: trickyKey,
+          baseUrl: "https://api.dl.new",
+          plan: "plus",
+        });
+        const { fetch, requests } = fakeFetch(() =>
+          modelsResponse([{ id: DEFAULT_MODEL_ID, vision: true }]),
+        );
+        const { calls, pi } = mockPi();
+        await createDlExtension({ keyPath, fetch })(pi);
+
+        assert(calls[0].config.apiKey === "$!printf pwned$$HOME", "literal key escaped for Pi");
+        assert(
+          requests[0].init.headers.authorization === `Bearer ${trickyKey}`,
+          "raw key is still sent to dl",
+        );
+        assert(escapeLiteralApiKey("dl_sk_test") === "dl_sk_test", "ordinary key is unchanged");
       } finally {
         cleanup();
       }
@@ -239,6 +300,202 @@ await runTests(
       }
     },
 
+    "uses DL_API_KEY / DL_BASE_URL when there is no sign-in file": async () => {
+      const { dir, cleanup } = tempDir("dl-env-");
+      try {
+        assert(envDlKey({}) === undefined, "no env key means no credential");
+        assert(envDlKey({ DL_API_KEY: "k" }).baseUrl === DEFAULT_BASE_URL, "default base URL");
+        assert(
+          (await readDlCredential(join(dir, "missing.json"), { DL_BASE_URL: "nope" })) === undefined,
+          "a base URL alone is not a credential",
+        );
+
+        const { fetch, requests } = fakeFetch(() =>
+          modelsResponse([{ id: DEFAULT_MODEL_ID, vision: true }]),
+        );
+        const { calls, pi } = mockPi();
+        await createDlExtension({
+          keyPath: join(dir, "missing.json"),
+          env: { DL_API_KEY: "dl_sk_env", DL_BASE_URL: "https://gateway.example/v1/" },
+          fetch,
+        })(pi);
+
+        assert(calls.length === 1, "env credential registers the provider");
+        assert(calls[0].config.apiKey === "dl_sk_env", "env key is used");
+        assert(calls[0].config.name === "dl", "env credential has no plan");
+        assert(calls[0].config.baseUrl === "https://gateway.example/v1", "env base URL is normalized");
+        assert(requests[0].url === "https://gateway.example/v1/models", "catalog uses env base URL");
+      } finally {
+        cleanup();
+      }
+    },
+
+    "saved dl login key wins over a stale env key": async () => {
+      const { dir, cleanup } = tempDir("dl-env-precedence-");
+      try {
+        const keyPath = writeKey(dir);
+        const { fetch } = fakeFetch(() => modelsResponse([{ id: DEFAULT_MODEL_ID, vision: true }]));
+        const { calls, pi } = mockPi();
+        await createDlExtension({
+          keyPath,
+          env: { DL_API_KEY: "dl_sk_stale", DL_BASE_URL: "https://gateway.example" },
+          fetch,
+        })(pi);
+
+        assert(calls[0].config.apiKey === "dl_sk_test", "file key beats stale env key");
+        assert(calls[0].config.name === "dl (Plus)", "plan still comes from the file");
+        assert(calls[0].config.baseUrl === "https://gateway.example/v1", "DL_BASE_URL still overrides origin");
+      } finally {
+        cleanup();
+      }
+    },
+
+    "/dl-relogin activates a login that happened after Pi started": async () => {
+      const { dir, cleanup } = tempDir("dl-relogin-late-");
+      try {
+        const keyPath = join(dir, "directionallylocal", "dl-key.json");
+        const { fetch } = fakeFetch(() => modelsResponse([{ id: DEFAULT_MODEL_ID, vision: true }]));
+        const { calls, commands, handlers, pi } = mockPi();
+        await createDlExtension({ keyPath, fetch })(pi);
+        assert(calls.length === 0, "no provider before login");
+        assert(commands.has("dl-relogin"), "command exists before login");
+
+        const missing = await runCommand(commands, "dl-relogin");
+        assert(missing[0]?.type === "warning", "warns when there is still no key");
+        assert(calls.length === 0, "still no provider");
+
+        writeKey(dir);
+        const ready = await runCommand(commands, "dl-relogin");
+        assert(calls.length === 1, "provider registered after login");
+        assert(calls[0].config.apiKey === "dl_sk_test", "new key is used");
+        assert(ready[0]?.message.includes("dl provider ready"), "ready notification");
+        assert(ready[0]?.type === "info", "ready is info");
+        assert((handlers.get("after_provider_response") ?? []).length === 1, "one limit handler");
+      } finally {
+        cleanup();
+      }
+    },
+
+    "/dl-relogin reloads a changed key without restarting Pi": async () => {
+      const { dir, cleanup } = tempDir("dl-relogin-change-");
+      try {
+        const keyPath = writeKey(dir, {
+          version: 1,
+          key: "dl_sk_old",
+          baseUrl: "https://api.dl.new",
+          plan: "free",
+        });
+        const { fetch, requests } = fakeFetch((_url, init) =>
+          modelsResponse(
+            init.headers.authorization === "Bearer dl_sk_new"
+              ? [{ id: "tencent/hy4-flash", name: "Hy4 Flash", vision: false }]
+              : [{ id: DEFAULT_MODEL_ID, name: "Old Flash", vision: true }],
+          ),
+        );
+        const { calls, commands, handlers, pi } = mockPi();
+        await createDlExtension({ keyPath, fetch })(pi);
+        assert(calls[0].config.apiKey === "dl_sk_old", "old key at startup");
+        assert(calls[0].config.name === "dl", "free plan at startup");
+
+        const unchanged = await runCommand(commands, "dl-relogin");
+        assert(unchanged[0]?.message.includes("already loaded"), "unchanged key is reported");
+        assert(calls.length === 1, "unchanged key does not re-register");
+
+        writeKey(dir, {
+          version: 1,
+          key: "dl_sk_new",
+          baseUrl: "https://api.dl.new",
+          plan: "plus",
+        });
+        const reloaded = await runCommand(commands, "dl-relogin");
+        assert(calls.length === 2, "changed key re-registers the provider");
+        assert(calls[1].config.apiKey === "dl_sk_new", "new key registered");
+        assert(calls[1].config.name === "dl (Plus)", "new plan registered");
+        assert(calls[1].config.models[0].id === "tencent/hy4-flash", "catalog refreshed for new key");
+        assert(requests.length === 2, "catalog fetched at startup and after the changed login");
+        assert(reloaded[0]?.message.includes("dl key reloaded"), "reload notification");
+        assert((handlers.get("after_provider_response") ?? []).length === 1, "limit handler not duplicated");
+        assert((handlers.get("agent_before_settle") ?? []).length === 1, "settle handler not duplicated");
+      } finally {
+        cleanup();
+      }
+    },
+
+    "/dl-usage reports remaining subscription budget": async () => {
+      const { dir, cleanup } = tempDir("dl-usage-");
+      try {
+        const keyPath = writeKey(dir);
+        const usage = {
+          plan: "plus",
+          resetsAt: "2026-12-28T00:00:00.000Z",
+          budget: { left: 79410390, sharePct: 86.7, usedShare: 0.867 },
+        };
+        const { fetch, requests } = fakeFetch((url) =>
+          url.endsWith("/v1/usage")
+            ? { ok: true, json: async () => usage }
+            : modelsResponse([{ id: DEFAULT_MODEL_ID, vision: true }]),
+        );
+        const { commands, pi } = mockPi();
+        await createDlExtension({ keyPath, fetch })(pi);
+
+        assert(requests.every((r) => r.init.headers["x-dl-harness"] === "pi"), "harness header on all calls");
+        const notes = await runCommand(commands, "dl-usage");
+        assert(requests.at(-1).url === "https://api.dl.new/v1/usage", "usage endpoint called");
+        assert(requests.at(-1).init.headers.authorization === "Bearer dl_sk_test", "usage uses the saved key");
+        assert(notes[0]?.type === "info", "usage is an info notification");
+        assert(
+          notes[0]?.message.includes("Plus · 79.4M left this week (87% used)"),
+          "notification shows remaining budget",
+        );
+        assert(notes[0]?.message.includes("resets"), "notification includes reset time");
+      } finally {
+        cleanup();
+      }
+    },
+
+    "/dl-usage warns when usage is unavailable and when there is no key": async () => {
+      const { dir, cleanup } = tempDir("dl-usage-fail-");
+      try {
+        const keyPath = writeKey(dir);
+        const { fetch } = fakeFetch((url) =>
+          url.endsWith("/v1/usage")
+            ? { ok: false }
+            : modelsResponse([{ id: DEFAULT_MODEL_ID, vision: true }]),
+        );
+        const { commands, pi } = mockPi();
+        await createDlExtension({ keyPath, fetch })(pi);
+        const failed = await runCommand(commands, "dl-usage");
+        assert(failed[0]?.type === "warning", "bad usage response warns");
+        assert(failed[0]?.message.includes("did not return"), "explains the bad response");
+
+        const { commands: noKeyCommands, pi: noKeyPi } = mockPi();
+        await createDlExtension({ keyPath: join(dir, "missing.json"), fetch })(noKeyPi);
+        const noKey = await runCommand(noKeyCommands, "dl-usage");
+        assert(noKey[0]?.type === "warning", "no key warns");
+        assert(noKey[0]?.message.includes("dl login"), "points to dl login");
+      } finally {
+        cleanup();
+      }
+    },
+
+    "usage helpers are defensive about malformed responses": async () => {
+      assert(compactTokens(79410390) === "79.4M", "millions");
+      assert(compactTokens(1_200_000_000) === "1.2B", "billions");
+      assert(compactTokens(950) === "950", "small numbers");
+      assert(formatUsage(undefined) === undefined, "no payload");
+      assert(formatUsage({ budget: null }) === undefined, "no budget");
+      assert(formatUsage({ budget: { left: 10 } }) === undefined, "no percentage");
+      assert(formatUsage({ budget: { sharePct: 50 } }) === undefined, "no left");
+      assert(
+        formatUsage({ plan: "free", budget: { left: 0, usedShare: 0.5 } })?.startsWith("Free · 0 left"),
+        "free plan label and zero left",
+      );
+      assert(
+        (await fetchDlUsage("https://x", "k", { fetch: async () => ({ ok: false }) })) === undefined,
+        "non-ok usage is undefined",
+      );
+    },
+
     "refreshModels fetches a fresh catalog": async () => {
       const { dir, cleanup } = tempDir("dl-refresh-");
       try {
@@ -261,6 +518,70 @@ await runTests(
         assert(refreshed.length === 2, "refreshed list returned");
         assert(refreshed[1].name === "dl / Hy4 Flash (Plus)", "refreshed label");
         assert(requests[1].init.signal instanceof AbortSignal, "external signal propagated");
+      } finally {
+        cleanup();
+      }
+    },
+
+    "refreshModels skips network work during Pi's offline phase or after abort": async () => {
+      const { dir, cleanup } = tempDir("dl-refresh-offline-");
+      try {
+        const keyPath = writeKey(dir);
+        const { fetch, requests } = fakeFetch(() =>
+          modelsResponse([{ id: DEFAULT_MODEL_ID, vision: true }]),
+        );
+        const { calls, pi } = mockPi();
+        await createDlExtension({ keyPath, fetch })(pi);
+        const afterStartup = requests.length;
+
+        const offline = await calls[0].config.refreshModels({
+          allowNetwork: false,
+          signal: new AbortController().signal,
+        });
+        assert(requests.length === afterStartup, "offline refresh makes no request");
+        assert(offline[0]?.id === DEFAULT_MODEL_ID, "offline refresh returns the known catalog");
+
+        const aborted = new AbortController();
+        aborted.abort();
+        const cancelled = await calls[0].config.refreshModels({
+          allowNetwork: true,
+          signal: aborted.signal,
+        });
+        assert(requests.length === afterStartup, "aborted refresh makes no request");
+        assert(cancelled[0]?.id === DEFAULT_MODEL_ID, "aborted refresh returns the known catalog");
+      } finally {
+        cleanup();
+      }
+    },
+
+    "refreshModels keeps the limit fallback on a current model": async () => {
+      const { dir, cleanup } = tempDir("dl-refresh-target-");
+      try {
+        const keyPath = writeKey(dir);
+        let call = 0;
+        const { fetch } = fakeFetch(() => {
+          call += 1;
+          return call === 1
+            ? modelsResponse([{ id: DEFAULT_MODEL_ID, name: "Old Flash", vision: true }])
+            : modelsResponse([{ id: "deepseek/new-flash", name: "New Flash", vision: true }]);
+        });
+        const { calls, handlers, setModelCalls, pi } = mockPi();
+        await createDlExtension({ keyPath, fetch })(pi);
+        await calls[0].config.refreshModels({ signal: new AbortController().signal });
+
+        const newModel = { provider: "dl", id: "deepseek/new-flash" };
+        const { ctx, found, notifications } = switchCtx({ model: newModel });
+        await emitProviderResponse(handlers, 429, ctx);
+
+        assert(
+          found.length === 1 && found[0][1] === "deepseek/new-flash",
+          "limit fallback uses the refreshed model",
+        );
+        assert(setModelCalls.length === 1 && setModelCalls[0] === newModel, "switch attempted");
+        assert(
+          notifications[0]?.message.includes("New Flash"),
+          "notification names the refreshed model",
+        );
       } finally {
         cleanup();
       }

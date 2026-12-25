@@ -8,14 +8,16 @@ import { join } from "node:path";
  * so plain `pi` can use dl without `dl pi`.
  *
  * Reads the key dl saved at sign-in (`${XDG_CONFIG_HOME:-~/.config}/directionallylocal/dl-key.json`),
- * asks the service's GET /v1/models which models the key may use, and registers
- * them under `dl/<model id>`. The request shape (compat flags, harness header,
- * session affinity) mirrors what `dl pi` itself sets up.
+ * or DL_API_KEY / DL_BASE_URL for headless use, asks GET /v1/models which models
+ * the key may use, and registers them under `dl/<model id>`. The request shape
+ * (compat flags, harness header, session affinity) mirrors what `dl pi` sets up.
+ * Run `dl login` then `/dl-relogin` to refresh the key without restarting Pi.
  */
 export const PROVIDER_ID = "dl";
 export const DEFAULT_MODEL_ID = "deepseek/deepseek-v4.1-flash-1214";
 export const DEFAULT_BASE_URL = "https://api.dl.new";
 export const MODELS_TIMEOUT_MS = 4_000;
+export const USAGE_TIMEOUT_MS = 10_000;
 /** HTTP statuses that mean the user's own provider hit a usage or rate limit. */
 export const LIMIT_STATUSES = [402, 429];
 
@@ -78,6 +80,8 @@ export interface FetchDeps {
 
 export interface DlExtensionDeps extends FetchDeps {
   readonly keyPath?: string;
+  /** Environment to read DL_API_KEY / DL_BASE_URL from (defaults to process.env). */
+  readonly env?: NodeJS.ProcessEnv;
 }
 
 /** Where dl stores its sign-in key. */
@@ -107,12 +111,48 @@ export async function readDlKey(path: string = dlKeyPath()): Promise<DlKey | und
   }
 }
 
+/** Credential supplied through the environment, for headless use without a dl sign-in file. */
+export function envDlKey(
+  env: NodeJS.ProcessEnv = process.env,
+  baseUrl?: string,
+): DlKey | undefined {
+  const key = env.DL_API_KEY?.trim();
+  if (!key) return undefined;
+  return { key, baseUrl: baseUrl ?? DEFAULT_BASE_URL, plan: null };
+}
+
+/**
+ * Prefer the key written by `dl login`; fall back to DL_API_KEY / DL_BASE_URL.
+ * The file wins so an old exported env var never masks a fresh sign-in.
+ * DL_BASE_URL, when valid, overrides the origin for either source.
+ */
+export async function readDlCredential(
+  path: string,
+  env: NodeJS.ProcessEnv = process.env,
+): Promise<DlKey | undefined> {
+  const baseUrl = normalizeOrigin(env.DL_BASE_URL?.trim() ?? "");
+  const saved = await readDlKey(path);
+  if (saved) return { ...saved, baseUrl: baseUrl ?? saved.baseUrl };
+  return envDlKey(env, baseUrl);
+}
+
 /** "Free", "Plus", "Starter", "Fast $20", … (mirrors dl's plan naming). */
 export function planName(plan: string | null | undefined): string {
   if (!plan) return "Free";
   const fast = FAST_PLAN_NAMES[plan.toLowerCase()];
   if (fast) return fast;
   return plan.slice(0, 1).toUpperCase() + plan.slice(1);
+}
+
+/**
+ * Pi treats `apiKey` as a config value: a leading `!` runs a shell command and
+ * `$NAME` interpolates an environment variable. A saved dl key is always a
+ * literal, so escape both forms before handing it to Pi.
+ */
+export function escapeLiteralApiKey(key: string): string {
+  // Replacement strings treat `$$` as one literal dollar; use a function to emit two.
+  const escapedDollars = key.replace(/\$/g, () => "$$");
+  return escapedDollars.startsWith("!") ? `$!${escapedDollars.slice(1)}` : escapedDollars;
 }
 
 /** Provider heading in /model: "dl" on Free, "dl (Plus)" on a paid plan. */
@@ -131,6 +171,11 @@ export function modelLabel(model: DlModel, plan: string | null | undefined): str
 
 function positiveNumber(value: unknown, fallback: number): number {
   return typeof value === "number" && Number.isFinite(value) && value > 0 ? value : fallback;
+}
+
+/** Prefer the free default model for limit fallback; fall back to the first listed model. */
+function pickFallbackTarget(models: readonly DlModel[]): DlModel | undefined {
+  return models.find((model) => model.id === DEFAULT_MODEL_ID) ?? models[0];
 }
 
 /** Parse the service's GET /v1/models response into model metadata. */
@@ -183,6 +228,72 @@ export async function fetchDlModels(
   return parseModels(await response.json().catch(() => undefined));
 }
 
+export function compactTokens(value: number): string {
+  const abs = Math.abs(value);
+  if (abs >= 1_000_000_000) return `${(value / 1_000_000_000).toFixed(1)}B`;
+  if (abs >= 1_000_000) return `${(value / 1_000_000).toFixed(1)}M`;
+  if (abs >= 1_000) return `${(value / 1_000).toFixed(1)}K`;
+  return String(Math.round(value));
+}
+
+/** Ask dl for the subscription's weekly budget state. */
+export async function fetchDlUsage(
+  origin: string,
+  key: string,
+  deps: FetchDeps = {},
+  signal?: AbortSignal,
+): Promise<unknown | undefined> {
+  const call = deps.fetch ?? fetch;
+  const timeout = AbortSignal.timeout(deps.timeoutMs ?? USAGE_TIMEOUT_MS);
+  const combined = signal ? AbortSignal.any([signal, timeout]) : timeout;
+  const response = await call(`${origin}/v1/usage`, {
+    headers: {
+      accept: "application/json",
+      authorization: `Bearer ${key}`,
+      "x-dl-harness": "pi",
+    },
+    redirect: "error",
+    signal: combined,
+  });
+  if (!response.ok) return undefined;
+  return await response.json().catch(() => undefined);
+}
+
+/** One-line summary of remaining subscription budget, for a Pi notification. */
+export function formatUsage(payload: unknown): string | undefined {
+  if (!payload || typeof payload !== "object") return undefined;
+  const value = payload as {
+    plan?: unknown;
+    resetsAt?: unknown;
+    budget?: { left?: unknown; sharePct?: unknown; usedShare?: unknown };
+  };
+  const budget = value.budget;
+  if (!budget || typeof budget !== "object") return undefined;
+  const left = typeof budget.left === "number" && Number.isFinite(budget.left) ? budget.left : undefined;
+  const rawPct =
+    typeof budget.sharePct === "number"
+      ? budget.sharePct
+      : typeof budget.usedShare === "number"
+        ? budget.usedShare * 100
+        : undefined;
+  if (left === undefined || rawPct === undefined) return undefined;
+
+  const plan = typeof value.plan === "string" && value.plan.trim() ? planName(value.plan.trim()) : "dl";
+  const pct = Math.round(rawPct);
+  let reset = "";
+  if (typeof value.resetsAt === "string") {
+    const date = new Date(value.resetsAt);
+    if (!Number.isNaN(date.getTime())) {
+      reset = ` · resets ${date.toLocaleString(undefined, {
+        weekday: "short",
+        hour: "2-digit",
+        minute: "2-digit",
+      })}`;
+    }
+  }
+  return `${plan} · ${compactTokens(left)} left this week (${pct}% used)${reset}`;
+}
+
 /** A model definition for Pi's legacy `ProviderConfig`. */
 export function modelDefinition(model: DlModel, plan: string | null | undefined) {
   const input: ("text" | "image")[] = model.vision ? ["text", "image"] : ["text"];
@@ -201,75 +312,170 @@ export function modelDefinition(model: DlModel, plan: string | null | undefined)
 
 export function createDlExtension(deps: DlExtensionDeps = {}) {
   return async function registerDl(pi: ExtensionAPI): Promise<void> {
-    const saved = await readDlKey(deps.keyPath ?? dlKeyPath());
-    if (!saved) return;
+    const env = deps.env ?? process.env;
+    const keyPath = deps.keyPath ?? dlKeyPath(env);
+    let credential = await readDlCredential(keyPath, env);
+    let models: DlModel[] = [...FALLBACK_MODELS];
+    let target = pickFallbackTarget(models);
+    let active = false;
+    let handlersInstalled = false;
+    let pendingContinue = false;
 
-    let listed: DlModel[] = [];
-    try {
-      listed = await fetchDlModels(saved.baseUrl, saved.key, deps);
-    } catch {
-      listed = [];
+    async function discover(current: DlKey): Promise<DlModel[]> {
+      try {
+        const listed = await fetchDlModels(current.baseUrl, current.key, deps);
+        return listed.length > 0 ? listed : [...FALLBACK_MODELS];
+      } catch {
+        return [...FALLBACK_MODELS];
+      }
     }
-    const models = listed.length > 0 ? listed : [...FALLBACK_MODELS];
-    const target = models.find((model) => model.id === DEFAULT_MODEL_ID) ?? models[0];
 
-    pi.registerProvider(PROVIDER_ID, {
-      name: providerName(saved.plan),
-      baseUrl: `${saved.baseUrl}/v1`,
-      apiKey: saved.key,
-      api: "openai-completions",
-      headers: { "x-dl-harness": "pi" },
-      models: models.map((model) => modelDefinition(model, saved.plan)),
-      async refreshModels(context: { signal?: AbortSignal }) {
-        const fresh = await fetchDlModels(saved.baseUrl, saved.key, deps, context.signal);
-        if (fresh.length === 0) throw new Error("dl returned no models");
-        return fresh.map((model) => modelDefinition(model, saved.plan));
+    function providerConfig() {
+      const current = credential;
+      if (!current) return undefined;
+      return {
+        name: providerName(current.plan),
+        baseUrl: `${current.baseUrl}/v1`,
+        apiKey: escapeLiteralApiKey(current.key),
+        api: "openai-completions" as const,
+        headers: { "x-dl-harness": "pi" },
+        models: models.map((model) => modelDefinition(model, current.plan)),
+        async refreshModels(context: { signal?: AbortSignal; allowNetwork?: boolean }) {
+          // Pi calls refreshModels with allowNetwork:false to restore cached state.
+          // The catalog is already known, so return it without a second request.
+          if (context.allowNetwork === false || context.signal?.aborted) {
+            return models.map((model) => modelDefinition(model, current.plan));
+          }
+          const fresh = await fetchDlModels(current.baseUrl, current.key, deps, context.signal);
+          if (fresh.length === 0) throw new Error("dl returned no models");
+          models = fresh;
+          target = pickFallbackTarget(fresh);
+          return fresh.map((model) => modelDefinition(model, current.plan));
+        },
+      };
+    }
+
+    function ensureHandlers() {
+      if (handlersInstalled || !credential) return;
+      handlersInstalled = true;
+      pi.on("after_provider_response", async (event, ctx) => {
+        try {
+          if (ctx.model?.provider === PROVIDER_ID) return;
+          if (!LIMIT_STATUSES.includes(event.status)) return;
+          const fallback = target;
+          if (!fallback) return;
+          const model = ctx.modelRegistry?.find(PROVIDER_ID, fallback.id);
+          if (!model) return;
+          if (await pi.setModel(model)) {
+            pendingContinue = pi.getSettings?.()?.retry?.enabled === false;
+            ctx.ui?.notify(
+              `Pi hit the provider's limit and continued on dl (${planModelName(fallback)}).`,
+              "info",
+            );
+          }
+        } catch {
+          // Never break the failed turn because the fallback could not switch.
+        }
+      });
+
+      // When Pi's own retry is disabled, continue the failed turn once on dl with
+      // a hidden message. With retry enabled, Pi's auto-retry already re-runs the turn.
+      pi.on("agent_before_settle", (event, ctx) => {
+        if (!pendingContinue) return;
+        pendingContinue = false;
+        if (event.outcome !== "error") return;
+        if (ctx.model?.provider !== PROVIDER_ID) return;
+        return {
+          entries: [
+            ...event.entries,
+            {
+              type: "custom_message" as const,
+              customType: "dl-limit-continue",
+              content:
+                "The previous response failed because the model provider returned a usage or rate limit error. " +
+                "Continue and answer the previous user message on this model.",
+              display: false,
+            },
+          ],
+          continue: true,
+        };
+      });
+    }
+
+    async function activate(current: DlKey): Promise<void> {
+      credential = current;
+      models = await discover(current);
+      target = pickFallbackTarget(models);
+      const config = providerConfig();
+      if (config) pi.registerProvider(PROVIDER_ID, config);
+      active = true;
+      ensureHandlers();
+    }
+
+    // Available even when Pi starts before `dl login`: run it after signing in.
+    pi.registerCommand("dl-relogin", {
+      description: "Reload the dl key after `dl login` (or after setting DL_API_KEY)",
+      handler: async (_args, ctx) => {
+        const notify = (message: string, type?: "info" | "warning" | "error") =>
+          ctx.ui?.notify?.(message, type);
+        try {
+          const fresh = await readDlCredential(keyPath, env);
+          if (!fresh) {
+            notify("No dl key found. Run `dl login` in a terminal, then /dl-relogin.", "warning");
+            return;
+          }
+          if (active && credential?.key === fresh.key && credential?.baseUrl === fresh.baseUrl) {
+            notify(`dl key already loaded (${providerName(fresh.plan)}).`, "info");
+            return;
+          }
+          const wasActive = active;
+          await activate(fresh);
+          notify(
+            wasActive
+              ? `dl key reloaded (${providerName(fresh.plan)}).`
+              : `dl provider ready (${providerName(fresh.plan)}).`,
+            "info",
+          );
+        } catch (error) {
+          notify(
+            `Could not reload dl key: ${error instanceof Error ? error.message : String(error)}`,
+            "error",
+          );
+        }
       },
     });
 
-    if (!target) return;
-    let pendingContinue = false;
-    pi.on("after_provider_response", async (event, ctx) => {
-      try {
-        if (ctx.model?.provider === PROVIDER_ID) return;
-        if (!LIMIT_STATUSES.includes(event.status)) return;
-        const model = ctx.modelRegistry?.find(PROVIDER_ID, target.id);
-        if (!model) return;
-        if (await pi.setModel(model)) {
-          pendingContinue = pi.getSettings?.()?.retry?.enabled === false;
-          ctx.ui?.notify(
-            `Pi hit the provider's limit and continued on dl (${planModelName(target)}).`,
-            "info",
+    pi.registerCommand("dl-usage", {
+      description: "Show remaining dl subscription budget this week",
+      handler: async (_args, ctx) => {
+        const notify = (message: string, type?: "info" | "warning" | "error") =>
+          ctx.ui?.notify?.(message, type);
+        try {
+          const current = (await readDlCredential(keyPath, env)) ?? credential;
+          if (!current) {
+            notify("No dl key found. Run `dl login` or set DL_API_KEY.", "warning");
+            return;
+          }
+          const payload = await fetchDlUsage(current.baseUrl, current.key, {
+            ...deps,
+            timeoutMs: USAGE_TIMEOUT_MS,
+          });
+          const summary = formatUsage(payload);
+          if (!summary) {
+            notify("dl did not return a usable usage summary.", "warning");
+            return;
+          }
+          notify(summary, "info");
+        } catch (error) {
+          notify(
+            `Could not read dl usage: ${error instanceof Error ? error.message : String(error)}`,
+            "error",
           );
         }
-      } catch {
-        // Never break the failed turn because the fallback could not switch.
-      }
+      },
     });
 
-    // When Pi's own retry is disabled, continue the failed turn once on dl with
-    // a hidden message. With retry enabled, Pi's normal auto-retry already re-runs
-    // the turn on the switched model, so nothing extra is needed.
-    pi.on("agent_before_settle", (event, ctx) => {
-      if (!pendingContinue) return;
-      pendingContinue = false;
-      if (event.outcome !== "error") return;
-      if (ctx.model?.provider !== PROVIDER_ID) return;
-      return {
-        entries: [
-          ...event.entries,
-          {
-            type: "custom_message" as const,
-            customType: "dl-limit-continue",
-            content:
-              "The previous response failed because the model provider returned a usage or rate limit error. " +
-              "Continue and answer the previous user message on this model.",
-            display: false,
-          },
-        ],
-        continue: true,
-      };
-    });
+    if (credential) await activate(credential);
   };
 }
 
