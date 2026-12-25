@@ -114,11 +114,11 @@ in
       build = lib.mkOption {
         type = lib.types.str;
         # The 2026-12-17 slim build (upstream llama.cpp + umallama carries, built from
-        # umallama-slim c960f7419). It reads `cache-disk` keys, not the older
+        # umallama-slim c404786e6). It reads `cache-disk` keys, not the older
         # `cache-dir`; the previous b024f48bf283 build aborted under concurrent MTP
         # (fixed upstream in d35dc4d9e). Rollback: restore that path and
         # /etc/halo-box/models.ini.pcache-backup.
-        default = "/opt/halo-box/releases/c960f7419943-slim-20261225-125952";
+        default = "/opt/halo-box/releases/c404786e6327-slim-20261225-135315";
         description = "Release directory of the Halo Box build (external artifact).";
       };
       preset = lib.mkOption {
