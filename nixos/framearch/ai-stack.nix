@@ -90,6 +90,50 @@ let
     echo "timed out waiting for ${path}" >&2
     exit 1
   '';
+
+  # bwrap --die-with-parent kills the model process as soon as systemd signals
+  # the unit, so the router never learns to stop and the idle sessions never
+  # reach the disk cache. Signal the router itself and let it save and exit
+  # before the unit teardown reaches bwrap.
+  haloBoxStop = pkgs.writeShellScript "halo-box-stop" ''
+    set -u
+    core=${pkgs.coreutils}/bin
+
+    main="''${MAINPID:-0}"
+    cg="/sys/fs/cgroup"
+    if [ "$main" -gt 1 ] 2>/dev/null && [ -r "/proc/$main/cgroup" ]; then
+      IFS=: read -r _ _ path < "/proc/$main/cgroup" || path=""
+      [ -n "$path" ] && cg="/sys/fs/cgroup$path"
+    elif [ -r /proc/self/cgroup ]; then
+      IFS=: read -r _ _ path < /proc/self/cgroup || path=""
+      [ -n "$path" ] && cg="/sys/fs/cgroup$path"
+    fi
+
+    pid="$main"
+    [ -r "$cg/cgroup.procs" ] && while read -r p; do
+      read -r comm < "/proc/$p/comm" 2>/dev/null || continue
+      [ "$comm" = "llama-server" ] || continue
+      ppid=""
+      while read -r key val; do
+        [ "$key" = "PPid:" ] && { ppid="$val"; break; }
+      done < "/proc/$p/status" 2>/dev/null || continue
+      [ -n "$ppid" ] || continue
+      read -r pcomm < "/proc/$ppid/comm" 2>/dev/null || continue
+      [ "$pcomm" = "bwrap" ] || continue
+      kill -TERM "$p" 2>/dev/null && echo "halo-box: asking the router (pid $p) to save and exit"
+    done < "$cg/cgroup.procs"
+
+    # wait for the router and its sandbox to finish; systemd kills what is left after the timeout
+    i=0
+    while [ "$i" -lt 450 ] && kill -0 "$pid" 2>/dev/null; do
+      "$core/sleep" 0.2
+      i=$((i + 1))
+    done
+    if kill -0 "$pid" 2>/dev/null; then
+      echo "halo-box: router did not exit within 90 s" >&2
+    fi
+    exit 0
+  '';
 in
 {
   options.services.framearchAi = {
@@ -302,6 +346,7 @@ in
             "--models-max ${toString cfg.haloBox.modelsMax}"
             "--host 127.0.0.1 --port ${toString cfg.haloBox.port}"
           ]);
+          ExecStop = haloBoxStop;
           Restart = "on-failure";
           RestartSec = 5;
           TimeoutStopSec = 120;
