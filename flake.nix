@@ -52,6 +52,9 @@
 
   outputs = { self, nixpkgs, nixos-wsl, home-manager, sops-nix, nixgl, noctalia, rex, nix-darwin, aurora, ... }:
     let
+      # Darwin-only fixes for upstream packages broken by nixpkgs' clang 23.
+      dotfilesOverlay = import ./pkgs/overlays.nix;
+
       systems = [ "x86_64-linux" "aarch64-linux" "aarch64-darwin" ];
 
       mkAnsiblePlaybookApp = system:
@@ -67,6 +70,7 @@
           pkgs = import nixpkgs {
             inherit system;
             config.allowUnfree = true;
+            overlays = [ dotfilesOverlay ];
           };
           extraSpecialArgs = {
             # Only framearch (x86_64-linux) uses it; other hosts get null.
@@ -96,7 +100,10 @@
       # common module, its secrets, activation hooks, and developer toolchain.
       mkMinimalServerHome = { system, profile }:
         home-manager.lib.homeManagerConfiguration {
-          pkgs = nixpkgs.legacyPackages.${system};
+          pkgs = import nixpkgs {
+            inherit system;
+            overlays = [ dotfilesOverlay ];
+          };
           modules = [
             {
               home.file.".config/host-profile".text = "${profile}\n";
@@ -114,6 +121,7 @@
       mkMacbookAuroraSystem = extraModules: nixpkgs.lib.nixosSystem {
         system = "aarch64-linux";
         modules = [
+          { nixpkgs.overlays = [ dotfilesOverlay ]; }
           aurora.nixosModules.hardware
           ./nixos/macbook-aurora/default.nix
           home-manager.nixosModules.home-manager
@@ -135,6 +143,7 @@
       mkFramearchSystem = extraModules: nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
         modules = [
+          { nixpkgs.overlays = [ dotfilesOverlay ]; }
           # Named explicitly (not the directory) so the VM variant's own
           # `imports = [ ./default.nix ]` resolves to the same path and the
           # module system dedupes it instead of defining options twice.
@@ -223,7 +232,10 @@
       # Locked tooling for both CI variants. `just ci-public` validates
       # encrypted SOPS metadata without decrypting or needing an age key.
       devShells = nixpkgs.lib.genAttrs systems (system: let
-        pkgs = nixpkgs.legacyPackages.${system};
+        pkgs = import nixpkgs {
+          inherit system;
+          overlays = [ dotfilesOverlay ];
+        };
         python = pkgs.python3.withPackages (ps: [ ps.pyyaml ]);
       in {
         ci = pkgs.mkShell {
@@ -327,6 +339,7 @@
           ./darwin/macbook.nix
           home-manager.darwinModules.home-manager
           ({ pkgs, ... }: {
+            nixpkgs.overlays = [ dotfilesOverlay ];
             system.stateVersion = 7;
             system.primaryUser = "juanbenjumea";
             users.users.juanbenjumea.home = "/Users/juanbenjumea";
@@ -362,6 +375,7 @@
         system = "x86_64-linux";
         specialArgs.wslModule = nixos-wsl.nixosModules.default;
         modules = [
+          { nixpkgs.overlays = [ dotfilesOverlay ]; }
           ./nixos-wsl/configuration.nix
           home-manager.nixosModules.home-manager
           {

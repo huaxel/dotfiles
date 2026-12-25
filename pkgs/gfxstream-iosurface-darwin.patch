@@ -1,0 +1,16 @@
+Fix gfxstream 0.1.2 IOSurface pointer type on Darwin.
+Clang 23 (nixpkgs 2026-12) makes -Wincompatible-pointer-types an error, so
+IOSurfaceRef* no longer compiles where the APIs expect IOSurfaceRef. The
+void* argument is already the surface itself, not a pointer to it.
+
+--- a/host/gl/glestranslator/EGL/MacNative.m
++++ b/host/gl/glestranslator/EGL/MacNative.m
+@@ -274,7 +274,7 @@ void nsConvertVideoFrameToNV12Textures(void* context,
+ 
+     glEnable(GL_TEXTURE_RECTANGLE);
+ 
+-    IOSurfaceRef* surface = (IOSurfaceRef*)iosurface;
++    IOSurfaceRef surface = (IOSurfaceRef)iosurface;
+ 
+     GLsizei surface_w = (GLsizei)IOSurfaceGetWidth(surface);
+     GLsizei surface_h = (GLsizei)IOSurfaceGetHeight(surface);

@@ -15,7 +15,11 @@
     "vercel-ai-gateway/deepseek/deepseek-v4.1-flash",
     "vercel-ai-gateway/deepseek/deepseek-v4.1-flash-1214",
     "opendesign/deepseek-v4.1-flash-1214",
-    "claude-code/claude-opus-5-6"
+    "claude-code/claude-opus-5-6",
+    "dl/tencent/hy4-flash",
+    "dl/deepseek/deepseek-v4.1-flash-1214",
+    "dl/moonshotai/kimi-k3.1-pro",
+    "google/gemini-4-carbon"
   ],
   "lastChangelogVersion": "0.0.0",
   "theme": "high-contrast",
