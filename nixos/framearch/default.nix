@@ -1,10 +1,9 @@
-# NixOS system configuration for framearch, the physical workstation that
-# currently runs CachyOS. Home Manager still owns the user environment; this
-# file owns everything root-owned that used to live in /etc, pacman, and
-# hand-written systemd units.
+# NixOS system configuration for framearch, the physical workstation. Home
+# Manager still owns the user environment; this file owns everything root-owned
+# that used to live in /etc, pacman, and hand-written systemd units.
 #
-# Target state, not yet activated: see docs/nixos-framearch-migration.md for
-# the install and rollback procedure.
+# This is the only system on the disk: CachyOS was removed on 2026-12-25. See
+# docs/nixos-framearch-migration.md for the history.
 { config, lib, pkgs, ... }:
 
 let
@@ -15,7 +14,6 @@ in
     ./hardware.nix
     ./desktop.nix
     ./ai-stack.nix
-    ./remote-trial.nix
     # The four self-hosted runners whose credentials survived the migration.
     ./actions-runners.nix
     # The ephemeral CI runner controller that serves the `aanbestedingen-ephemeral`
@@ -40,12 +38,6 @@ in
   # ai-stack.nix keeps its sandbox faithful to the Arch unit.
   services.framearchAi.haloBox.enable = true;
 
-  # This machine is reached over Tailscale and has no operator at the console.
-  # If a boot does not come back on the network, hand the next boot to the
-  # other firmware entry instead of stranding it. Remove this once the trial is
-  # over and CachyOS is gone; see nixos/framearch/remote-trial.nix.
-  services.framearchRemoteTrial.enable = true;
-
   # CachyOS calls this box framearch-juan. Tailscale MagicDNS, the embedding
   # endpoint in config/environment.d/10-dotfiles.conf, and every rex client
   # address it by that name, so the hostname is not cosmetic.
@@ -58,32 +50,15 @@ in
   system.stateVersion = "27.05";
 
   # ----------------------------------------------------------------- boot
-  # GRUB, not systemd-boot: the ESP here is 300 MiB and already 648 KiB into
-  # it with CachyOS's own stub. systemd-boot copies a kernel plus initrd per
-  # generation onto that ESP; GRUB reads them from /boot on btrfs instead, so
-  # the shared ESP only ever holds /EFI/nixos beside /EFI/cachyos.
+  # GRUB, not systemd-boot: the ESP here is only 300 MiB. systemd-boot copies a
+  # kernel plus initrd per generation onto that ESP; GRUB reads them from /boot
+  # on btrfs instead, so the ESP never holds a kernel.
   boot.loader.grub = {
     enable = true;
     device = "nodev"; # EFI-only install; no MBR write
     efiSupport = true;
     efiInstallAsRemovable = false;
     configurationLimit = 10;
-    # os-prober cannot find CachyOS here: it lives in the sibling `@`
-    # subvolume, and the installer's chroot only has `@nixos` mounted, so the
-    # probe reported zero matches on the first install (2026-12-07). The
-    # explicit entry chainloads CachyOS's own GRUB from the shared ESP, so one
-    # menu reaches both systems. Kept in addition to the probe, which still
-    # covers a normal partition layout.
-    useOSProber = true;
-    extraEntries = ''
-      menuentry "CachyOS (chainload)" {
-        insmod part_gpt
-        insmod fat
-        insmod chain
-        search --no-floppy --fs-uuid --set=root CA99-5E0A
-        chainloader /EFI/cachyos/grubx64.efi
-      }
-    '';
   };
   boot.loader.efi.canTouchEfiVariables = true;
   # The ESP is mounted at /boot/efi (CachyOS's own convention) while /boot
