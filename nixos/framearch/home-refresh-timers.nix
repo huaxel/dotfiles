@@ -156,6 +156,20 @@ let
     timer = { name = "awards-refresh"; OnCalendar = "Sun 07:00"; };
   };
 
+  motherduckSync = mkTimer {
+    description = "Copy local Tenderpad data into the service-owned MotherDuck database";
+    exec = justRefresh "sync-motherduck" [ "md:tenderpad_api" ];
+    extraService = {
+      WorkingDirectory = repo;
+      ExecStartPre = "${repoPreflight}";
+      Environment = [ "PATH=${binPath}:${python}/bin:${home}/.cargo/bin" ];
+      EnvironmentFile = [ "${home}/.config/aanbestedingen/motherduck.env" ];
+      ExecStartPost = "${pkgs.systemd}/bin/systemctl --user restart aanbestedingen-api.service";
+      TimeoutStartSec = "20min";
+    };
+    timer = { name = "motherduck-sync"; OnCalendar = "*-*-* 09:45"; };
+  };
+
   publicSnapshot = mkTimer {
     description = "Build and publish a fresh public snapshot";
     exec = publicSnapshotRefresh;
@@ -232,6 +246,7 @@ in
       };
     }
     awards
+    motherduckSync
     publicSnapshot
     kboStage
     datastoreIndex

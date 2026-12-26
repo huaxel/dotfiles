@@ -66,6 +66,7 @@ let
     ${pkgs.git}/bin/git diff --quiet --cached -- . ':(exclude).pi'
     test -s ${home}/datastore/aanbestedingen/stores/tenders.duckdb
     test -s ${home}/datastore/aanbestedingen/kbo/kbo_enrich.duckdb
+    test -s ${home}/.config/aanbestedingen/motherduck.env
   '';
 
   # `just serve-prod <bind-ip> <port> <tenders> <kbo>`. The Arch unit passed a
@@ -99,8 +100,7 @@ let
         # RUSTUP_TOOLCHAIN would override it and build with the wrong compiler.
         unset RUSTUP_TOOLCHAIN
         exec ${pkgs.just}/bin/just serve-prod "$ip" 18000 \
-          ${lib.escapeShellArg "${home}/datastore/aanbestedingen/stores/tenders.duckdb"} \
-          ${lib.escapeShellArg "${home}/datastore/aanbestedingen/kbo/kbo_enrich.duckdb"}
+          md:tenderpad_api md:tenderpad_api
       fi
       attempts=$((attempts + 1))
       sleep 2
@@ -225,7 +225,10 @@ in
     Service = {
       Type = "simple";
       WorkingDirectory = "${home}/aanbestedingen";
-      EnvironmentFile = "${home}/.config/aanbestedingen/api-token.env";
+      EnvironmentFile = [
+        "${home}/.config/aanbestedingen/api-token.env"
+        "${home}/.config/aanbestedingen/motherduck.env"
+      ];
       Environment = [ "PATH=${preflightPath}" ];
       ExecStartPre = "${aanbestedingenPreflight}";
       ExecStart = "${aanbestedingenServe}";
