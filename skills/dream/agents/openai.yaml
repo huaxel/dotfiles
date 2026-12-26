@@ -1,0 +1,5 @@
+interface:
+  display_name: "Dream"
+  short_description: "Run a bounded memory consolidation pass and refresh the project wiki"
+policy:
+  allow_implicit_invocation: false

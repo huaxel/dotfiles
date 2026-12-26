@@ -348,25 +348,57 @@ in
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/AGENTS.md";
   home.file.".claude/CLAUDE.md".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/AGENTS.md";
-  # Claude only discovers skills under ~/.claude/skills, not ~/.agents/skills.
-  # Add missing per-skill symlinks without replacing plugin-managed or local skills.
-  home.activation.claudeSkills = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+  # Harnesses discover shared skills through ~/.agents/skills; Claude Code reads
+  # only ~/.claude/skills. Keep both populated with per-skill links into the
+  # catalog, adding missing links without replacing harness-installed or local
+  # entries. The shared root must be a directory rather than one link to the
+  # checkout so an install lands beside the catalog, not inside Git.
+  home.activation.skillLinks = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
     checkout="${config.home.homeDirectory}/dotfiles"
     skills_source="$checkout/skills"
-    skills_target="${config.home.homeDirectory}/.claude/skills"
     run env PATH="${lib.makeBinPath [ pkgs.git ]}:$PATH" \
       ${pkgs.python3}/bin/python3 "$checkout/scripts/skill_bundle.py" hydrate --checkout "$checkout"
-    mkdir -p "$skills_target"
-    find "$skills_source" -mindepth 2 -maxdepth 2 -type f -name SKILL.md -print | sort | while IFS= read -r skill_file; do
-      skill_name="$(basename "$(dirname "$skill_file")")"
-      source="$(dirname "$skill_file")"
-      target="$skills_target/$skill_name"
-      if [[ -e "$target" || -L "$target" ]]; then
-        # Keep existing entries (including plugin/local overrides) untouched.
-        continue
+
+    link_missing_skills() {
+      local skills_target="$1"
+      local skill_file skill_name skill_source target
+      find "$skills_source" -mindepth 2 -maxdepth 2 -type f -name SKILL.md -print | sort | while IFS= read -r skill_file; do
+        skill_name="$(basename "$(dirname "$skill_file")")"
+        skill_source="$(dirname "$skill_file")"
+        target="$skills_target/$skill_name"
+        if [[ -e "$target" || -L "$target" ]]; then
+          # Keep existing entries (including plugin/local overrides) untouched.
+          continue
+        fi
+        ln -s -- "$skill_source" "$target"
+      done
+    }
+
+    agents_skills="${config.home.homeDirectory}/.agents/skills"
+    if [ -L "$agents_skills" ]; then
+      existing_target="$(readlink "$agents_skills")"
+      if [ "$existing_target" = "$skills_source" ] || [ ! -e "$agents_skills" ]; then
+        rm "$agents_skills"
+      else
+        echo "warning: leaving $agents_skills alone: it links to $existing_target" >&2
       fi
-      ln -s -- "$source" "$target"
-    done
+    fi
+    if [ ! -L "$agents_skills" ]; then
+      mkdir -p "$agents_skills"
+      for skill_source in "$skills_source"/*; do
+        [ -d "$skill_source" ] || continue
+        target="$agents_skills/$(basename "$skill_source")"
+        if [[ -e "$target" || -L "$target" ]]; then
+          # Keep harness-installed entries and local overrides untouched.
+          continue
+        fi
+        ln -s -- "$skill_source" "$target"
+      done
+    fi
+
+    claude_skills="${config.home.homeDirectory}/.claude/skills"
+    mkdir -p "$claude_skills"
+    link_missing_skills "$claude_skills"
   '';
   home.file.".pi/agent/AGENTS.md".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/AGENTS.md";

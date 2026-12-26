@@ -1,6 +1,7 @@
 ---
 name: dream
 description: Dream pass for pi memory. Corrects MEMORY.md against daily logs and disk reality, distills recent dailies into durable entries, prunes the scratchpad, renders the project wiki from each project's memory INDEX (~/.pi/agent/memory/wiki/), and refreshes the MEMORY.md INDEX. Run only when the user asks for a dream pass or memory consolidation. Suggest a pass after a project milestone lands, when a daily log exceeds 40 KB of undistilled work, or when an in-session memory correction reveals drift.
+disable-model-invocation: true
 ---
 
 # Dream pass

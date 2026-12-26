@@ -80,8 +80,11 @@
     "!**/synced/*/deep-research/SKILL.md",
     "!**/synced/*/internal-comms/SKILL.md",
     "!**/synced/*/learn/SKILL.md",
+    "!**/synced/*/docx/SKILL.md",
+    "!**/synced/*/pdf/SKILL.md",
     "!**/synced/*/pptx/SKILL.md",
     "!**/synced/*/theme-factory/SKILL.md",
+    "!**/synced/*/xlsx/SKILL.md",
     "!**/synced/*/web-artifacts-builder/SKILL.md"
   ],
   "hideThinkingBlock": true,

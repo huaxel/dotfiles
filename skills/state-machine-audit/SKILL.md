@@ -2,6 +2,7 @@
 name: state-machine-audit
 description: Find and explain implicit state machines in an app or system. Use for “find all the implicit state machines,” lifecycle/state audits, interacting status flags, invalid state combinations, and hidden ordering or recovery rules. Not for automatically introducing a state-machine framework or merely drawing a known workflow.
 license: MIT
+disable-model-invocation: true
 ---
 
 # State Machine Audit

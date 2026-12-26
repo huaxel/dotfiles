@@ -1,0 +1,5 @@
+interface:
+  display_name: "Socratic Tutor"
+  short_description: "Structured Socratic tutoring with diagnostics, skill map, and spaced review"
+policy:
+  allow_implicit_invocation: false

@@ -1,0 +1,5 @@
+interface:
+  display_name: "Cleaning Card"
+  short_description: "Pick and run one due maintenance routine from the durability ledger"
+policy:
+  allow_implicit_invocation: false

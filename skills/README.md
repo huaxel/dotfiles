@@ -1,12 +1,12 @@
 # Shared agent skills
 
-`skills/` is the source for reusable cross-agent skills. Unix bootstrap creates `~/.agents/skills` as a real directory holding one symlink per top-level entry of `skills/` — never as a single link to the checkout — so nested material under `synced/` stays discoverable while a harness that installs skills into that root writes beside the catalog instead of into Git. The Windows agent-state sync copies the tree. Pi, Codex, Amp, Gemini CLI, Cursor, and Copilot CLI can discover that shared root according to their current conventions. Claude Code only reads `~/.claude/skills`, which is a link to `~/.agents/skills`, or a real directory where Home Manager adds per-skill links that leave plugin-managed and machine-local entries untouched. Either way the entries point back to the canonical checkout; they are not copied skill files.
+`skills/` is the source for reusable cross-agent skills. Unix bootstrap and Home Manager activation keep `~/.agents/skills` as a real directory holding one symlink per top-level entry of `skills/` — never as a single link to the checkout — so nested material under `synced/` stays discoverable while a harness that installs skills into that root writes beside the catalog instead of into Git. Both replace a stale catalog symlink if one is still present and leave existing entries, including harness installs and local overrides, untouched. The Windows agent-state sync copies the tree. Pi, Codex, Amp, Gemini CLI, Cursor, and Copilot CLI can discover that shared root according to their current conventions. Claude Code only reads `~/.claude/skills`, which is a link to `~/.agents/skills`, or a real directory where Home Manager activation adds per-skill links that leave plugin-managed and machine-local entries untouched. Either way the entries point back to the canonical checkout; they are not copied skill files.
 
 ## Ownership
 
 - Top-level skill directories are locally maintained or explicitly installed integrations. Keep one canonical copy; use harness links rather than independently edited copies when the content should stay shared.
 - `synced/` is vendor-managed source material. Preserve it rather than patching generated copies. Inspect upstream updates, then apply environment-specific selection in harness configuration.
-- `pi/agent/skills/` contains Pi-only workflows. Put portable project skills in `.agents/skills/<name>/`, not a harness-specific directory by default.
+- `pi/agent/skills/` is reserved for Pi-only workflows (currently empty). Put portable project skills in `.agents/skills/<name>/`, not a harness-specific directory by default.
 - Harness-local skills may be intentional overrides. `just doctor-skills` reports shared-name copies without overwriting them. A linked skill directory is a pointer rather than a copy, so a harness-specific variant is not reported as drift. Review the diff and ownership before replacing one; retain originals outside discovery roots.
 - If a harness's built-in skills appear here as untracked directories, a tool re-seeded the catalog on startup: this happened on 2026-11-11 and again on 2026-11-25, when the shared root was still a single link to this checkout. `~/.agents/skills` is now a directory of links, so a repeat install lands beside the catalog instead of inside Git and the next commit cannot carry it; `just doctor-skills` reports such an entry, and `just check-skills` still fails on copies that do reach this tree. Delete the copies (the originals stay in the harness) rather than adopting them. Attribution for the 2026-11-25 re-seed is still open, with these ruled out: `~/.cursor/skills-cursor` copying its current files (13 of 21 differed), any on-disk cache (the stale content existed only in this repository's history), a HEAD reflog event (none at that minute), and a shell command from a concurrent Pi, Claude, or Grok session (none touched the tree). A path-level `git restore` of historical paths leaves no reflog entry, so it remains a candidate; otherwise the writer is a harness materializing a cached bundle at startup. Reproduce with a fresh `just doctor-skills` run after each harness starts.
 
@@ -26,16 +26,24 @@ Auto-routed (the model may load these on its own):
 
 - **code-review:** grade findings by evidence and report a verdict without editing; modes for normal, adversarial, blast-radius, and simplify reviews.
 - **be-ambitious:** reconsider the goal; discover what this could become.
-- **deepen-task:** improve evidence, methods, and verification within the current goal.
+- **deepen-task:** improve evidence, methods, and verification within the current goal. Use research-depth for open-ended investigations and experiment loops.
+- **research-depth:** push one research idea past the edge of what is known instead of spreading effort across shallow directions; for investigations and experiment loops.
 - **agent-defaults:** improve architecture and checks so agents naturally do the right thing.
 - **property-based-testing:** find meaningful invariants, design generators, and classify minimized counterexamples. Does not require a new library for every task.
 - **prove-it:** replace assurances with reproducible empirical or formal checks, stating assumptions, scope, and remaining gaps.
-- **state-machine-audit:** reconstruct hidden lifecycles, transitions, and invalid states from code; audit before proposing structural changes.
-- **dream:** maintain Pi memory; correct entries against logs and refresh the wiki.
 - **worktrees:** isolate tasks with Worktrunk and optionally launch a program or agent in a Rex tab or pane at the verified checkout. Use the existing Rex skill for terminal-only tasks.
-- **socratic-tutor:** run a real tutoring session (diagnostic, skill map at levels 0-5, spaced review, final assessment) when the user asks to be taught, quizzed, or drilled to mastery. One-off "explain X" questions are answered directly.
+- **modern-web-guidance:** consult bundled web platform guides when choosing a browser API, accessibility behavior, or compatibility fallback.
+- **qlik:** inspect Qlik Sense apps and metadata via `qlix` with Rex SSO reuse (read-only).
+- **rex:** manage Rex sessions, tabs, panes, and connected Rex apps.
+- **terminal-browser:** run and drive the interactive terminal browser in a split Rex pane.
+- **theory-of-mind:** build every output for the next consumer, assuming they have only the context that ships with it.
 
 Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
+
+- **cleaning-card:** pick and run one due maintenance routine from the durability ledger.
+- **dream:** maintain Pi memory; correct entries against logs and refresh the wiki.
+- **socratic-tutor:** run a real tutoring session (diagnostic, skill map at levels 0-5, spaced review, final assessment) when asked to teach, quiz, or drill to mastery.
+- **state-machine-audit:** reconstruct hidden lifecycles, transitions, and invalid states from code; audit before proposing structural changes.
 
 - **architect:** compare caller-facing interfaces and failure behavior before implementing a consequential boundary change.
 - **reflect:** diagnose repeated agent mistakes from bounded session evidence and recommend a targeted fix; read-only by default.
@@ -91,7 +99,7 @@ Removed for redundancy with the current model or a missing capability, judged on
 - `rex-ladybird`: duplicated `terminal-browser`, which `AGENTS.md` already names as the interactive browser, and half its content was human keybindings that belong to the module. Ladybird is still available through `ladyctl` and the `rex-extensions` module; it just has no agent skill.
 - `knap`, `defuddle`, `obsidian-headless`: their CLIs are not installed. `web-perf`: its `chrome-devtools` MCP server is no longer configured. `json-canvas`, `obsidian-markdown`, `obsidian-bases`: public format specs the model already knows, and the vault has no `.base` or `.canvas` files.
 
-Pi’s `pi/agent/settings.json` excludes the synced docs connector, Claude browser/computer-use connectors, Google Workspace connector, Claude memory import, and morning-brief workflow. They depend on capabilities not present in the current Pi setup. Their vendor files remain available to other harnesses. It also excludes the synced research, internal-comms, teaching, and artifact-theming skills, plus `pptx`: these either need a subagent or artifact capability Pi lacks, or never routed in 90 days of recorded Pi sessions while costing the most description budget. These exclusions are a capability and routing profile, not dynamic tool detection; revisit them if Pi gains the required integrations or the work recurs. The exclusion of the synced `web-artifacts-builder` path is retained for older hydrated checkouts; fresh hydration omits that copy, and the top-level adaptation is explicit-only (`/skill:web-artifacts-builder`). A project can explicitly enable an exact skill path with Pi’s `+path` resource override when appropriate.
+Pi’s `pi/agent/settings.json` excludes the synced docs connector, Claude browser/computer-use connectors, Google Workspace connector, Claude memory import, and morning-brief workflow. They depend on capabilities not present in the current Pi setup. Their vendor files remain available to other harnesses. It also excludes the synced research, internal-comms, teaching, artifact-theming, and Office/PDF skills (`docx`, `pdf`, `pptx`, `xlsx`): these either need a subagent or artifact capability Pi lacks, or rarely route in Pi while costing the most description budget. These exclusions are a capability and routing profile, not dynamic tool detection; revisit them if Pi gains the required integrations or the work recurs. The exclusion of the synced `web-artifacts-builder` path is retained for older hydrated checkouts; fresh hydration omits that copy, and the top-level adaptation is explicit-only (`/skill:web-artifacts-builder`). A project can explicitly enable an exact skill path with Pi’s `+path` resource override when appropriate.
 
 ## Checks
 

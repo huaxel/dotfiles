@@ -311,7 +311,7 @@ def shared_root_drift(root: Path, home: Path) -> list[str]:
     ]
     if missing:
         shown = ", ".join(missing[:6]) + (" …" if len(missing) > 6 else "")
-        notes.append(f"{shared}: missing links for {shown}; re-run bootstrap.sh")
+        notes.append(f"{shared}: missing links for {shown}; re-run bootstrap.sh or Home Manager activation")
     return notes
 
 

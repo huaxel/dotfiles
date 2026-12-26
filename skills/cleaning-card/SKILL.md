@@ -2,6 +2,7 @@
 name: cleaning-card
 description: Pick and run one due routine from a durability ledger — the "cleaning card" on the toilet wall. Use when asked to do a routine, a cleaning pass, "the card", "up my sleeve", or when you have idle capacity and want the stalest useful check. Selects least-recently-done and samples among overdue; never schedules or pushes.
 license: MIT
+disable-model-invocation: true
 ---
 
 # Cleaning card
