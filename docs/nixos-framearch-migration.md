@@ -760,17 +760,26 @@ Their three binaries do run here, which is why this is a preflight fix and not
 a port: `ted-ingest --help`, `bosa-ingest --help` and `refresh-drift --help` all
 execute through nix-ld, so the Arch builds are usable as-is.
 
-## Ported: the Tenderpad refresh timers (five of seven)
+## Ported: the Tenderpad refresh timers (five of seven, plus the public snapshot)
 
 `nixos/framearch/home-refresh-timers.nix` owns `awards-refresh`, `kbo-stage`,
-`datastore-index`, `notice-graph`, `datastore-check`, and the
-`aanbestedingen-notify@` failure template. Two deliberate departures:
+`datastore-index`, `notice-graph`, `datastore-check`, the weekly
+`public-snapshot` refresh, and the `aanbestedingen-notify@` failure template.
+Two deliberate departures:
 
 - `derived-graph.py` imports `duckdb`, so every script runs under one
   `python3.withPackages [ duckdb ]` rather than three different interpreters;
 - `just` recipes build with rustup's cargo, and an inherited `RUSTUP_TOOLCHAIN`
   would override the repository's pinned `rust-toolchain.toml`, so the wrapper
   unsets it (the Arch units did the same inline).
+
+`public-snapshot` was added on 2026-12-26 after the first manual
+`just refresh-public-snapshot` succeeded. It runs Sundays at 11:00 (after the
+daily ingests and morning datastore checks), with its own tool PATH (cargo,
+pnpm 10, Node 26, Docker, curl, jq, python3), a temporary empty Docker config
+so the missing `docker-credential-desktop` cannot block the probe, and a preflight
+that requires clean, pushed `main` and both datastore files. A failure wakes the
+same `aanbestedingen-notify@` handler; old snapshots are never deleted.
 
 Verified: `systemd-analyze --user verify` passes on all five services, five
 timers and the template; the calendar specs match the Arch ones (`Sun 07:00`,

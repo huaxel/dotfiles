@@ -1,6 +1,7 @@
 # The Tenderpad refresh timers.
 #
-# Only five of the seven Arch timers are here. `ted-refresh` and `bda-refresh`
+# The five ported Arch timers are here, plus the weekly public snapshot
+# refresh added after the manual refresh worked. `ted-refresh` and `bda-refresh`
 # are deliberately still Arch units, because their effective command does not
 # come from their base unit file: a stack of numbered drop-ins resets and
 # re-sets `ExecStart` to a per-experiment build under
@@ -64,6 +65,60 @@ let
     exec ${pkgs.just}/bin/just ${recipe} ${lib.escapeShellArgs args}
   '';
 
+  # The public snapshot refresh runs cargo, pnpm/Node, Docker and the smoke
+  # check as well as `just`; name every tool here so a service PATH cannot
+  # silently lose one. pnpm 10 matches the lockfile and the toolchain the
+  # manual release used on this host. pnpm's bin shims call sed, and the smoke
+  # script calls grep/awk, which NixOS does not fold into coreutils.
+  snapshotPath = lib.concatStringsSep ":" [
+    "${home}/.cargo/bin"
+    (lib.makeBinPath [
+      pkgs.bash
+      pkgs.coreutils
+      pkgs.curl
+      pkgs.docker-client
+      pkgs.gawk
+      pkgs.gcc
+      pkgs.git
+      pkgs.gnugrep
+      pkgs.gnused
+      pkgs.jq
+      pkgs.just
+      pkgs.nodejs_26
+      pkgs.pnpm_10
+      pkgs.python3
+    ])
+  ];
+
+  # The refresh script itself refuses a dirty or unpushed main and missing
+  # stores; fail those before spending a build. Unlike the older ported timers
+  # it checks the whole tree, because that is what the publish script requires.
+  publicSnapshotPreflight = pkgs.writeShellScript "aanbestedingen-public-snapshot-preflight" ''
+    set -eu
+    cd ${repo}
+    test "$(${pkgs.git}/bin/git rev-parse --abbrev-ref HEAD)" = main
+    test -z "$(${pkgs.git}/bin/git status --porcelain)"
+    test "$(${pkgs.git}/bin/git rev-parse HEAD)" = "$(${pkgs.git}/bin/git rev-parse origin/main)"
+    test -s ${data}/stores/tenders.duckdb
+    test -s ${data}/kbo/kbo_enrich.duckdb
+  '';
+
+  publicSnapshotRefresh = pkgs.writeShellScript "aanbestedingen-refresh-public-snapshot" ''
+    set -eu
+    cd ${repo}
+    unset RUSTUP_TOOLCHAIN
+    # Interactive shells export CLOUDFLARE_API_TOKEN without the account scope
+    # wrangler needs; the host's saved OAuth login is the one that works.
+    unset CLOUDFLARE_API_TOKEN
+    # docker-credential-desktop is not installed here; an empty config lets
+    # Docker build and probe without looking for the helper.
+    docker_config="$(${pkgs.coreutils}/bin/mktemp -d -t tenderpad-docker.XXXXXX)"
+    trap '${pkgs.coreutils}/bin/rm -rf "$docker_config"' EXIT
+    printf '{}\n' >"$docker_config/config.json"
+    export DOCKER_CONFIG="$docker_config"
+    ${pkgs.just}/bin/just refresh-public-snapshot "$@"
+  '';
+
   pythonUnit = script: extraArgs: "${python}/bin/python3 ${data}/manifests/${script}${extraArgs}";
 
   # One shape for every timer: oneshot, persistent so a missed window runs at
@@ -99,6 +154,21 @@ let
       ExecStartPre = "${repoPreflight}";
     };
     timer = { name = "awards-refresh"; OnCalendar = "Sun 07:00"; };
+  };
+
+  publicSnapshot = mkTimer {
+    description = "Build and publish a fresh public snapshot";
+    exec = publicSnapshotRefresh;
+    extraService = {
+      WorkingDirectory = repo;
+      ExecStartPre = "${publicSnapshotPreflight}";
+      Environment = [ "PATH=${snapshotPath}" ];
+      TimeoutStartSec = "60min";
+      NoNewPrivileges = true;
+    };
+    # Sunday after the daily ingests and the morning datastore checks, so the
+    # stores are fresh and the build is not competing with a data refresh.
+    timer = { name = "public-snapshot"; OnCalendar = "Sun 11:00"; };
   };
 
   kboStage = mkTimer {
@@ -162,6 +232,7 @@ in
       };
     }
     awards
+    publicSnapshot
     kboStage
     datastoreIndex
     noticeGraph
