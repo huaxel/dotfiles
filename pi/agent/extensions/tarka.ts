@@ -32,8 +32,12 @@ import {
 export const TARKA_PROVIDER = "tarka";
 export const TARKA_BASE_URL = "https://tarka.rest/v1";
 
-/** Bounded retries for transient Tarka 429/5xx gateway failures. */
-export const TARKA_PROVIDER_MAX_RETRIES = 5;
+/**
+ * Bounded retries for transient Tarka 429/5xx gateway failures. The seat
+ * gateway returns 429 with Retry-After=1s while its queue is full, so 10
+ * retries ride out ~10-15s bursts; longer saturation still surfaces to Pi.
+ */
+export const TARKA_PROVIDER_MAX_RETRIES = 10;
 export const TARKA_PROVIDER_MAX_RETRY_DELAY_MS = 60_000;
 
 /**

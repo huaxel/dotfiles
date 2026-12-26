@@ -52,7 +52,7 @@ const defaults = tarka.tarkaStreamOptions({});
 assert.equal(defaults.maxRetries, tarka.TARKA_PROVIDER_MAX_RETRIES);
 assert.equal(defaults.maxRetryDelayMs, tarka.TARKA_PROVIDER_MAX_RETRY_DELAY_MS);
 assert.equal(tarka.tarkaStreamOptions({ maxRetries: 0 }).maxRetries, tarka.TARKA_PROVIDER_MAX_RETRIES);
-assert.equal(tarka.tarkaStreamOptions({ maxRetries: 9 }).maxRetries, 9);
+assert.equal(tarka.tarkaStreamOptions({ maxRetries: 12 }).maxRetries, 12);
 assert.equal(tarka.tarkaStreamOptions({ maxRetryDelayMs: 5000 }).maxRetryDelayMs, 5000);
 
 console.log("tarka extension: ok");
