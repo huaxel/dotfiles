@@ -229,7 +229,7 @@ in
         "${home}/.config/aanbestedingen/api-token.env"
         "${home}/.config/aanbestedingen/motherduck.env"
       ];
-      Environment = [ "PATH=${preflightPath}" ];
+      Environment = [ "PATH=${preflightPath}" "CARGO_BUILD_JOBS=4" ];
       ExecStartPre = "${aanbestedingenPreflight}";
       ExecStart = "${aanbestedingenServe}";
       Restart = "always";
