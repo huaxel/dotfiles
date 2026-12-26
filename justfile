@@ -931,7 +931,8 @@ nixos-runner-artifacts:
 
 # Build and install the ephemeral runner controller and validate it as root.
 # The controller accepts only the `gh` client compiled into it, so the pin here
-# is this flake's own pkgs.gh; it is linked statically because the units run with
+# is the module's fixed `ghClient`, which nixpkgs updates do not move. Rerun this
+# after changing that version, before `just nixos-switch`. It is linked statically because the units run with
 # ProtectHome=tmpfs and a nix-shell-linked build would lose its store paths to
 # nix-gc. Set TENDERPAD_DIR if the checkout is not in its usual place.
 # After this, only the fine-grained token and `just nixos-switch` remain: see
@@ -945,13 +946,13 @@ nixos-runner-controller:
     [ -d "$crate" ] || { echo "crate not found at $crate (set TENDERPAD_DIR)" >&2; exit 1; }
 
     # The renderer writes this exact path into /etc/aanbestedingen-runner/config.json.
-    hint="this flake's pkgs.gh; see nixos/framearch/runner-controller.nix"
+    hint="ghClient in nixos/framearch/runner-controller.nix"
     repo="${DOTFILES_DIR:-$HOME/dotfiles}"
     [ -f "$repo/flake.nix" ] || { echo "no flake at $repo (set DOTFILES_DIR)" >&2; exit 1; }
-    gh_dir=$(nix eval --raw --impure --expr \
-        "(builtins.getFlake \"git+file://$repo\").nixosConfigurations.framearch.pkgs.gh.outPath")
+    system="git+file://$repo#nixosConfigurations.framearch.config"
+    gh_dir=$(nix build --no-link --print-out-paths \
+        "$system.services.framearchRunnerController.ghClient")
     gh="$gh_dir/bin/gh"
-    nix build --no-link "$gh_dir" >/dev/null
     static=$(nix build --no-link --print-out-paths nixpkgs#glibc.static | head -1)
 
     echo "building the controller pinned to $gh ($hint)"
@@ -970,6 +971,11 @@ nixos-runner-controller:
     fi
     echo "  static, gh pin verified"
 
+    # A running job's cleanup would otherwise meet a binary that rejects its config.
+    if systemctl is-active --quiet aanbestedingen-runner.service; then
+        echo "a CI job is running on this controller; retry when it finishes" >&2
+        exit 1
+    fi
     sudo install -d -m 0755 -o root -g root "$(dirname "$target")"
     sudo install -m 0755 -o root -g root "$built" "$target"
     # Verify what landed, not what was built.
@@ -1001,12 +1007,17 @@ nixos-runner-controller:
     fi
     # The units read the rendered config as a store path, not /etc: the module
     # renders /etc through `environment.etc`, and the crate refuses a symlinked
-    # config file. Ask the module which store path it published rather than
-    # guessing, so the check validates exactly what systemd will load.
-    config_path=$(nix eval --raw --impure --expr \
-        "(builtins.getFlake \"git+file://$repo\").nixosConfigurations.framearch.config.services.framearchRunnerController.configPath")
+    # config file. Build the module's own file rather than guessing, so the check
+    # validates exactly what systemd loads after the next switch.
+    config_path=$(nix build --no-link --print-out-paths \
+        "$system.environment.etc.\"aanbestedingen-runner/config.json\".source")
     sudo "$target" check-config --require-credential --config "$config_path"
-    echo "config valid ($config_path); the starter will boot a VM for the next queued job"
+    echo "config valid ($config_path)"
+    if [ "$(readlink -f /etc/aanbestedingen-runner/config.json)" = "$config_path" ]; then
+        echo "the starter will boot a VM for the next queued job"
+    else
+        echo "run \`just nixos-switch\` now: until then CI has no runner"
+    fi
 
 # Store the CI controller's fine-grained token root-only, or rotate it.
 # The token is the entire credential: /etc/aanbestedingen-runner/config.json is

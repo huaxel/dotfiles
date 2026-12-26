@@ -57,6 +57,21 @@ let
     ];
   };
 
+  # The controller accepts only the `gh` path compiled into it, and it is built
+  # outside this flake. `pkgs.gh` moves on nixpkgs updates, which silently
+  # stopped CI on 2026-12-25. A fixed-output fetch does not: its store path
+  # depends only on this name and hash, never on nixpkgs. The upstream binary is
+  # static, so it needs nothing else from the store.
+  #
+  # To update: change version and hash (`nix store prefetch-file --unpack URL`),
+  # run `just nixos-runner-controller`, then `just nixos-switch`.
+  ghVersion = "2.108.0";
+  ghClient = pkgs.fetchzip {
+    name = "aanbestedingen-runner-gh-${ghVersion}";
+    url = "https://github.com/cli/cli/releases/download/v${ghVersion}/gh_${ghVersion}_linux_amd64.tar.gz";
+    hash = "sha256-G4iUKUTcvFjSNtZqBgmraXbelzjjTYb0qFhHNtIFZK0=";
+  };
+
   configFile = (pkgs.formats.json { }).generate "aanbestedingen-runner-config.json" {
     base_image_path = "${cfg.storageDir}/base.img";
     base_image_sha256 = cfg.baseImageSha256;
@@ -81,7 +96,7 @@ let
     gh_home = "${cfg.stateDir}/gh-home";
     # A store path, not `gh` from PATH: the crate passes this to `runuser`
     # directly and the Arch deployment pinned it the same way.
-    gh_binary = "${pkgs.gh}/bin/gh";
+    gh_binary = "${cfg.ghClient}/bin/gh";
     github_repo = cfg.githubRepo;
     runtime_max_seconds = 3300;
     gateway_ip = "198.18.234.1";
@@ -129,11 +144,22 @@ in
         by the operator rather than from this flake. Two constraints, both
         measured: the controller only accepts the `gh` path compiled into it,
         so build with `TENDERPAD_RUNNER_GH_BINARY` set to this module's
-        `''${pkgs.gh}/bin/gh` (check with `--print-gh-binary`); and link it
+        `''${ghClient}/bin/gh` (check with `--print-gh-binary`); and link it
         statically (`-C target-feature=+crt-static` against glibc.static) and
         install it outside /home, because a `nix shell` build depends on
         unrooted store paths that nix-gc removes and the units run with
         `ProtectHome=tmpfs`.
+      '';
+    };
+
+    ghClient = lib.mkOption {
+      type = lib.types.package;
+      readOnly = true;
+      default = ghClient;
+      description = ''
+        GitHub client the controller is compiled against. Read by
+        `just nixos-runner-controller`, so the build and the rendered config
+        cannot name different paths.
       '';
     };
 
@@ -241,7 +267,7 @@ in
     # creates no store reference of its own. Without this, nix-gc could delete
     # the client the config names and every GitHub call would fail with ENOENT
     # long after the last switch.
-    system.extraDependencies = [ pkgs.gh ];
+    system.extraDependencies = [ cfg.ghClient ];
 
     # The static DAC label in the domain XML is uid/gid 949. A real account makes
     # file ownership legible (`ls -l` shows aci-qemu, not 949) and gives libvirt

@@ -912,7 +912,7 @@ controller fails with `must not be a symlink`, which is how this was found.
 | `/usr/bin/{virsh,nft,iptables,qemu-img,xorriso,ssh-keygen,mkfifo,systemctl,…}` | The crate calls those absolute paths. `services.envfs` resolves them from the **caller's** PATH, so the unit's PATH is the fix and no patching is needed. Verified in a real unit: with `PATH` = coreutils only, `/usr/bin/mkfifo` runs and `/usr/bin/virsh` does not; with the declared PATH, all of `virsh` 12.8.0, `nft` 1.1.7, `iptables` 1.8.13, `qemu-img` 11.1.2 and `xorriso` 1.5.8 resolve. |
 | `iptables` writing to the host firewall | `pkgs.iptables`' `bin/iptables` resolves to `xtables-nft-multi`; the unit reports `iptables v1.8.13 (nf_tables)`. The legacy backend would have left the guest isolation silently unapplied against this host's nftables firewall. |
 | `qemu` on PATH for `qemu-img` | `qemu-utils`, not `qemu`: only `qemu-img` is called, and the full package drags every target's firmware into the closure. |
-| `gh` pinned to a store path | `gh_binary = ${pkgs.gh}/bin/gh`, the same shape the Arch config used. |
+| `gh` pinned to a store path | `gh_binary = ${ghClient}/bin/gh`, a fixed upstream release. It was `pkgs.gh` until a nixpkgs update moved that path on 2026-12-25 and the controller, built against the old one, refused its config. Updating it is now deliberate: edit the module, `just nixos-runner-controller`, `just nixos-switch`. |
 | `physical_interface = enp191s0` | Still the LAN NIC name here (`ip -br addr`), so the pinned value holds. A rename would fail closed (no egress), not open. |
 
 ### The two artifacts are reconstructible, not lost
