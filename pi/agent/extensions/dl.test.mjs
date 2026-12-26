@@ -13,6 +13,7 @@ const {
   FALLBACK_MODELS,
   compactTokens,
   createDlExtension,
+  dlBudgetExhausted,
   envDlKey,
   escapeLiteralApiKey,
   dlKeyPath,
@@ -616,6 +617,36 @@ await runTests(
       } finally {
         cleanup();
       }
+    },
+
+    "does not switch to dl when dl's own budget is exhausted": async () => {
+      const { dir, cleanup } = tempDir("dl-exhausted-");
+      try {
+        const keyPath = writeKey(dir);
+        const { fetch } = fakeFetch((url) =>
+          url.endsWith("/v1/usage")
+            ? { ok: true, json: async () => ({ budget: { left: 0, sharePct: 100, usedShare: 1 } }) }
+            : modelsResponse([{ id: DEFAULT_MODEL_ID, vision: true }]),
+        );
+        const { handlers, setModelCalls, pi } = mockPi();
+        await createDlExtension({ keyPath, fetch })(pi);
+
+        const { ctx, notifications } = switchCtx({ model: { provider: "dl", id: DEFAULT_MODEL_ID } });
+        await emitProviderResponse(handlers, 429, ctx);
+        assert(setModelCalls.length === 0, "stays on the original provider");
+        assert(notifications.length === 1 && notifications[0].type === "warning", "warns once");
+        assert(notifications[0].message.includes("budget is exhausted"), "explains why it did not switch");
+      } finally {
+        cleanup();
+      }
+    },
+
+    "budget helper distinguishes exhausted from remaining budget": async () => {
+      assert(dlBudgetExhausted({ budget: { left: 0, sharePct: 100 } }) === true, "zero left");
+      assert(dlBudgetExhausted({ budget: { usedShare: 1 } }) === true, "100% used");
+      assert(dlBudgetExhausted({ budget: { left: 10, sharePct: 50 } }) === false, "budget remains");
+      assert(dlBudgetExhausted({}) === false, "unknown payload is not exhausted");
+      assert(dlBudgetExhausted(undefined) === false, "missing payload is not exhausted");
     },
 
     "does not switch for other statuses or when already on dl": async () => {

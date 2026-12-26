@@ -259,6 +259,22 @@ export async function fetchDlUsage(
   return await response.json().catch(() => undefined);
 }
 
+/** Whether a dl /v1/usage payload reports no remaining weekly budget. */
+export function dlBudgetExhausted(payload: unknown): boolean {
+  if (!payload || typeof payload !== "object") return false;
+  const budget = (payload as { budget?: unknown }).budget;
+  if (!budget || typeof budget !== "object") return false;
+  const value = budget as { left?: unknown; sharePct?: unknown; usedShare?: unknown };
+  if (typeof value.left === "number" && Number.isFinite(value.left) && value.left <= 0) return true;
+  const pct =
+    typeof value.sharePct === "number"
+      ? value.sharePct
+      : typeof value.usedShare === "number"
+        ? value.usedShare * 100
+        : undefined;
+  return typeof pct === "number" && Number.isFinite(pct) && pct >= 100;
+}
+
 /** One-line summary of remaining subscription budget, for a Pi notification. */
 export function formatUsage(payload: unknown): string | undefined {
   if (!payload || typeof payload !== "object") return undefined;
@@ -366,6 +382,22 @@ export function createDlExtension(deps: DlExtensionDeps = {}) {
           if (!fallback) return;
           const model = ctx.modelRegistry?.find(PROVIDER_ID, fallback.id);
           if (!model) return;
+          // Never switch to dl when its own weekly budget is already spent: the
+          // fallback would only fail and strand the user on dl.
+          if (credential) {
+            try {
+              const usage = await fetchDlUsage(credential.baseUrl, credential.key, deps);
+              if (dlBudgetExhausted(usage)) {
+                ctx.ui?.notify(
+                  `dl's weekly budget is exhausted; staying on ${ctx.model?.provider ?? "the current provider"}.`,
+                  "warning",
+                );
+                return;
+              }
+            } catch {
+              // If dl usage cannot be read, keep the existing switch behavior.
+            }
+          }
           if (await pi.setModel(model)) {
             pendingContinue = pi.getSettings?.()?.retry?.enabled === false;
             ctx.ui?.notify(
