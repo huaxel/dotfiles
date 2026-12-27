@@ -8,10 +8,11 @@
 //   node scripts/typecheck-ts.mjs plugins     -> config/pi/plugins/**/*.ts{,x} vs
 //                                               @earendil-works/pi-roam
 //
-// Extensions must be clean. Plugins carry a checked-in baseline of pre-existing
-// type errors (scripts/typecheck/plugins-baseline.txt): the gate fails on any
-// new error and reports when fixes shrink the baseline. `--update-baseline`
-// rewrites it after fixing or intentionally accepting errors.
+// Extensions must be clean. Plugins also carry a checked-in baseline of type
+// errors (scripts/typecheck/plugins-baseline.txt, empty now that the existing
+// errors were fixed): the gate fails on any error beyond it and reports when
+// fixes shrink it. `--update-baseline` rewrites it after fixing or intentionally
+// accepting errors; `--list` prints the current errors with their locations.
 //
 // Both runtimes live outside the repo (Pi TUI install, Pi Roam app runtime), so
 // a host without them skips with a warning unless CI=true, matching
@@ -84,50 +85,77 @@ function bareSpecifiers(files) {
 	return [...specs].sort();
 }
 
-/**
- * Resolve a bare specifier to its declaration entry using the package's
- * `exports` map (or `types`/`main` fallbacks), from a node_modules directory.
- */
-function resolveSpecifier(nodeModules, spec) {
-	const parts = spec.split("/");
-	const name = spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
-	const rest = spec.startsWith("@") ? parts.slice(2) : parts.slice(1);
-	const sub = "." + (rest.length ? "/" + rest.join("/") : "");
-	const pkgDir = path.join(nodeModules, name);
+/** Follow a package.json `exports` condition object to its first string entry. */
+function pickCondition(entry) {
+	if (typeof entry === "string") return entry;
+	if (!entry || typeof entry !== "object") return null;
+	const keys = Object.keys(entry);
+	const ordered = ["types", ...keys.filter((key) => key !== "types")];
+	for (const key of ordered) {
+		const picked = pickCondition(entry[key]);
+		if (picked) return picked;
+	}
+	return null;
+}
+
+/** Resolve a subpath of a package to an existing file, preferring declaration entries. */
+function resolveInPackage(pkgDir, sub) {
 	let pkg;
 	try {
 		pkg = JSON.parse(fs.readFileSync(path.join(pkgDir, "package.json"), "utf8"));
 	} catch {
 		return null;
 	}
-	const pick = (entry) => (entry && typeof entry === "object" ? entry.types ?? entry.import ?? entry.default : entry);
-	const exists = (rel) => typeof rel === "string" && fs.existsSync(path.join(pkgDir, rel)) && !fs.statSync(path.join(pkgDir, rel)).isDirectory();
+	const exists = (rel) =>
+		typeof rel === "string" && fs.existsSync(path.join(pkgDir, rel)) && !fs.statSync(path.join(pkgDir, rel)).isDirectory();
+	const result = (rel) => (exists(rel) ? path.join(pkgDir, rel) : null);
 	const exportsField = pkg.exports;
 	if (typeof exportsField === "string") {
-		return exists(exportsField) && sub === "." ? path.join(pkgDir, exportsField) : null;
+		return sub === "." ? result(exportsField) : null;
 	}
 	if (exportsField && typeof exportsField === "object") {
-		if (sub in exportsField) {
-			const hit = pick(exportsField[sub]);
-			return exists(hit) ? path.join(pkgDir, hit) : null;
-		}
+		if (sub in exportsField) return result(pickCondition(exportsField[sub]));
 		for (const [key, value] of Object.entries(exportsField)) {
 			if (!key.includes("*")) continue;
 			const [prefix, suffix] = key.split("*");
 			if (sub.startsWith(prefix) && sub.endsWith(suffix)) {
 				const star = sub.slice(prefix.length, suffix ? sub.length - suffix.length : undefined);
-				const hit = pick(value);
-				if (typeof hit === "string") {
-					const rel = hit.replaceAll("*", star);
-					if (exists(rel)) return path.join(pkgDir, rel);
+				const hit = pickCondition(value);
+				if (hit !== null) {
+					const resolved = result(hit.replaceAll("*", star));
+					if (resolved) return resolved;
 				}
 			}
 		}
 	}
 	for (const key of ["types", "main"]) {
-		if (sub === "." && typeof pkg[key] === "string" && exists(pkg[key])) return path.join(pkgDir, pkg[key]);
+		if (sub === "." && typeof pkg[key] === "string") {
+			const resolved = result(pkg[key]);
+			if (resolved) return resolved;
+		}
 	}
 	return null;
+}
+
+const isDeclaration = (file) => /\.d\.[cm]?ts$/.test(file);
+
+/**
+ * Resolve a bare specifier to its declaration entry from a node_modules
+ * directory. A package without bundled declarations (react ships plain JS;
+ * its types live in @types/react) must map to the @types entry: mapping to the
+ * JS file silently drops the library's types and breaks JSX prop checking.
+ */
+function resolveSpecifier(nodeModules, spec) {
+	const parts = spec.split("/");
+	const name = spec.startsWith("@") ? parts.slice(0, 2).join("/") : parts[0];
+	const rest = spec.startsWith("@") ? parts.slice(2) : parts.slice(1);
+	const sub = "." + (rest.length ? "/" + rest.join("/") : "");
+	const typeName = name.startsWith("@") ? `@types/${name.slice(1).replace("/", "__")}` : `@types/${name}`;
+	const own = resolveInPackage(path.join(nodeModules, name), sub);
+	if (own && isDeclaration(own)) return own;
+	const types = resolveInPackage(path.join(nodeModules, typeName), sub);
+	if (types) return types;
+	return own;
 }
 
 function pathsMap(nodeModules, specs) {
@@ -139,9 +167,14 @@ function pathsMap(nodeModules, specs) {
 	return paths;
 }
 
-function runTsc({ files, paths, typeRoots, compilerOptions }) {
+function runTsc({ files, paths, typeRoots, compilerOptions, shims = [] }) {
 	const dir = fs.mkdtempSync(path.join(os.tmpdir(), "typecheck-ts-"));
 	const configPath = path.join(dir, "tsconfig.json");
+	const shimFiles = shims.map((text, index) => {
+		const file = path.join(dir, `shim${index}.d.ts`);
+		fs.writeFileSync(file, text);
+		return file;
+	});
 	const config = {
 		compilerOptions: {
 			target: "ES2024",
@@ -154,7 +187,7 @@ function runTsc({ files, paths, typeRoots, compilerOptions }) {
 			paths,
 			...compilerOptions,
 		},
-		files,
+		files: [...files, ...shimFiles],
 	};
 	try {
 		fs.writeFileSync(configPath, JSON.stringify(config, null, 1));
@@ -276,7 +309,7 @@ function readBaseline() {
 
 function writeBaseline(counts) {
 	const lines = [
-		"# Pre-existing plugin type errors, accepted while the gate is introduced.",
+		"# Known plugin type errors (ratchet: keep empty; new entries are regressions).",
 		"# Format: <count>\\t<file> :: TS<code> :: <message>",
 		"# Regenerate after fixing or intentionally accepting errors:",
 		"#   node scripts/typecheck-ts.mjs plugins --update-baseline",
@@ -300,7 +333,7 @@ function parseErrors(output) {
 	return { counts, samples };
 }
 
-function checkPlugins(updateBaseline) {
+function checkPlugins(updateBaseline, listErrors) {
 	const candidates = roamNodeModulesCandidates();
 	if (!candidates.length) {
 		skip("No installed Pi Roam runtime found for plugin type declarations (set PI_ROAM_NODE_MODULES or PI_ROAM_PACKAGE)");
@@ -324,9 +357,17 @@ function checkPlugins(updateBaseline) {
 			moduleResolution: "Bundler",
 			jsx: "react-jsx",
 		},
+		// What Pi Roam's own tsconfig.plugin.json adds: web facet stylesheet and
+		// asset imports (its src/api/v1/web/css.d.ts).
+		shims: [
+			'declare module "*.module.css" { const classes: Readonly<Record<string, string>>; export default classes; }\ndeclare module "*.css";\ndeclare module "*?url" { const url: string; export default url; }\n',
+		],
 	});
 	const { counts, samples } = parseErrors(output);
 	const total = [...counts.values()].reduce((sum, n) => sum + n, 0);
+	if (listErrors) {
+		for (const key of [...counts.keys()].sort()) console.log(`  - ${key}\n      ${samples.get(key)}`);
+	}
 	if (status !== 0 && total === 0) {
 		fail(`plugin typecheck failed without parseable diagnostics (${files.length} files)`, output);
 	}
@@ -366,4 +407,4 @@ const target = args.find((arg) => arg === "extensions" || arg === "plugins");
 if (!target) fail("usage: typecheck-ts.mjs <extensions|plugins> [--update-baseline]");
 if (!haveTsc()) skip("tsc not installed (use nix develop .#ci, or add typescript to PATH)");
 if (target === "extensions") checkExtensions();
-else checkPlugins(args.includes("--update-baseline"));
+else checkPlugins(args.includes("--update-baseline"), args.includes("--list"));
