@@ -38,6 +38,14 @@ ci: ci-core ci-secrets
 check-qmd:
     python3 scripts/tests/qmd-launcher.test.py
 
+# Golden-render tests for the graphs plugin's mpl engine.
+check-mpl:
+    node --test scripts/tests/mpl-render.test.mjs
+
+# Fail if the vendored copies shared by multiple Roam plugins drift apart.
+check-plugin-copies:
+    python3 scripts/tests/plugin-copies.test.py
+
 # Install or upgrade qlix from PyPI.
 install-qlix:
     uv tool install --upgrade --python 3.12 "qlix[browser,direct]"
@@ -108,7 +116,7 @@ ci-public: ci-core
 
 [private]
 [parallel]
-ci-core: check-agents check-pi-settings check-pi-health check-pi-sessions check-qmd check-eventlog check-skills check-memory check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-nu check-env-parity check-nix check-nix-contract
+ci-core: check-agents check-pi-settings check-pi-health check-pi-sessions check-qmd check-eventlog check-skills check-memory check-mpl check-plugin-copies check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-nu check-env-parity check-nix check-nix-contract
 
 # Alias: `just check` = `just ci`
 check: ci
@@ -119,7 +127,7 @@ ci-strict:
     #!/usr/bin/env bash
     set -euo pipefail
     missing=()
-    for tool in age-keygen bun deno gitleaks jq luajit luau nix node npm nu pwsh python3 rsync shellcheck sops wt; do
+    for tool in age-keygen bun deno gitleaks jq luajit luau nix node npm nu pwsh python3 rsync shellcheck sops tsc wt; do
         command -v "$tool" >/dev/null 2>&1 || missing+=("$tool")
     done
     if command -v python3 >/dev/null 2>&1 && ! python3 -c 'import yaml' >/dev/null 2>&1; then
@@ -255,6 +263,9 @@ check-ts:
         exit 1
     fi
     echo "  ✅ TypeScript sources parse (lint findings are advisory)"
+    echo "=== TypeScript (typecheck) ==="
+    node scripts/typecheck-ts.mjs extensions
+    node scripts/typecheck-ts.mjs plugins
 
 # Re-apply machine-local Pi settings from pi/agent/settings.local.json.
 # The clean filter strips local-path packages and machine ids from commits, so

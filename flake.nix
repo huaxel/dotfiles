@@ -263,6 +263,9 @@
             rsync
             shellcheck
             sops
+            # `just check-ts` typechecks extensions and Roam plugins against the
+            # declaration files of the installed runtimes (scripts/typecheck-ts.mjs).
+            typescript
             worktrunk
           ];
         };
