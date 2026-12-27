@@ -12,6 +12,7 @@ import base64
 import hashlib
 import json
 import re
+import urllib.error
 import urllib.request
 from pathlib import Path
 
@@ -99,7 +100,10 @@ def main():
     )
     args = parser.parse_args()
 
-    version, sri_hash = resolve_release(args.version)
+    try:
+        version, sri_hash = resolve_release(args.version)
+    except (urllib.error.URLError, TimeoutError) as error:
+        raise SystemExit(f"OmniWM release lookup failed: {error}")
     current = PIN_FILE.read_text()
     updated = rewrite_pin(current, version, sri_hash)
     if updated == current:

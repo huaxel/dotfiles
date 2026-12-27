@@ -6,8 +6,12 @@
 # unpacked with bsdtar, so the Developer ID signature stays valid) and swap only
 # version + source.
 #
-# Bump with `just bump-omniwm [version]`; it resolves the release asset's
-# published SHA-256 into the SRI hash below. Never edit one without the other.
+# `just darwin-build`, `just darwin-switch`, and `just nix-switch juan@macbook`
+# advance this pin to the latest stable GitHub release before building (offline
+# runs keep the committed pin), so the concrete version below is just the last
+# resolved release and what CI evaluates. `just bump-omniwm [version]` rewrites
+# version + SRI hash from the release asset's published SHA-256; never edit one
+# without the other.
 { omniwm, fetchurl }:
 omniwm.overrideAttrs (old: rec {
   version = "0.9.7";

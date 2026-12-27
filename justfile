@@ -387,6 +387,17 @@ bump-omniwm version="":
     pinned=$(nix eval --raw '{{dotfiles-dir}}#homeConfigurations."juan@macbook".config.programs.omniwm.package.version')
     echo "Resolved pinned OmniWM version: $pinned"
 
+# Move pkgs/omniwm.nix to the latest stable GitHub release before a macbook
+# build/switch. Offline or rate-limited runs keep the committed pin so a
+# switch never fails because GitHub is unreachable.
+[private]
+sync-omniwm-pin:
+    #!/usr/bin/env bash
+    set -uo pipefail
+    if ! python3 {{dotfiles-dir}}/scripts/bump-omniwm.py; then
+        echo "⚠️  Could not resolve the latest OmniWM release; keeping the committed pin in pkgs/omniwm.nix." >&2
+    fi
+
 # Link writable OmniWM Luau settings to this checkout after switching Home Manager.
 link-omniwm-config:
     #!/usr/bin/env bash
@@ -881,6 +892,9 @@ nixos-switch host="":
 
 # Build the macbook nix-darwin system without activating it.
 darwin-build:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    just --justfile "{{justfile()}}" sync-omniwm-pin
     nix build "{{dotfiles-dir}}#darwinConfigurations.macbook.system" --no-link -L
 
 # Build and activate the macbook nix-darwin system (requires sudo).
@@ -895,6 +909,7 @@ darwin-switch:
     if ! git diff --quiet HEAD --; then
         echo "⚠️  Uncommitted changes: nix-darwin uses working-tree contents of Git-selected files." >&2
     fi
+    just --justfile "{{justfile()}}" sync-omniwm-pin
     # sudo starts a root shell where nix-command/flakes are disabled by default;
     # NIX_CONFIG propagates them to the darwin-rebuild child as well. -H avoids
     # Nix's "$HOME is not owned by you" warning when sudo preserves the caller's HOME.
@@ -1188,6 +1203,9 @@ nix-switch profile:
         fi
     fi
     # Evaluate all profiles, then build only the selected switch target.
+    if [[ "{{profile}}" == 'juan@macbook' && "$(uname -s)" == Darwin ]]; then
+        just --justfile "{{justfile()}}" sync-omniwm-pin
+    fi
     nix flake check --all-systems --no-build
     # Back up pre-existing paths during the Home Manager handoff.
     nix run ".#home-manager" -- -b hm-backup switch --flake '.#{{profile}}'
