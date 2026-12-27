@@ -1,6 +1,6 @@
 # Rex worktrees
 
-Home Manager installs the same native Worktrunk picker on Mba, Fra, Arch WSL, and NixOS WSL. The picker finds repos under `~/projects` and also offers `~/dotfiles` directly. New branches start from the current `HEAD` in the selected checkout.
+Home Manager installs the same native Worktrunk picker on Maca, Fram, Arch WSL, and NixOS WSL. The picker finds repos under `~/projects` and also offers `~/dotfiles` directly. New branches start from the current `HEAD` in the selected checkout.
 
 | Shortcut | Action |
 | --- | --- |

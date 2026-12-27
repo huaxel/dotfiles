@@ -52,14 +52,14 @@ DEFAULT_SETTLE_SECONDS = 120
 # `local` is the canonical hub; ssh hosts merge themselves; rex hosts are staged;
 # rex-win contributes sessions but has no rsync, so it cannot receive the archive.
 HOSTS = (
-    {"name": "fra", "kind": "local"},
-    {"name": "ace", "kind": "ssh", "target": "ace",
+    {"name": "fram", "kind": "local"},
+    {"name": "acer", "kind": "ssh", "target": "acer",
      "path": "/home/juan/dotfiles/pi/agent/sessions"},
-    {"name": "ras", "kind": "ssh", "target": "ras",
+    {"name": "rasp", "kind": "ssh", "target": "rasp",
      "path": "/home/juan/dotfiles/pi/agent/sessions"},
-    {"name": "mba", "kind": "ssh", "target": "mba",
+    {"name": "maca", "kind": "ssh", "target": "maca",
      "path": "/Users/juanbenjumea/dotfiles/pi/agent/sessions"},
-    {"name": "wsl", "kind": "rex", "target": "https://nixos-wsl-rex.bonobo-fort.ts.net",
+    {"name": "winx", "kind": "rex", "target": "https://nixos-wsl-rex.bonobo-fort.ts.net",
      "path": "/home/juan/dotfiles/pi/agent/sessions"},
     {"name": "bf-win", "kind": "rex-win", "target": "https://bf-win-rex.bonobo-fort.ts.net"},
 )
@@ -577,8 +577,8 @@ def hub_is_local(hub_is_remote: bool, hub_host: str, hub_path: str) -> bool:
 
     Every Linux replica keeps a session tree at the same path, so the mere
     existence of `<hub_path>` cannot mean "this is the hub": running the fleet
-    driver on ace would then diff staged hosts against ace's own tree
-    and push ace's files to them while calling them canonical. Existence
+    driver on acer would then diff staged hosts against acer's own tree
+    and push acer's files to them while calling them canonical. Existence
     only counts when the hub is spelled as a local path, when the label matches
     this machine, or when the override says so.
     """
@@ -642,7 +642,7 @@ def lineage_summary(text: str) -> str:
 def rex_lineage(host: dict, script_path: Path, deadline_seconds: int = MERGE_TIMEOUT) -> str:
     """Repair parentSession links on a Rex host and report what it did.
 
-    The pass stats and opens every session twice, and wsl serves them from a
+    The pass stats and opens every session twice, and winx serves them from a
     Windows-backed filesystem, so the probe deadline would kill it mid-apply and
     leave half the links made.
     """

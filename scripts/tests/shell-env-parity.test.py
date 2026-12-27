@@ -66,11 +66,11 @@ for lineno, line in enumerate(defaults.splitlines(), start=1):
             f"which the literal parser cannot handle: {stripped!r}")
 
 # The host module must not re-add the llama/memoryfield values.
-fra = read("home/fra.nix")
+fram = read("home/fram.nix")
 for key in ("LLAMA_BASE_URL", "MEMORYFIELD_EMBED_PROVIDER",
             "MEMORYFIELD_EMBED_URL", "MEMORYFIELD_EMBED_MODEL",
             "MEMORYFIELD_MODEL_CODE"):
-    require(re.search(rf"(?m)^\s*{key}\s*=", fra) is None,
-            f"{key} re-added to home/fra.nix (owned by 10-dotfiles.conf)")
+    require(re.search(rf"(?m)^\s*{key}\s*=", fram) is None,
+            f"{key} re-added to home/fram.nix (owned by 10-dotfiles.conf)")
 
 print("shell env parity checks passed")

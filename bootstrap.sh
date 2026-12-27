@@ -24,10 +24,10 @@ profile=${NIX_PROFILE:-}
 # The Debian servers have a minimal profile, not a workstation bootstrap.
 server_profile=
 case "$profile" in
-    juan@ace|juan@len) server_profile=$profile ;;
+    juan@acer|juan@leno) server_profile=$profile ;;
 esac
 case "$OS:$host" in
-    Linux:ace|Linux:len) server_profile=juan@$host ;;
+    Linux:acer|Linux:leno) server_profile=juan@$host ;;
 esac
 if [[ -n $server_profile ]]; then
     printf 'Workstation bootstrap is not for Debian server profiles. On the matching server, use: just nix-switch %s\n' "$server_profile" >&2
@@ -37,12 +37,12 @@ fi
 # Select a standalone profile before sudo, package installs, or file changes.
 if [[ ${SKIP_NIX_HOME:-0} != 1 && ${INSTALL_NIX_HOME:-1} != 0 && -z $profile ]]; then
     case "$OS:$host" in
-        Darwin:mba)       profile=juan@mba ;;
-        Linux:fra)  profile=juan@fra ;;
-        Linux:ras)        profile=juan@ras ;;
+        Darwin:maca)       profile=juan@maca ;;
+        Linux:fram)  profile=juan@fram ;;
+        Linux:rasp)        profile=juan@rasp ;;
         *)
             printf 'No automatic Home Manager profile for %s (%s).\n' "$host" "$OS" >&2
-            echo 'For standalone setup, set NIX_PROFILE explicitly: juan@mba, juan@fra, or juan@ras.' >&2
+            echo 'For standalone setup, set NIX_PROFILE explicitly: juan@maca, juan@fram, or juan@rasp.' >&2
             echo 'On NixOS (including WSL), use just nixos-switch instead.' >&2
             exit 1 ;;
     esac
@@ -388,7 +388,7 @@ else
             *) nix_config="${nix_config}
 experimental-features = nix-command flakes" ;;
         esac
-        if [ "$OS" = "Darwin" ] && [ "$profile" = "juan@mba" ]; then
+        if [ "$OS" = "Darwin" ] && [ "$profile" = "juan@maca" ]; then
             info "Activating nix-darwin + Home Manager profile: $profile"
             if ! just darwin-switch; then
                 critical "nix-darwin activation failed — run manually: just darwin-switch"

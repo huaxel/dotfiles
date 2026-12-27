@@ -34,7 +34,7 @@ from pi_sessions_lib import (DEFAULT_SETTLE_SECONDS, HOSTS, MERGE_TIMEOUT, hub_i
                              push_candidates, rex, rex_copy_files, rex_lineage, rex_manifest,
                              rex_push_files, settling_files, ssh_python)
 
-DEFAULT_HUB = "fra:/home/juan/dotfiles/pi/agent/sessions"
+DEFAULT_HUB = "fram:/home/juan/dotfiles/pi/agent/sessions"
 DEFAULT_REPO = Path(__file__).resolve().parents[1]
 
 

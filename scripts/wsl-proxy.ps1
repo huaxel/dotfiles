@@ -13,7 +13,7 @@
     the distro is running, and WinINet/.NET consumers ignore it anyway, so the
     variable buys less than it costs. Scope it per invocation instead.
 
-    The proxy itself is nixos/wsl/socks-proxy.nix. Always use the socks5h form:
+    The proxy itself is nixos/winx/socks-proxy.nix. Always use the socks5h form:
     that is what makes the distro resolve the name.
 
 .PARAMETER Command
@@ -44,7 +44,7 @@
     .\scripts\wsl-proxy.ps1
 
 .EXAMPLE
-    .\scripts\wsl-proxy.ps1 -Command 'curl.exe -sSI https://fra.bonobo-fort.ts.net'
+    .\scripts\wsl-proxy.ps1 -Command 'curl.exe -sSI https://fram.bonobo-fort.ts.net'
 
 .EXAMPLE
     .\scripts\wsl-proxy.ps1 -Register

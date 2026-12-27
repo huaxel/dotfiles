@@ -1,5 +1,5 @@
-# Boot smoke test for the mba-aurora host (flake output
-# `nixosConfigurations.mba-aurora-vm`), run headless by `just aurora-vm`.
+# Boot smoke test for the maca-aurora host (flake output
+# `nixosConfigurations.maca-aurora-vm`), run headless by `just aurora-vm`.
 #
 # Same modules as the install, minus what only exists on Apple Silicon. This
 # mirrors nixos-aurora's own QEMU checks (checks/aurora-stub-tools.nix): keep
@@ -11,7 +11,7 @@
 # QEMU's own disk and direct kernel boot replace the AURORA_* label mounts
 # and GRUB, so the test never touches (or needs) a real disk.
 #
-# Home Manager stays in (unlike fra-vm): this host is mostly its Home
+# Home Manager stays in (unlike fram-vm): this host is mostly its Home
 # Manager profile. Two of its activation steps cannot work in a VM and are
 # neutralized below (skill hydration reads git history; sops-nix needs the
 # age key). Everything else — package installation, file links, user units —
@@ -128,7 +128,7 @@ in
         echo "hostname: $(cat /etc/hostname)"
         echo "groups: $(id -nG juan)"
         echo "path: $PATH"
-        check test "$(cat /etc/hostname)" = mba-aurora
+        check test "$(cat /etc/hostname)" = maca-aurora
         check systemctl is-active --quiet NetworkManager
         if id -nG juan | tr ' ' '\n' | grep -qx wheel; then
           echo "ok: juan in wheel"
@@ -147,7 +147,7 @@ in
         echo "checkout: $(ls -d /home/juan/dotfiles/skills 2>&1)"
         ls -l /home/juan/.config 2>&1 | head -10
         check systemctl is-active --quiet home-manager-juan.service
-        check grep -qx juan@mba-aurora /home/juan/.config/host-profile
+        check grep -qx juan@maca-aurora /home/juan/.config/host-profile
         check test -e /home/juan/.config/nushell/config.nu
         check test -x /etc/profiles/per-user/juan/bin/nu
         echo "--- units that fail only for missing Apple hardware ---"

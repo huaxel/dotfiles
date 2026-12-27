@@ -236,7 +236,7 @@ $env.PROMPT_COMMAND = {||
         ' ' # U+F31A tux
     })
     let user = ($env.USER? | default ($env.USERNAME? | default 'user'))
-    # `sys host` returns the full name (mba.bonobo-fort.ts.net here); cut
+    # `sys host` returns the full name (maca.bonobo-fort.ts.net here); cut
     # at the first dot for the short hostname.
     let machine = (((do -i { sys host | get hostname }) | default ($env.HOSTNAME? | default ($env.COMPUTERNAME? | default 'localhost'))) | split row '.' | first)
     let branch = (do -i { git-branch })
@@ -268,7 +268,7 @@ $env.PROMPT_MULTILINE_INDICATOR = {|| '  ' }
 
 # A missing or stale atuin integration fails silently: history stops being
 # recorded and `atuin output search` returns nothing, with no error anywhere.
-# fra lost output capture for weeks that way, through an init generated
+# fram lost output capture for weeks that way, through an init generated
 # before pty-proxy existed. Only warn in an interactive shell, so `nu -c` output
 # stays clean for scripts and hooks.
 if $nu.is-interactive {

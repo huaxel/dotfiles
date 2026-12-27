@@ -1,4 +1,4 @@
-// Niri config for fra — replaces sway, keeps sway/aerospace muscle memory.
+// Niri config for fram — replaces sway, keeps sway/aerospace muscle memory.
 //
 // Modifier is Alt everywhere (sway $mod=Mod1, aerospace Option). Niri calls
 // Super "Mod"; we bind Alt explicitly so fingers don't relearn anything.
@@ -236,7 +236,7 @@ window-rule {
 // spawn-at-startup "waybar"
 // Noctalia is managed by a systemd user service bound to graphical-session.target.
 // niri-session establishes the Wayland environment before activating that target.
-// Revert = uncomment waybar and remove the service from fra.nix.
+// Revert = uncomment waybar and remove the service from fram.nix.
 // Noctalia owns notifications and wallpaper (it listens on
 // org.freedesktop.Notifications and creates its own wallpaper layers).
 // mako fails to start with "Failed to acquire service name: File exists",

@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Mirror fra's restic repository from ras to ace, and refuse to
+# Mirror fram's restic repository from rasp to acer, and refuse to
 # ever shrink the destination.
 #
-# The canonical copy lives on ras; ace holds the second copy, refreshed
+# The canonical copy lives on rasp; acer holds the second copy, refreshed
 # after every successful run and after every prune with
-#   ssh ras rsync -a --delete <dir>/ ace:<dir>/
+#   ssh rasp rsync -a --delete <dir>/ acer:<dir>/
 # That `--delete` is the hazard this script exists for. The source is a *remote*
 # tree that has been restored by hand at least once (2026-12-20, after the media
 # restaging), and a partial source does not fail loudly: rsync would delete the
@@ -34,15 +34,15 @@ set -euo pipefail
 
 # The source is remote in production; `-` means "already local", which is how the
 # test suite exercises the refusals without a second machine.
-SOURCE_HOST="${MIRROR_SOURCE_HOST:-ras}"
+SOURCE_HOST="${MIRROR_SOURCE_HOST:-rasp}"
 SOURCE_DIR="${MIRROR_SOURCE_DIR:-/home/juan/backups/framearch-restic}"
-DEST="${MIRROR_DEST:-ace:/data/backups/framearch-restic}"
+DEST="${MIRROR_DEST:-acer:/data/backups/framearch-restic}"
 SOURCE_REPO="${MIRROR_SOURCE_REPO:-sftp:${SOURCE_HOST}:${SOURCE_DIR}}"
 SSH="${MIRROR_SSH:-ssh}"
 RESTIC="${MIRROR_RESTIC:-restic}"
 # Bounded, because an unreachable tailnet host does not refuse the connection: it
 # drops packets, and `restic snapshots` against it sat for minutes before the
-# mirror guard could report anything. Measured on ras while it was off the
+# mirror guard could report anything. Measured on rasp while it was off the
 # wire on 2026-12-21.
 SSH_OPTS=(-o BatchMode=yes -o ConnectTimeout=10)
 
@@ -79,7 +79,7 @@ count_snapshots() {
   if [ "$host" = "-" ]; then
     find "$dir/snapshots" -maxdepth 1 -type f 2>/dev/null | wc -l
   else
-    # `bash -s` with the script on stdin, not a command string: ras's login
+    # `bash -s` with the script on stdin, not a command string: rasp's login
     # shell is nushell, which rejects a pipeline with a redirect. The rsync below
     # stays a single command for the same reason.
     printf 'find %q -maxdepth 1 -type f 2>/dev/null | wc -l\n' "$dir/snapshots" |

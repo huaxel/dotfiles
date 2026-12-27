@@ -491,7 +491,7 @@ class PiSessionStatusTests(unittest.TestCase):
     def run_status(self, *extra):
         env = dict(os.environ, PI_CODING_AGENT_SESSION_DIR=str(self.root),
                    PI_SESSION_FILE=str(self.root / "none.jsonl"))
-        args = [sys.executable, str(STATUS), "--no-rex", "--only", "fra"]
+        args = [sys.executable, str(STATUS), "--no-rex", "--only", "fram"]
         if "--hub" not in extra:
             args += ["--hub", str(self.root)]
         return subprocess.run(
@@ -504,7 +504,7 @@ class PiSessionStatusTests(unittest.TestCase):
         self.assertEqual(result.returncode, 0, result.stderr)
         report = json.loads(result.stdout)
         host = report["hosts"][0]
-        self.assertEqual(host["host"], "fra")
+        self.assertEqual(host["host"], "fram")
         self.assertEqual(host["files"], "2")
         self.assertEqual(host["links"], "1")
         self.assertEqual(host["broken"], "0")
@@ -531,7 +531,7 @@ class PiSessionStatusTests(unittest.TestCase):
         lines = result.stdout.splitlines()
         self.assertTrue(lines[0].startswith("hub:"))
         self.assertIn("host", lines[1])
-        row = next(line for line in lines if line.startswith("fra"))
+        row = next(line for line in lines if line.startswith("fram"))
         self.assertIn("hub (canonical)", row)
 
 class ParseHubTests(unittest.TestCase):
@@ -552,8 +552,8 @@ class ParseHubTests(unittest.TestCase):
         for module in self.modules():
             self.assertEqual(module.parse_hub("/home/juan/hub"), (False, "", "/home/juan/hub"))
             self.assertEqual(module.parse_hub("~/hub"), (False, "", os.path.expanduser("~/hub")))
-            self.assertEqual(module.parse_hub("fra:/home/juan/hub"),
-                             (True, "fra", "/home/juan/hub"))
+            self.assertEqual(module.parse_hub("fram:/home/juan/hub"),
+                             (True, "fram", "/home/juan/hub"))
 
 
 class PiSessionFleetTests(unittest.TestCase):
@@ -1146,7 +1146,7 @@ class LibManifestTests(unittest.TestCase):
         self.assertTrue(pi_sessions_lib.hub_is_local(False, "whatever", str(base)))
         self.assertFalse(pi_sessions_lib.hub_is_local(False, "whatever", str(base / "missing")))
         with mock.patch.dict(os.environ, {"PI_SESSIONS_HUB_HERE": "1"}):
-            self.assertTrue(pi_sessions_lib.hub_is_local(True, "fra", str(base)))
+            self.assertTrue(pi_sessions_lib.hub_is_local(True, "fram", str(base)))
 
     @needs_symlinks
     def test_local_manifest_matches_what_the_sync_would_send(self):

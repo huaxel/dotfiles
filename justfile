@@ -384,10 +384,10 @@ bump-omniwm version="":
     #!/usr/bin/env bash
     set -euo pipefail
     python3 scripts/bump-omniwm.py "$1"
-    pinned=$(nix eval --raw '{{dotfiles-dir}}#homeConfigurations."juan@mba".config.programs.omniwm.package.version')
+    pinned=$(nix eval --raw '{{dotfiles-dir}}#homeConfigurations."juan@maca".config.programs.omniwm.package.version')
     echo "Resolved pinned OmniWM version: $pinned"
 
-# Move pkgs/omniwm.nix to the latest stable GitHub release before a mba
+# Move pkgs/omniwm.nix to the latest stable GitHub release before a maca
 # build/switch. Offline or rate-limited runs keep the committed pin so a
 # switch never fails because GitHub is unreachable.
 [private]
@@ -779,8 +779,8 @@ check-precommit:
 
 # Setup a self-hosted GitHub Actions runner on a remote machine.
 # Usage:  just runner-setup help
-#         just runner-setup ras install
-#         just runner-setup ras validate
+#         just runner-setup rasp install
+#         just runner-setup rasp validate
 runner-setup host="" action="install":
     bash {{dotfiles-dir}}/config/ci/runner/setup-runner.sh --host {{host}} {{action}}
 
@@ -789,10 +789,10 @@ runner-setup host="" action="install":
 # ──────────── Cheap cloud (throwaway dev containers) ────────────
 
 # Spin up or manage a throwaway dev container on a home server.
-# Usage:  just sandbox ace up postgres:16-alpine [name]
-#         just sandbox ace list
-#         just sandbox ace logs <name>
-#         just sandbox ace down <name>
+# Usage:  just sandbox acer up postgres:16-alpine [name]
+#         just sandbox acer list
+#         just sandbox acer logs <name>
+#         just sandbox acer down <name>
 sandbox server action *args="":
     bash {{dotfiles-dir}}/bin/sandbox.sh {{server}} {{action}} {{args}}
 
@@ -811,8 +811,8 @@ windows-deploy:
 # ── Nix builds and switches ──
 
 # Validate the Nix flake and build one Home Manager profile without activation.
-# Usage: just nix-check juan@fra
-nix-check profile="juan@fra":
+# Usage: just nix-check juan@fram
+nix-check profile="juan@fram":
     #!/usr/bin/env bash
     set -euo pipefail
     nix flake check --all-systems --no-build
@@ -822,8 +822,8 @@ nix-check profile="juan@fra":
 # Build one NixOS system closure without activating anything.
 # `nix flake check --all-systems --no-build` already evaluates these outputs;
 # this realises the closure, which is what catches a broken full-system build.
-# Usage: just nixos-build fra
-nixos-build host="fra":
+# Usage: just nixos-build fram
+nixos-build host="fram":
     #!/usr/bin/env bash
     set -euo pipefail
     nix build \
@@ -831,21 +831,21 @@ nixos-build host="fra":
       --no-link --print-out-paths
     echo "✅ NixOS system {{host}} builds"
 
-# Boot the fra NixOS system headlessly and print its smoke report.
+# Boot the fram NixOS system headlessly and print its smoke report.
 # Answers "does the system layer come up?" without touching any disk; see
-# nixos/fra/vm-test.nix for what the report asserts.
+# nixos/fram/vm-test.nix for what the report asserts.
 nixos-vm:
     #!/usr/bin/env bash
     set -euo pipefail
-    vm=$(nix build .#nixosConfigurations.fra-vm.config.system.build.vm --no-link --print-out-paths)
-    log=$(mktemp -t fra-vm.XXXXXX.log)
+    vm=$(nix build .#nixosConfigurations.fram-vm.config.system.build.vm --no-link --print-out-paths)
+    log=$(mktemp -t fram-vm.XXXXXX.log)
     echo "→ booting (serial console → $log)"
     # The runner never exits on its own, so stop it as soon as the report is on
     # the console instead of waiting out a fixed timeout, and run it from a
     # scratch directory: it creates <hostname>.qcow2 in the cwd, and a checkout
     # is not where an 84 MiB disk image belongs.
     workdir=$(mktemp -d)
-    ( cd "$workdir" && exec "$vm/bin/run-fra-vm" >"$log" 2>&1 ) &
+    ( cd "$workdir" && exec "$vm/bin/run-fram-vm" >"$log" 2>&1 ) &
     runner=$!
     for _ in $(seq 1 150); do
         grep -q 'FRAMEARCH-VM-SMOKE-END' "$log" && break
@@ -859,8 +859,8 @@ nixos-vm:
     grep -q 'result: PASS' "$log"
     echo "✅ NixOS VM smoke test passed"
 
-# Boot the mba-aurora system headlessly and print its smoke report
-# (see nixos/mba-aurora/vm-test.nix). Needs an aarch64 Linux host with
+# Boot the maca-aurora system headlessly and print its smoke report
+# (see nixos/maca-aurora/vm-test.nix). Needs an aarch64 Linux host with
 # KVM; on macOS scripts/aurora-vm.sh runs it inside a Colima profile and
 # installs Nix there once. Pass "interactive" for a serial-console login.
 aurora-vm mode="smoke":
@@ -868,7 +868,7 @@ aurora-vm mode="smoke":
     set -euo pipefail
     exec bash scripts/aurora-vm.sh {{mode}}
 
-# Build mba-aurora's real system closure (Aurora kernel, firmware, Mesa)
+# Build maca-aurora's real system closure (Aurora kernel, firmware, Mesa)
 # on the aarch64 Linux builder, without installing it on the Mac.
 aurora-build:
     #!/usr/bin/env bash
@@ -890,14 +890,14 @@ nixos-switch host="":
     fi
     exec sudo nixos-rebuild switch --flake "{{dotfiles-dir}}#$host"
 
-# Build the mba nix-darwin system without activating it.
+# Build the maca nix-darwin system without activating it.
 darwin-build:
     #!/usr/bin/env bash
     set -euo pipefail
     just --justfile "{{justfile()}}" sync-omniwm-pin
-    nix build "{{dotfiles-dir}}#darwinConfigurations.mba.system" --no-link -L
+    nix build "{{dotfiles-dir}}#darwinConfigurations.maca.system" --no-link -L
 
-# Build and activate the mba nix-darwin system (requires sudo).
+# Build and activate the maca nix-darwin system (requires sudo).
 # First activation works before darwin-rebuild is on PATH.
 darwin-switch:
     #!/usr/bin/env bash
@@ -914,7 +914,7 @@ darwin-switch:
     # NIX_CONFIG propagates them to the darwin-rebuild child as well. -H avoids
     # Nix's "$HOME is not owned by you" warning when sudo preserves the caller's HOME.
     exec sudo -H env NIX_CONFIG="experimental-features = nix-command flakes" \
-      nix run "{{dotfiles-dir}}#darwin-rebuild" -- switch --flake "{{dotfiles-dir}}#mba"
+      nix run "{{dotfiles-dir}}#darwin-rebuild" -- switch --flake "{{dotfiles-dir}}#maca"
 
 # Stage the ephemeral runner's two artifacts and install them root-only.
 # Both are public upstream files; their pins are checked before and after the
@@ -972,10 +972,10 @@ nixos-runner-controller:
     [ -d "$crate" ] || { echo "crate not found at $crate (set TENDERPAD_DIR)" >&2; exit 1; }
 
     # The renderer writes this exact path into /etc/aanbestedingen-runner/config.json.
-    hint="ghClient in nixos/fra/runner-controller.nix"
+    hint="ghClient in nixos/fram/runner-controller.nix"
     repo="${DOTFILES_DIR:-$HOME/dotfiles}"
     [ -f "$repo/flake.nix" ] || { echo "no flake at $repo (set DOTFILES_DIR)" >&2; exit 1; }
-    system="git+file://$repo#nixosConfigurations.fra.config"
+    system="git+file://$repo#nixosConfigurations.fram.config"
     gh_dir=$(nix build --no-link --print-out-paths \
         "$system.services.framearchRunnerController.ghClient")
     gh="$gh_dir/bin/gh"
@@ -1026,7 +1026,7 @@ nixos-runner-controller:
         echo "     (fine-grained: Administration read+write, Actions read)"
         echo "  2. services.framearchRunnerController = { enable = true;"
         echo "     binary = \"/opt/aanbestedingen-runner/controller\"; };"
-        echo "     in nixos/fra/default.nix"
+        echo "     in nixos/fram/default.nix"
         echo "  3. just nixos-switch"
         echo "  4. just nixos-runner-controller again, to validate the rendered config"
         exit 0
@@ -1125,13 +1125,13 @@ nixos-ci-prove:
 
 # Validate and activate one Home Manager profile.
 # Profile is the flake's host key, not the OS hostname:
-# fra -> juan@fra.
-# Usage: just nix-switch juan@fra (or juan@mba)
+# fram -> juan@fram.
+# Usage: just nix-switch juan@fram (or juan@maca)
 nix-switch profile:
     #!/usr/bin/env bash
     set -euo pipefail
     # Refuse standalone activation on NixOS by default. Both system flakes
-    # own the Home Manager profile; on Fra the standalone variant also
+    # own the Home Manager profile; on Fram the standalone variant also
     # configures Arch-specific services. The override is for recovery only.
     nixos_marker="${NIX_SWITCH_NIXOS_MARKER:-/run/current-system}"
     if [[ -e "$nixos_marker" ]]; then
@@ -1144,7 +1144,7 @@ nix-switch profile:
     fi
     # The platform probe alone cannot distinguish the x86_64 Debian servers.
     case "$1" in
-        juan@ace|juan@len)
+        juan@acer|juan@leno)
             if [[ "$(hostname -s)" != "${1#*@}" ]]; then
                 echo "Refusing $1: this profile is for host ${1#*@} only." >&2
                 exit 1
@@ -1165,7 +1165,7 @@ nix-switch profile:
     fi
     # Refuse a profile that describes another machine. Activating the wrong
     # host key rewrites $HOME here and reconfigures this host's units: on
-    # 2026-12-05 a `juan@wsl` switch run on fra stopped rex.service
+    # 2026-12-05 a `juan@winx` switch run on fram stopped rex.service
     # and left the tailnet endpoint offline. Every profile writes
     # ~/.config/host-profile, so a machine activated once knows its own key;
     # the OS/arch probe only covers the first run on a fresh machine, where no
@@ -1182,10 +1182,10 @@ nix-switch profile:
         fi
     fi
     case "{{profile}}" in
-        juan@mba) want_os=Darwin want_arch=arm64 want_wsl=no ;;
-        juan@ras) want_os=Linux want_arch=aarch64 want_wsl=no ;;
-        juan@wsl) want_os=Linux want_arch=x86_64 want_wsl=yes ;;
-        juan@fra | juan@len | juan@ace) want_os=Linux want_arch=x86_64 want_wsl=no ;;
+        juan@maca) want_os=Darwin want_arch=arm64 want_wsl=no ;;
+        juan@rasp) want_os=Linux want_arch=aarch64 want_wsl=no ;;
+        juan@winx) want_os=Linux want_arch=x86_64 want_wsl=yes ;;
+        juan@fram | juan@leno | juan@acer) want_os=Linux want_arch=x86_64 want_wsl=no ;;
         *)
             want_os= want_arch= want_wsl=
             echo "⚠️  No platform expectation for '{{profile}}'; add it to this recipe's table." >&2
@@ -1203,13 +1203,13 @@ nix-switch profile:
         fi
     fi
     # Evaluate all profiles, then build only the selected switch target.
-    if [[ "{{profile}}" == 'juan@mba' && "$(uname -s)" == Darwin ]]; then
+    if [[ "{{profile}}" == 'juan@maca' && "$(uname -s)" == Darwin ]]; then
         just --justfile "{{justfile()}}" sync-omniwm-pin
     fi
     nix flake check --all-systems --no-build
     # Back up pre-existing paths during the Home Manager handoff.
     nix run ".#home-manager" -- -b hm-backup switch --flake '.#{{profile}}'
-    if [[ "$1" == 'juan@mba' && "$(uname -s)" == Darwin ]]; then
+    if [[ "$1" == 'juan@maca' && "$(uname -s)" == Darwin ]]; then
         just --justfile "{{justfile()}}" link-omniwm-config
     fi
     # Reclaim unreachable build/store paths after successful profile updates;

@@ -1,6 +1,6 @@
 # Home Manager side of the NixOS host.
 #
-# The user environment is the same profile Arch activates (home/fra.nix);
+# The user environment is the same profile Arch activates (home/fram.nix);
 # only the two things a system package manager used to provide change here.
 # Keeping one profile means the migration tests the configuration that will
 # actually run, not a parallel copy of it.
@@ -11,7 +11,7 @@
     # Same two layers mkHome wires for the Arch profile: the shared baseline
     # (which declares the dotfiles.* options) and then the host module.
     ../../home/common.nix
-    ../../home/fra.nix
+    ../../home/fram.nix
     # The nightly restic backup and the datastore HTTP server live in
     # ~/.config/systemd/user on CachyOS; NixOS declares them instead.
     ./home-backup.nix
@@ -23,10 +23,10 @@
 
   # The host-profile marker makes `just nix-switch` refuse another machine's
   # key; mkHome writes it for the other hosts, so NixOS writes it too.
-  home.file.".config/host-profile".text = "juan@fra\n";
+  home.file.".config/host-profile".text = "juan@fram\n";
 
   services.juan.framearchUser = {
-    # NixOS owns the embedding unit (nixos/fra/ai-stack.nix); two writers
+    # NixOS owns the embedding unit (nixos/fram/ai-stack.nix); two writers
     # on port 8001 would fight over the tailnet address.
     enableMemoryfieldEmbed = false;
     # There is no /usr/lib/systemd/user/rex.service on NixOS: the Rex flake's

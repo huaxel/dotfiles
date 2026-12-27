@@ -254,7 +254,7 @@ in
   };
 
   # OpenCode web server for browser/app access from other tailnet devices.
-  # URL: http://fra.bonobo-fort.ts.net:4096 (or the tailnet IPv4).
+  # URL: http://fram.bonobo-fort.ts.net:4096 (or the tailnet IPv4).
   # Basic-auth user: opencode; password: OPENCODE_SERVER_PASSWORD in
   # ~/.config/opencode/server.env on this host.
   systemd.user.services.opencode-serve = {

@@ -6,29 +6,29 @@ Host bf-lt020980
     HostName bf-lt020980.bonobo-fort.ts.net
     User jbenjumeamoreno
 
-Host fra
-    HostName fra.bonobo-fort.ts.net
+Host fram
+    HostName fram.bonobo-fort.ts.net
     User juan
 
-Host ras
-    HostName ras.bonobo-fort.ts.net
+Host rasp
+    HostName rasp.bonobo-fort.ts.net
     User juan
 
 # The WSL sidecar has no sshd yet; Rex reaches it over its own connection. The
 # block stays so the identity is right the day sshd is enabled.
-Host wsl
-    HostName wsl.bonobo-fort.ts.net
+Host winx
+    HostName winx.bonobo-fort.ts.net
     User juan
 
-Host mba
-    HostName mba.bonobo-fort.ts.net
+Host maca
+    HostName maca.bonobo-fort.ts.net
     User juanbenjumea
 
-Host ace
-    HostName ace.bonobo-fort.ts.net
+Host acer
+    HostName acer.bonobo-fort.ts.net
     User juan
 
-Host len
+Host leno
     User juan
 
 Host github.com

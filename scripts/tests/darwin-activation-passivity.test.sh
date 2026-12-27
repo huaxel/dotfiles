@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # The App Store and Homebrew steps run before Home Manager, and an activation
 # step that fails (or exits) ends the script. Both are replaced in
-# darwin/mba.nix so a failure is deferred instead: the rest of activation
+# darwin/maca.nix so a failure is deferred instead: the rest of activation
 # applies and the exit trap re-raises it after /run/current-system.
 #
 # This runs the evaluated fragments against stand-ins for mas, sudo and brew, so
@@ -19,7 +19,7 @@ if ! command -v nix >/dev/null 2>&1; then
 fi
 
 eval_fragment() {
-    (cd "$ROOT" && nix eval --raw ".#darwinConfigurations.mba.config.$1" 2>/dev/null)
+    (cd "$ROOT" && nix eval --raw ".#darwinConfigurations.maca.config.$1" 2>/dev/null)
 }
 
 pre=$(eval_fragment system.activationScripts.preActivation.text) || {

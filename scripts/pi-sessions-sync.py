@@ -20,7 +20,7 @@ merge into it at once. A lock left behind by a killed run is broken once it is
 older than --lock-timeout, and --break-lock breaks it immediately.
 
 Example:
-    scripts/pi-sessions-sync.py --hub fra:/home/juan/dotfiles/pi/agent/sessions --dry-run
+    scripts/pi-sessions-sync.py --hub fram:/home/juan/dotfiles/pi/agent/sessions --dry-run
 """
 from __future__ import annotations
 
@@ -40,7 +40,7 @@ import subprocess
 import sys
 import time
 
-DEFAULT_HUB = "fra:/home/juan/dotfiles/pi/agent/sessions"
+DEFAULT_HUB = "fram:/home/juan/dotfiles/pi/agent/sessions"
 LOCK_NAME = ".pi-sessions-sync.lock"
 EXCLUDE_GLOBS = (
     "*.shepherdr-*",

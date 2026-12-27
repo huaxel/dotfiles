@@ -1,4 +1,4 @@
-# Hardware profile: fra - AMD Ryzen AI MAX+ 395 ("Strix Halo"),
+# Hardware profile: fram - AMD Ryzen AI MAX+ 395 ("Strix Halo"),
 # Radeon 8060S iGPU with 62 GiB unified memory, two WD Black SN850X NVMe
 # drives, MediaTek MT7925 Wi-Fi 7, Realtek 5 GbE.
 #
@@ -30,7 +30,7 @@
 # Consequence to know about: both systems share $HOME but not $NIX_STORE, so
 # Home Manager symlinks in ~/.config point into whichever store activated last.
 # The first NixOS session rewrites them; booting back into CachyOS leaves them
-# dangling until `just nix-switch juan@fra` runs there again. That is the
+# dangling until `just nix-switch juan@fram` runs there again. That is the
 # documented rollback step, not a data loss.
 { config, lib, pkgs, modulesPath, ... }:
 

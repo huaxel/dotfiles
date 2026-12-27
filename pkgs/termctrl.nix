@@ -9,7 +9,7 @@
 let
   version = "1.2.1";
   # There is no nixpkgs package and no crates.io binary: `cargo install
-  # terminal-control` builds the pinned Ghostty core with Zig, and on mba
+  # terminal-control` builds the pinned Ghostty core with Zig, and on maca
   # (Zig 0.15.2 from nixpkgs, Xcode SDK present) the libghostty-vt-sys build
   # script failed to link libSystem symbols. Upstream publishes the same CLI as
   # `bin/termctrl` inside its per-platform TypeScript-client packages, which is

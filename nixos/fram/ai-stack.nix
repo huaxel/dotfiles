@@ -1,4 +1,4 @@
-# llama.cpp stack for fra.
+# llama.cpp stack for fram.
 #
 # Three roles, as on CachyOS:
 #   * halo-box    - the vendored Halo Box fork that serves the model catalog on

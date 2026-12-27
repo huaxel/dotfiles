@@ -12,10 +12,10 @@ Keep deployment paths stable; organize new material under the matching area belo
   settings and the PowerShell profiles are merged/generated rather than
   linked so machine-local state is never overwritten.
 - `scripts/deploy-secrets.*` — platform-specific sops/age secret materialization.
-- `nixos/wsl/` — the system modules for `nixosConfigurations.wsl`.
-  The flake pins the WSL module and integrates `home/wsl.nix`.
+- `nixos/winx/` — the system modules for `nixosConfigurations.winx`.
+  The flake pins the WSL module and integrates `home/winx.nix`.
   See [Hosts](hosts.md) for builds, switches, and rollback.
-- `darwin/` — nix-darwin system modules for `darwinConfigurations.mba`
+- `darwin/` — nix-darwin system modules for `darwinConfigurations.maca`
   (macOS defaults, launchd, Homebrew casks/MAS, integrated Home Manager). See
   [Darwin Nix goal](darwin-nix-goal.md).
 - `config/` — shared Unix application configuration deployed to `~/.config`

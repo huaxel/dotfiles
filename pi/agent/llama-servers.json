@@ -1,16 +1,16 @@
 {
   "servers": [
     {
-      "id": "fra",
+      "id": "fram",
       "name": "FrameArch Llama Router",
       "url": "http://127.0.0.1:8000",
-      "hosts": ["fra", "fra"]
+      "hosts": ["fram", "fram"]
     },
     {
-      "id": "mba",
+      "id": "maca",
       "name": "MacBook Llama Router",
-      "url": "http://mba:8000",
-      "hosts": ["mba", "mba"]
+      "url": "http://maca:8000",
+      "hosts": ["maca", "maca"]
     }
   ]
 }

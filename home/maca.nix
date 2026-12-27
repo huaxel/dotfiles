@@ -49,7 +49,7 @@
   targets.darwin.linkApps.enable = false;
 
   # Manage the app and LaunchAgent, not the writable config.
-  # `just nix-switch juan@mba` links the config to the Git checkout.
+  # `just nix-switch juan@maca` links the config to the Git checkout.
   # First launch: separate Spaces ON, log out/in, grant Accessibility and
   # Input Monitoring, then Start OmniWM.
   programs.omniwm.enable = true;

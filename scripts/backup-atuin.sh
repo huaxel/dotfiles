@@ -1,14 +1,14 @@
 #!/usr/bin/env bash
 # shellcheck disable=SC2029 # remote command strings are built on this host on purpose
-# Snapshot the Atuin sync server's SQLite database and copy it to len.
-# Run on fra by atuin-backup.service (nixos/fra/atuin-server.nix).
+# Snapshot the Atuin sync server's SQLite database and copy it to leno.
+# Run on fram by atuin-backup.service (nixos/fram/atuin-server.nix).
 # The database holds ciphertext records and account metadata only; client
 # encryption keys never reach the server.
 set -euo pipefail
 
 DB="${ATUIN_DB:-/var/lib/atuin/atuin.db}"
-REMOTE="${ATUIN_BACKUP_REMOTE:-len}"
-REMOTE_DIR="${ATUIN_BACKUP_REMOTE_DIR:-backups/atuin/fra}"
+REMOTE="${ATUIN_BACKUP_REMOTE:-leno}"
+REMOTE_DIR="${ATUIN_BACKUP_REMOTE_DIR:-backups/atuin/fram}"
 KEEP="${ATUIN_BACKUP_KEEP:-14}"
 
 if [[ ! -r "$DB" ]]; then
@@ -33,7 +33,7 @@ gzip -9 -c "$snapshot" > "$work/$name"
 digest=$(sha256sum "$work/$name" | awk '{print $1}')
 
 ssh_opts=(-o BatchMode=yes -o ConnectTimeout=10)
-# Remote login shells differ (ace is Nushell, len is bash); invoke
+# Remote login shells differ (acer is Nushell, leno is bash); invoke
 # bash explicitly so the same POSIX quoting works on either target.
 ssh "${ssh_opts[@]}" "$REMOTE" "bash -c 'mkdir -p ~/$REMOTE_DIR'"
 ssh "${ssh_opts[@]}" "$REMOTE" "bash -c 'cat > ~/$REMOTE_DIR/$name.tmp'" < "$work/$name"

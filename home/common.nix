@@ -31,7 +31,7 @@ let
   # artifact; pkgs/rift.nix pins it. It goes on PATH rather than into
   # ~/.local/bin because config/rex/dotfiles-rift resolves the executable from a
   # login shell, and no other config names a fixed path for it. The binary is
-  # installed even where the filesystem cannot clone (wsl is ext4): rift
+  # installed even where the filesystem cannot clone (winx is ext4): rift
   # refuses at `init` with a clear message instead of corrupting anything.
   rift = custom.rift;
 in
@@ -116,12 +116,12 @@ in
   ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ codexbar-cli ]
   # rift is packaged from its npm tarball, which carries darwin-arm64,
   # darwin-x64, linux-x64 and a Windows build that no profile here uses. Ask the
-  # derivation which platforms it covers rather than repeating the list: ras
+  # derivation which platforms it covers rather than repeating the list: rasp
   # is aarch64-linux, so it stays without rift instead of failing to evaluate,
   # and a new prebuild upstream needs no edit in this file.
   ++ lib.optionals (lib.meta.availableOn pkgs.stdenv.hostPlatform rift) [ rift ]
   # funes and its scanner ship darwin assets too, and both were built and run
-  # on mba (funes' installCheck runs `funes --version` there), so every
+  # on maca (funes' installCheck runs `funes --version` there), so every
   # Unix profile gets them. pkgs/funes.nix keeps autoPatchelf to Linux.
   ++ [ funes trufflehog-funes ];
 
@@ -212,7 +212,7 @@ in
     VISUAL = "nvim";
     PAGER = "less";
     QLIK_CONNECTION = "work";
-    # /tmp is a 32G RAM-backed tmpfs on fra, and the agent/test scratch that
+    # /tmp is a 32G RAM-backed tmpfs on fram, and the agent/test scratch that
     # lands there (draft-harness report dirs, pytest roots, CI-32 disposable
     # worktrees, Chromium profiles, Node's compile cache) reaches tens of GB, so a
     # full /tmp is a full RAM disk: vitest dies with ENOSPC before a test loads and
@@ -266,7 +266,7 @@ in
   # Bash is the login shell on the Linux hosts (and the shell sshd runs for
   # remote commands). Hand off to Nushell only for interactive shells with a
   # terminal so non-TTY SSH (Codex, automation) keeps a working Bash instead of
-  # hitting Nushell's REPL error. Mba no longer needs the handoff: `chsh -s nu`
+  # hitting Nushell's REPL error. Maca no longer needs the handoff: `chsh -s nu`
   # stuck there, and Rex reads the login shell to restore panes, so an
   # interactive-bash-only `exec nu` must not be in the path (see
   # config/rex/README.md).
@@ -292,8 +292,8 @@ in
   };
 
   # Shared Unix configuration paths.
-  # Shared Atuin client config. The sync server lives on fra
-  # (nixos/fra/atuin-server.nix); the per-machine encryption key under
+  # Shared Atuin client config. The sync server lives on fram
+  # (nixos/fram/atuin-server.nix); the per-machine encryption key under
   # ~/.local/share/atuin/key is machine state and is never managed here.
   home.file.".config/atuin/config.toml".source = ../config/atuin/config.toml;
   home.file.".config/nushell/config.nu".source = ../config/nushell/config.nu;

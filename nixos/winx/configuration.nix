@@ -10,7 +10,7 @@ args@{ lib, ... }:
 {
   imports = [
     # The flake supplies a pinned module; the recovery copy uses the channel.
-    (args.wslModule or <nixos/wsl/modules>)
+    (args.wslModule or <nixos-wsl/modules>)
     ./development-tools.nix
     ./workstation-baseline.nix
     ./arch-tools.nix

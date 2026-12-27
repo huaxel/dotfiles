@@ -1,4 +1,4 @@
-# macOS system layer for mba (nix-darwin).
+# macOS system layer for maca (nix-darwin).
 #
 # Owns the macOS defaults (formerly macos/defaults.sh), launchd, Homebrew
 # casks/MAS, and the integrated Home Manager user. nix-darwin applies these on
@@ -167,7 +167,7 @@ in
   assertions = [
     {
       assertion = !config.programs.mas.cleanup;
-      message = "darwin/mba.nix replaces the programs.mas activation step and does not implement cleanup; leave programs.mas.cleanup off.";
+      message = "darwin/maca.nix replaces the programs.mas activation step and does not implement cleanup; leave programs.mas.cleanup off.";
     }
   ];
 

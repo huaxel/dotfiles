@@ -226,7 +226,7 @@ class PromptAndAtuinTests(unittest.TestCase):
         )
 
     def test_inline_nushell_configs_do_not_use_starship(self):
-        for relative in ("home/server-minimal.nix", "nixos/wsl/workstation-baseline.nix"):
+        for relative in ("home/server-minimal.nix", "nixos/winx/workstation-baseline.nix"):
             text = (ROOT / relative).read_text(encoding="utf-8")
             self.assertIn('$env.config.edit_mode = "vi"', text, relative)
             self.assertNotIn("starship", text.lower(), relative)

@@ -7,7 +7,7 @@
 {
   imports = [ ./hardware.nix ];
 
-  networking.hostName = "mba-aurora";
+  networking.hostName = "maca-aurora";
   networking.networkmanager.enable = true;
 
   time.timeZone = "Europe/Brussels";

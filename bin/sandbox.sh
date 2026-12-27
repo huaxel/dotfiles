@@ -16,10 +16,10 @@
 #   sandbox.sh <server> down <name>
 #
 # Examples:
-#   just sandbox ace up postgres:16-alpine
-#   just sandbox ace up redis:7-alpine myredis
-#   just sandbox ace logs myredis
-#   just sandbox ace down myredis
+#   just sandbox acer up postgres:16-alpine
+#   just sandbox acer up redis:7-alpine myredis
+#   just sandbox acer logs myredis
+#   just sandbox acer down myredis
 # ─────────────────────────────────────────────────────────
 
 set -euo pipefail

@@ -29,10 +29,10 @@
     # nixgl wraps Noctalia so nix OpenGL apps run on this Arch host's mesa.
     # Kept as an explicit input so it's available, but not pulled into the
     # flake evaluation graph for Darwin or non-Vulkan builds — the wrapper is
-    # only referenced from fra's module and legacyPackages.
+    # only referenced from fram's module and legacyPackages.
     nixgl.url = "github:guibou/nixGL/b6105297e6f0cd041670c3e8628394d4ee247ed5";
 
-    # Noctalia v5 desktop shell for the fra niri experiment.
+    # Noctalia v5 desktop shell for the fram niri experiment.
     # No `inputs.nixpkgs.follows` on purpose: upstream docs say following
     # disables their binary cache, which avoids compiling locally.
     noctalia.url = "github:noctalia-dev/noctalia";
@@ -73,7 +73,7 @@
             overlays = [ dotfilesOverlay ];
           };
           extraSpecialArgs = {
-            # Only fra (x86_64-linux) uses it; other hosts get null.
+            # Only fram (x86_64-linux) uses it; other hosts get null.
             # Lazy: never evaluated unless a host module references it.
             noctaliaPackage =
               if system == "x86_64-linux" && noctalia.packages ? x86_64-linux
@@ -120,7 +120,7 @@
         modules = [
           { nixpkgs.overlays = [ dotfilesOverlay ]; }
           aurora.nixosModules.hardware
-          ./nixos/mba-aurora/default.nix
+          ./nixos/maca-aurora/default.nix
           home-manager.nixosModules.home-manager
           {
             home-manager.useGlobalPkgs = true;
@@ -130,7 +130,7 @@
               imports = [
                 sops-nix.homeManagerModules.sops
                 rex.homeManagerModules.default
-                ./nixos/mba-aurora/home-juan.nix
+                ./nixos/maca-aurora/home-juan.nix
               ];
             };
           }
@@ -144,7 +144,7 @@
           # Named explicitly (not the directory) so the VM variant's own
           # `imports = [ ./default.nix ]` resolves to the same path and the
           # module system dedupes it instead of defining options twice.
-          ./nixos/fra/default.nix
+          ./nixos/fram/default.nix
           home-manager.nixosModules.home-manager
           {
             home-manager.useGlobalPkgs = true;
@@ -160,7 +160,7 @@
               imports = [
                 sops-nix.homeManagerModules.sops
                 rex.homeManagerModules.default
-                ./nixos/fra/home-juan.nix
+                ./nixos/fram/home-juan.nix
               ];
             };
           }
@@ -172,7 +172,7 @@
       # github:juanbenjumea/dotfiles#codexbar-cli`). Home profiles install the
       # same derivation through home/common.nix. codexbar-cli has no darwin
       # prebuilt, so that one stays Linux-only; funes and trufflehog are built
-      # and run on mba as well.
+      # and run on maca as well.
       packages = nixpkgs.lib.genAttrs systems (system:
         let
           pkgs = nixpkgs.legacyPackages.${system};
@@ -269,8 +269,8 @@
       });
 
       # Publish the activation packages themselves, not extra test derivations.
-      # Also build the mba nix-darwin system closure on Darwin so `just ci`
-      # catches a broken darwinConfigurations.mba before activation.
+      # Also build the maca nix-darwin system closure on Darwin so `just ci`
+      # catches a broken darwinConfigurations.maca before activation.
       checks = let
         homes = self.homeConfigurations;
         bySystem = builtins.groupBy (name: homes.${name}.pkgs.stdenv.hostPlatform.system)
@@ -279,42 +279,42 @@
           nixpkgs.lib.genAttrs names (name: homes.${name}.activationPackage)) bySystem;
       in homeChecks // {
         aarch64-darwin = (homeChecks.aarch64-darwin or { }) // {
-          mba-system = self.darwinConfigurations.mba.system;
+          maca-system = self.darwinConfigurations.maca.system;
         };
       };
 
       homeConfigurations = {
-        "juan@fra" = mkHome {
+        "juan@fram" = mkHome {
           system = "x86_64-linux";
-          profile = "juan@fra";
-          hostModule = ./home/fra.nix;
+          profile = "juan@fram";
+          hostModule = ./home/fram.nix;
         };
-        "juan@wsl" = mkHome {
+        "juan@winx" = mkHome {
           system = "x86_64-linux";
-          profile = "juan@wsl";
-          hostModule = ./home/wsl.nix;
+          profile = "juan@winx";
+          hostModule = ./home/winx.nix;
           extraModules = [ rex.homeManagerModules.default ];
         };
 
-        "juan@mba" = mkHome {
+        "juan@maca" = mkHome {
           system = "aarch64-darwin";
-          profile = "juan@mba";
-          hostModule = ./home/mba.nix;
+          profile = "juan@maca";
+          hostModule = ./home/maca.nix;
         };
 
-        "juan@ras" = mkHome {
+        "juan@rasp" = mkHome {
           system = "aarch64-linux";
-          profile = "juan@ras";
+          profile = "juan@rasp";
           hostModule = { }; # Headless; the shared baseline is sufficient.
         };
 
-        "juan@len" = mkMinimalServerHome {
+        "juan@leno" = mkMinimalServerHome {
           system = "x86_64-linux";
-          profile = "juan@len";
+          profile = "juan@leno";
         };
-        "juan@ace" = mkMinimalServerHome {
+        "juan@acer" = mkMinimalServerHome {
           system = "x86_64-linux";
-          profile = "juan@ace";
+          profile = "juan@acer";
         };
       };
 
@@ -322,18 +322,18 @@
       # this output builds and boots from its own partition while CachyOS stays
       # bootable; see docs/nixos-framearch-migration.md. It reuses the Home
       # Manager profile above with the two switches that only apply when NixOS
-      # owns the system services (see nixos/fra/home-juan.nix).
-      nixosConfigurations.fra = mkFramearchSystem [ ];
+      # owns the system services (see nixos/fram/home-juan.nix).
+      nixosConfigurations.fram = mkFramearchSystem [ ];
 
       # macOS system layer. `nix.enable = true` lets nix-darwin own the Nix
       # package, nix-daemon launchd unit, build users, and /etc/nix/nix.conf;
       # bootstrap.sh still supplies the initial Nix on a fresh Mac, then the
       # first darwin-switch transfers ownership. See docs/darwin-nix-goal.md
       # (W1).
-      darwinConfigurations.mba = nix-darwin.lib.darwinSystem {
+      darwinConfigurations.maca = nix-darwin.lib.darwinSystem {
         system = "aarch64-darwin";
         modules = [
-          ./darwin/mba.nix
+          ./darwin/maca.nix
           home-manager.darwinModules.home-manager
           ({ pkgs, ... }: {
             nixpkgs.overlays = [ dotfilesOverlay ];
@@ -359,21 +359,21 @@
               imports = [
                 sops-nix.homeManagerModules.sops
                 ./home/common.nix
-                ./home/mba.nix
+                ./home/maca.nix
               ];
-              home.file.".config/host-profile".text = "juan@mba\n";
+              home.file.".config/host-profile".text = "juan@maca\n";
             };
           })
         ];
       };
 
       # Use the same rolling nixpkgs snapshot for WSL and Home Manager.
-      nixosConfigurations.wsl = nixpkgs.lib.nixosSystem {
+      nixosConfigurations.winx = nixpkgs.lib.nixosSystem {
         system = "x86_64-linux";
         specialArgs.wslModule = nixos-wsl.nixosModules.default;
         modules = [
           { nixpkgs.overlays = [ dotfilesOverlay ]; }
-          ./nixos/wsl/configuration.nix
+          ./nixos/winx/configuration.nix
           home-manager.nixosModules.home-manager
           {
             nixpkgs.config.allowUnfree = true;
@@ -385,18 +385,18 @@
                 sops-nix.homeManagerModules.sops
                 rex.homeManagerModules.default
                 ./home/common.nix
-                ./home/wsl.nix
+                ./home/winx.nix
               ];
-              home.file.".config/host-profile".text = "juan@wsl\n";
+              home.file.".config/host-profile".text = "juan@winx\n";
             };
           }
         ];
       };
 
-      # Boot smoke test of the system layer; see nixos/fra/vm-test.nix.
+      # Boot smoke test of the system layer; see nixos/fram/vm-test.nix.
       # Runs headless: `just nixos-vm`.
-      nixosConfigurations.fra-vm = mkFramearchSystem [
-        ./nixos/fra/vm-test.nix
+      nixosConfigurations.fram-vm = mkFramearchSystem [
+        ./nixos/fram/vm-test.nix
         # Home Manager activation needs the sops age key, which a test VM does
         # not have (and must not be given). Keep the user module valid but
         # empty instead of pulling in the whole profile.
@@ -413,13 +413,13 @@
       # The Mac's Stage 1 boot chain is provisioned by the Aurora Installer;
       # nixosModules.hardware pulls Aurora's kernel/Mesa/audio/firmware into
       # this flake's nixpkgs. Sketch: not installed or booted yet; see
-      # nixos/mba-aurora/README.md for the install sequence.
-      nixosConfigurations.mba-aurora = mkMacbookAuroraSystem [ ];
+      # nixos/maca-aurora/README.md for the install sequence.
+      nixosConfigurations.maca-aurora = mkMacbookAuroraSystem [ ];
 
       # QEMU smoke test without the Apple-only pieces; see
-      # nixos/mba-aurora/vm-test.nix. Runs headless: `just aurora-vm`.
-      nixosConfigurations.mba-aurora-vm = mkMacbookAuroraSystem [
-        ./nixos/mba-aurora/vm-test.nix
+      # nixos/maca-aurora/vm-test.nix. Runs headless: `just aurora-vm`.
+      nixosConfigurations.maca-aurora-vm = mkMacbookAuroraSystem [
+        ./nixos/maca-aurora/vm-test.nix
       ];
     };
 }

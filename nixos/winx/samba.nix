@@ -1,7 +1,7 @@
 { config, ... }:
 
 {
-  # Export the home directory over the tailnet, matching fra.
+  # Export the home directory over the tailnet, matching fram.
   # 4450 rather than 445: WSL mirrored networking shares the Windows port
   # space and Windows SMB already owns 445 (the retired arch-wsl distro used
   # 4450 for the same reason). Passwords are per-host state: set with

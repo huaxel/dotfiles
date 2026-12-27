@@ -73,10 +73,10 @@ else
         aarch64-darwin) suggest_cmd="just darwin-switch" ;;
         x86_64-linux)
             case "$(hostname -s 2>/dev/null)" in
-                ras*) suggest_cmd="just nix-switch juan@ras" ;;
-                *) suggest_cmd="just nix-switch juan@fra" ;;
+                rasp*) suggest_cmd="just nix-switch juan@rasp" ;;
+                *) suggest_cmd="just nix-switch juan@fram" ;;
             esac ;;
-        aarch64-linux) suggest_cmd="just nix-switch juan@ras" ;;
+        aarch64-linux) suggest_cmd="just nix-switch juan@rasp" ;;
         *) suggest_cmd="" ;;
     esac
     if [ -n "$suggest_cmd" ]; then
@@ -203,7 +203,7 @@ else
 fi
 
 # ── 2c. macOS app ownership ──────────────────────────────────────────
-# Machine state can drift from darwin/mba.nix when a cask is installed by
+# Machine state can drift from darwin/maca.nix when a cask is installed by
 # hand or an App Store app is added outside programs.mas. Read-only audit.
 section "macOS app ownership"
 if [ "$(uname)" = "Darwin" ] && command -v brew >/dev/null 2>&1; then
@@ -214,14 +214,14 @@ if [ "$(uname)" = "Darwin" ] && command -v brew >/dev/null 2>&1; then
             WARN) warn "$message" ;;
             OK)   ok "$message" ;;
         esac
-    done < <(python3 - "$DOTFILES_DIR/darwin/mba.nix" <<'PY'
+    done < <(python3 - "$DOTFILES_DIR/darwin/maca.nix" <<'PY'
 import os, re, subprocess, sys
 
 darwin = sys.argv[1]
 try:
     text = open(darwin, encoding="utf-8").read()
 except OSError as exc:
-    print(f"WARN\tcannot read darwin/mba.nix: {exc}")
+    print(f"WARN\tcannot read darwin/maca.nix: {exc}")
     sys.exit(0)
 
 homebrew = re.search(r"homebrew\s*=\s*\{(?P<body>.*?)\n  \};", text, re.S)
@@ -244,7 +244,7 @@ else:
     if missing:
         print("WARN\tHomebrew casks declared but not installed: " + ", ".join(missing))
     if not extra and not missing:
-        print(f"OK\tHomebrew casks match darwin/mba.nix ({len(declared_casks)} declared)")
+        print(f"OK\tHomebrew casks match darwin/maca.nix ({len(declared_casks)} declared)")
 
 if not declared_mas:
     pass
@@ -270,7 +270,7 @@ else:
             for app_id in extra_mas:
                 print(f"WARN\tApp Store app installed outside programs.mas: {installed_mas[app_id]} ({app_id})")
             if not extra_mas and not missing_mas:
-                print(f"OK\tApp Store apps match darwin/mba.nix ({len(declared_mas)} declared)")
+                print(f"OK\tApp Store apps match darwin/maca.nix ({len(declared_mas)} declared)")
 PY
                    )
 else

@@ -1,12 +1,12 @@
 # OmniWM pinned to a GitHub release instead of whatever nixpkgs currently has.
 #
 # nixpkgs carries omniwm, but releases land there days after GitHub and the
-# Luau config in config-macos/omniwm tracks upstream releases (the mba
+# Luau config in config-macos/omniwm tracks upstream releases (the maca
 # assertion requires >= 0.9.0). Keep the nixpkgs recipe (signed release ZIP
 # unpacked with bsdtar, so the Developer ID signature stays valid) and swap only
 # version + source.
 #
-# `just darwin-build`, `just darwin-switch`, and `just nix-switch juan@mba`
+# `just darwin-build`, `just darwin-switch`, and `just nix-switch juan@maca`
 # advance this pin to the latest stable GitHub release before building (offline
 # runs keep the committed pin), so the concrete version below is just the last
 # resolved release and what CI evaluates. `just bump-omniwm [version]` rewrites

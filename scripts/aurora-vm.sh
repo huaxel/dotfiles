@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Boot nixosConfigurations.mba-aurora-vm headlessly and print its smoke
-# report (see nixos/mba-aurora/vm-test.nix for what it asserts).
+# Boot nixosConfigurations.maca-aurora-vm headlessly and print its smoke
+# report (see nixos/maca-aurora/vm-test.nix for what it asserts).
 #
 #   scripts/aurora-vm.sh                # smoke report, exit 0 on PASS
 #   scripts/aurora-vm.sh interactive    # serial-console login (juan / juan)
@@ -22,8 +22,8 @@ esac
 profile=${AURORA_VM_COLIMA_PROFILE:-aurora-vm}
 state=${AURORA_VM_STATE:-$HOME/.cache/aurora-vm}
 
-attr=".#nixosConfigurations.mba-aurora-vm.config.system.build.vm"
-settings=".#nixosConfigurations.mba-aurora-vm.config.nix.settings"
+attr=".#nixosConfigurations.maca-aurora-vm.config.system.build.vm"
+settings=".#nixosConfigurations.maca-aurora-vm.config.nix.settings"
 
 # Runs on aarch64 Linux: build the runner, boot it headless, print the report.
 run_inside_linux() {
@@ -35,16 +35,16 @@ run_inside_linux() {
   cache_opts=(--option extra-substituters "$subs" --option extra-trusted-public-keys "$keys")
   if [[ "$mode" == build ]]; then
     echo "→ building the host closure (Aurora kernel, firmware, Mesa)"
-    nix build ".#nixosConfigurations.mba-aurora.config.system.build.toplevel" \
+    nix build ".#nixosConfigurations.maca-aurora.config.system.build.toplevel" \
       --no-link --print-out-paths "${cache_opts[@]}"
-    echo "✅ mba-aurora system closure builds"
+    echo "✅ maca-aurora system closure builds"
     return 0
   fi
 
   vm=$(nix build "$attr" --no-link --print-out-paths "${cache_opts[@]}")
 
   if [[ "$mode" == interactive ]]; then
-    exec "$vm/bin/run-mba-aurora-vm"
+    exec "$vm/bin/run-maca-aurora-vm"
   fi
 
   # The runner creates <hostname>.qcow2 in the cwd. Keep the image and the
@@ -55,10 +55,10 @@ run_inside_linux() {
   trap 'rm -rf "$run_dir"' EXIT
   cd "$run_dir"
   # A previous run's guest would hold the serial socket and the disk image.
-  pkill -f 'run-mba-aurora-vm' 2>/dev/null || true
+  pkill -f 'run-maca-aurora-vm' 2>/dev/null || true
 
   echo "→ booting (serial console → $state/latest.log)"
-  "$vm/bin/run-mba-aurora-vm" >"$state/latest.log" 2>&1 &
+  "$vm/bin/run-maca-aurora-vm" >"$state/latest.log" 2>&1 &
   runner=$!
   for _ in $(seq 1 240); do
     grep -q 'AURORA-VM-SMOKE-END' "$state/latest.log" && break

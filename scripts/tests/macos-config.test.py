@@ -18,7 +18,7 @@ def require(condition: bool, message: str) -> None:
         raise AssertionError(message)
 
 
-darwin = read("darwin/mba.nix")
+darwin = read("darwin/maca.nix")
 require("LaunchServices.LSQuarantine = true;" in darwin,
         "macOS download quarantine is not left at the secure default")
 
@@ -31,13 +31,13 @@ require(
 require("askForPasswordDelay = 0;" in darwin, "screen lock is not immediate")
 
 homebrew_block = re.search(r"homebrew\s*=\s*\{(?P<body>.*?)\n  \};", darwin, re.S)
-require(homebrew_block is not None, "darwin/mba.nix has no homebrew block")
+require(homebrew_block is not None, "darwin/maca.nix has no homebrew block")
 assert homebrew_block is not None
 
 
 def list_block(name: str) -> str:
     match = re.search(rf"{name}\s*=\s*\[(?P<body>.*?)\];", homebrew_block.group("body"), re.S)
-    require(match is not None, f"darwin/mba.nix homebrew.{name} is missing")
+    require(match is not None, f"darwin/maca.nix homebrew.{name} is missing")
     assert match is not None
     return match.group("body")
 
@@ -58,15 +58,15 @@ def list_items(body: str, *, allow_attrs: bool = False) -> list[str]:
 
 
 require("masApps" not in homebrew_block.group("body"),
-        "darwin/mba.nix homebrew must not own masApps; use programs.mas")
+        "darwin/maca.nix homebrew must not own masApps; use programs.mas")
 require("restart_service" not in homebrew_block.group("body"),
-        "darwin/mba.nix homebrew unexpectedly auto-starts background services")
+        "darwin/maca.nix homebrew unexpectedly auto-starts background services")
 
 taps = list_items(list_block("taps"), allow_attrs=True)
 casks = list_items(list_block("casks"))
-require(len(taps) == len(set(taps)), "darwin/mba.nix has duplicate taps")
-require(bool(casks), "darwin/mba.nix declares no casks")
-require(len(casks) == len(set(casks)), "darwin/mba.nix has duplicate casks")
+require(len(taps) == len(set(taps)), "darwin/maca.nix has duplicate taps")
+require(bool(casks), "darwin/maca.nix declares no casks")
+require(len(casks) == len(set(casks)), "darwin/maca.nix has duplicate casks")
 require("tailscale-app" in casks, "Tailscale app is missing")
 require("tailscale" not in casks, "Tailscale formula conflicts with the macOS app")
 
@@ -74,15 +74,15 @@ require("tailscale" not in casks, "Tailscale formula conflicts with the macOS ap
 brews_match = re.search(r"brews\s*=\s*\[", homebrew_block.group("body"))
 if brews_match is not None:
     require(list_items(list_block("brews")) == [],
-            "darwin/mba.nix homebrew.brews must stay empty; CLI tools live in Nix")
+            "darwin/maca.nix homebrew.brews must stay empty; CLI tools live in Nix")
 
 require("programs.mas = {" in darwin and "enable = true;" in darwin,
-        "darwin/mba.nix does not enable programs.mas")
+        "darwin/maca.nix does not enable programs.mas")
 mas_block = re.search(r"programs\.mas\s*=\s*\{(?P<body>.*?)\n  \};", darwin, re.S)
-require(mas_block is not None, "darwin/mba.nix programs.mas block is missing")
+require(mas_block is not None, "darwin/maca.nix programs.mas block is missing")
 assert mas_block is not None
 mas_packages = re.search(r"packages\s*=\s*\{(?P<body>.*?)\};", mas_block.group("body"), re.S)
-require(mas_packages is not None, "darwin/mba.nix programs.mas.packages is missing")
+require(mas_packages is not None, "darwin/maca.nix programs.mas.packages is missing")
 assert mas_packages is not None
 darwin_mas = {}
 for line in mas_packages.group("body").splitlines():
@@ -90,7 +90,7 @@ for line in mas_packages.group("body").splitlines():
     match = re.fullmatch(r'"([^"]+)"\s*=\s*(\d+);', line)
     if match:
         darwin_mas[match.group(1)] = int(match.group(2))
-require(bool(darwin_mas), "darwin/mba.nix programs.mas declares no packages")
+require(bool(darwin_mas), "darwin/maca.nix programs.mas declares no packages")
 
 cleanup = read("scripts/macos-cleanup.sh")
 require("set -euo pipefail" in cleanup, "cleanup failures can be ignored")
