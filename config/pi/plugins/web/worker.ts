@@ -195,7 +195,11 @@ function fetchContentTool() {
 									},
 								],
 							},
-							{ signal: context.abortSignal, reasoning: agent.thinkingLevel, sessionId: String(api.conversationId) },
+							{
+								signal: context.abortSignal,
+								reasoning: agent.thinkingLevel === "off" ? undefined : agent.thinkingLevel,
+								sessionId: String(api.conversationId),
+							},
 						);
 						if (response.stopReason === "error") throw new Error(response.errorMessage ?? "model error");
 						const answer = response.content

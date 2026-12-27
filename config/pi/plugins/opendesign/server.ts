@@ -1,10 +1,12 @@
 import {
 	BACKGROUND_CONTEXT,
 	defineFacet,
+	epochNow,
 	invalid,
 	method,
 	nul,
 	obj,
+	type JsonValue,
 	unknown,
 } from "@earendil-works/pi-roam/v1";
 import {
@@ -37,13 +39,13 @@ import {
 } from "./models.ts";
 import { opendesignPlugin } from "./plugin.ts";
 
-interface CatalogState {
-	readonly models: readonly RouterChatModel[];
-	readonly rows: readonly ModelInfo[];
-	readonly definitions: Readonly<Record<string, Record<string, unknown>>>;
+type CatalogState = {
+	readonly models: RouterChatModel[];
+	readonly rows: ModelInfo[];
+	readonly definitions: Readonly<Record<string, JsonValue>>;
 	readonly catalog: ModelCatalog;
 	readonly refreshedAt: ModelsRefreshedAt;
-}
+};
 
 const INITIAL: CatalogState = {
 	models: [],
@@ -73,7 +75,7 @@ const PromptCacheValue = opendesignPlugin.thingValue(OpendesignProviderKind, "pr
 
 function toModelRows(models: readonly RouterChatModel[]): ModelInfo[] {
 	return models.map((model) => ({
-		model: model.id,
+		model: model.id as ModelId,
 		name: model.name,
 		reasoning: model.reasoning,
 		contextWindow: model.contextWindow,
@@ -81,8 +83,8 @@ function toModelRows(models: readonly RouterChatModel[]): ModelInfo[] {
 	}));
 }
 
-function toDefinitions(baseUrl: string, models: readonly RouterChatModel[]): Record<string, Record<string, unknown>> {
-	const out: Record<string, Record<string, unknown>> = {};
+function toDefinitions(baseUrl: string, models: readonly RouterChatModel[]): Record<string, JsonValue> {
+	const out: Record<string, JsonValue> = {};
 	for (const model of models) {
 		out[model.id] = {
 			id: model.id,
@@ -116,7 +118,7 @@ async function fetchCatalog(
 ): Promise<CatalogState> {
 	const catalog = await loadCatalog({ apiKey, baseUrl, timeoutMs: resolveCatalogTimeoutMs(), signal });
 	const models = chosenModels(catalog.models, catalog.source, apiKey);
-	const now = Date.now();
+	const now = epochNow();
 	return {
 		models,
 		rows: toModelRows(models),
@@ -217,9 +219,9 @@ export default defineFacet((host, self) => {
 					);
 				},
 				modelsRefreshedAt: object.derive([catalog.refreshedAt], ([value]) => value),
-				refreshModels: (_args: Readonly<Record<string, never>>, ctx: never) => catalog.refresh({}, ctx),
+				refreshModels: (_args, ctx) => catalog.refresh({}, ctx),
 				promptCache: promptCache.value,
-				setPromptCache: (change: never, ctx: never) => setPromptCache(promptCache, change, ctx),
+				setPromptCache: (change, ctx) => setPromptCache(promptCache, change, ctx),
 			};
 		},
 	});

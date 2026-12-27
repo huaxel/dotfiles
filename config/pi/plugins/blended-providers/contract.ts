@@ -5,13 +5,7 @@ import { loadPools, poolKindShort, type PoolConfig } from "./config.ts";
 
 export const BLENDED_POOLS: readonly PoolConfig[] = loadPools();
 
-export interface PoolKind {
-	readonly pool: PoolConfig;
-	readonly typeId: ProviderTypeId;
-	readonly Kind: ReturnType<typeof blendedPlugin.thing>;
-}
-
-export const POOL_KINDS: readonly PoolKind[] = BLENDED_POOLS.map((pool) => {
+export const POOL_KINDS = BLENDED_POOLS.map((pool: PoolConfig) => {
 	const typeId = `blended-${poolKindShort(pool)}` as ProviderTypeId;
 	const Kind = blendedPlugin.thing(`pool-${poolKindShort(pool)}`, {
 		implements: ModelProvider,
@@ -22,3 +16,5 @@ export const POOL_KINDS: readonly PoolKind[] = BLENDED_POOLS.map((pool) => {
 	});
 	return { pool, typeId, Kind };
 });
+
+export type PoolKind = (typeof POOL_KINDS)[number];

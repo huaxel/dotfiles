@@ -41,7 +41,7 @@ import {
 const ok = (text: string) => ({ output: [{ type: "text" as const, text }] });
 const fail = (text: string) => ({ output: [{ type: "text" as const, text }], isError: true });
 
-function shortSessionId(id: string): string {
+function shortSessionId(id: unknown): string {
 	return String(id).slice(0, 8);
 }
 function memoryFilePath(target: "long_term" | "scratchpad"): string {
@@ -57,7 +57,7 @@ function memoryWriteTool() {
 			"Write to memory files. Two targets: 'long_term' writes to MEMORY.md (curated durable facts, decisions, preferences), mode 'append' or 'overwrite'; 'daily' appends to today's daily log (daily/<YYYY-MM-DD>.md). Use when the user asks you to remember something, or when you learn important preferences/decisions. Use #tags (e.g. #decision, #preference, #lesson, #bug) and [[links]] to improve searchability.",
 		parameters: obj({
 			target: oneOf("long_term", "daily"),
-			content: str({ description: "Content to write (Markdown)" }),
+			content: str(),
 			mode: opt(oneOf("append", "overwrite")),
 		}),
 		execute: async (params, api) => {

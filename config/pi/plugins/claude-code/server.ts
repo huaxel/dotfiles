@@ -1,4 +1,4 @@
-import { constant, defineFacet, invalid } from "@earendil-works/pi-roam/v1";
+import { constant, defineFacet, invalid, type JsonValue } from "@earendil-works/pi-roam/v1";
 import { DEFAULT_PROMPT_CACHE, type ModelsRefreshedAt, PromptCache } from "@earendil-works/pi-roam/v1/providers";
 import { thingServer } from "@earendil-works/pi-roam/v1/server";
 import { ModelDefinitions, ModelRows, modelRows, setPromptCache } from "@earendil-works/pi-roam/v1/server/providers";
@@ -49,7 +49,10 @@ export default defineFacet((host, self) => {
 	self.contribute(ModelDefinitions, [
 		{
 			kind: ClaudeCodeProviderKind.name,
-			definition: async (_thing, model) => CLAUDE_MODELS.find(({ id }) => id === model),
+			// Model definitions are JSON by construction; the union of entries with and
+			// without thinkingLevelMap is widened by the registry's JsonValue contract.
+			definition: async (_thing, model) =>
+				CLAUDE_MODELS.find(({ id }) => id === model) as unknown as JsonValue | undefined,
 		},
 	]);
 });

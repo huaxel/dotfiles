@@ -1,5 +1,5 @@
 import { obj } from "@earendil-works/pi-roam/v1";
-import { ModelProvider, type ProviderTypeId } from "@earendil-works/pi-roam/v1/providers";
+import { type ModelId, ModelProvider, type ProviderTypeId } from "@earendil-works/pi-roam/v1/providers";
 import { antigravityPlugin } from "./plugin.ts";
 
 export const AGY_TYPE = "antigravity" as ProviderTypeId;
@@ -37,7 +37,7 @@ function definition(entry: (typeof AGY_ENTRIES)[number]) {
 export const AGY_MODELS = AGY_ENTRIES.map(definition);
 
 export const AGY_MODEL_INFOS = AGY_MODELS.map(({ id, name, reasoning, contextWindow, cost }) => ({
-	model: id,
+	model: id as ModelId,
 	name,
 	reasoning,
 	contextWindow,

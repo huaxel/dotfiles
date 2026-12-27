@@ -1,5 +1,5 @@
 import { obj } from "@earendil-works/pi-roam/v1";
-import { ModelProvider, type ProviderTypeId } from "@earendil-works/pi-roam/v1/providers";
+import { type ModelId, ModelProvider, type ProviderTypeId } from "@earendil-works/pi-roam/v1/providers";
 import { vibePlugin } from "./plugin.ts";
 
 export const VIBE_TYPE = "vibe" as ProviderTypeId;
@@ -42,7 +42,7 @@ export const VIBE_MODELS = [
 ];
 
 export const VIBE_MODEL_INFOS = VIBE_MODELS.map(({ id, name, reasoning, contextWindow, cost }) => ({
-	model: id,
+	model: id as ModelId,
 	name,
 	reasoning,
 	contextWindow,

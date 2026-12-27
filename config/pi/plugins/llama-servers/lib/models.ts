@@ -1,3 +1,6 @@
+import type { JsonValue } from "@earendil-works/pi-roam/v1";
+import type { ModelId } from "@earendil-works/pi-roam/v1/providers";
+
 export interface LlamaCatalogModel {
 	id?: unknown;
 	tags?: unknown;
@@ -99,7 +102,7 @@ export function chatModelsFromRouter(payload: unknown): RouterModel[] {
 
 export function toModelRows(models: readonly RouterModel[]) {
 	return models.map((model) => ({
-		model: model.id,
+		model: model.id as ModelId,
 		name: model.name,
 		reasoning: model.reasoning,
 		contextWindow: model.contextWindow,
@@ -107,8 +110,13 @@ export function toModelRows(models: readonly RouterModel[]) {
 	}));
 }
 
-export function toDefinitions(serverId: string, typeId: string, baseUrl: string, models: readonly RouterModel[]) {
-	const out: Record<string, Record<string, unknown>> = {};
+export function toDefinitions(
+	serverId: string,
+	typeId: string,
+	baseUrl: string,
+	models: readonly RouterModel[],
+): Record<string, JsonValue> {
+	const out: Record<string, JsonValue> = {};
 	for (const model of models) {
 		out[model.id] = {
 			id: model.id,

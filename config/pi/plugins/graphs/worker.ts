@@ -45,7 +45,7 @@ function mplRenderTool(getSessionFolder: () => string | undefined) {
 		direct: true,
 		description: `Draw matplotlib-style charts with mpl and return PNG/SVG. ${MPL_HELP}`,
 		parameters: obj({
-			calls: opt(arr(arr(unknown(), { minItems: 1, maxItems: 3 }), { minItems: 1, maxItems: 250 })),
+			calls: opt(arr(arr(unknown(), { min: 1, max: 3 }), { min: 1, max: 250 })),
 			theme: opt(str()),
 			rc: opt(unknown()),
 			grid: opt(unknown()),

@@ -2,11 +2,13 @@ import {
 	BACKGROUND_CONTEXT,
 	constant,
 	defineFacet,
+	epochNow,
 	invalid,
 	method,
 	nul,
 	obj,
 	str,
+	type JsonValue,
 	unknown,
 } from "@earendil-works/pi-roam/v1";
 import {
@@ -27,15 +29,16 @@ import {
 	setPromptCache,
 } from "@earendil-works/pi-roam/v1/server/providers";
 import { LLAMA_KINDS, LLAMA_SERVERS } from "./contract.ts";
+import type { LlamaServer } from "./config.ts";
 import { llamaServersPlugin } from "./plugin.ts";
 import { chatModelsFromRouter, toDefinitions, toModelRows, type RouterModel } from "./lib/models.ts";
 
-interface CatalogState {
-	readonly models: readonly ModelInfo[];
-	readonly definitions: Readonly<Record<string, Record<string, unknown>>>;
+type CatalogState = {
+	readonly models: ModelInfo[];
+	readonly definitions: Readonly<Record<string, JsonValue>>;
 	readonly catalog: ModelCatalog;
 	readonly refreshedAt: ModelsRefreshedAt;
-}
+};
 
 const INITIAL: CatalogState = {
 	models: [],
@@ -56,8 +59,9 @@ const LlamaServerCatalog = llamaServersPlugin.local("catalog", {
 	},
 });
 
-const PROMPT_CACHE = LLAMA_KINDS.map(({ server, Kind }) => ({
+const PROMPT_CACHE = LLAMA_KINDS.map(({ server, typeId, Kind }) => ({
 	server,
+	typeId,
 	Kind,
 	PromptCacheValue: llamaServersPlugin.thingValue(Kind, `prompt-cache-${server.id}`, {
 		version: 1,
@@ -93,7 +97,7 @@ export default defineFacet((host, self) => {
 					models: toModelRows(models),
 					definitions: toDefinitions(server.id, kind.typeId, baseUrl, models),
 					catalog: { kind: "listed" },
-					refreshedAt: { kind: "refreshed", at: Date.now() },
+					refreshedAt: { kind: "refreshed", at: epochNow() },
 				});
 			} catch (error) {
 				const details = error instanceof Error ? error.message : String(error);
@@ -165,9 +169,9 @@ export default defineFacet((host, self) => {
 						throw invalid("args", "local.llama-servers: edit llama-servers.json to change a router's URL or key");
 					},
 					modelsRefreshedAt: object.derive([catalog.refreshedAt], ([value]) => value),
-					refreshModels: (_args: Readonly<Record<string, never>>, ctx: never) => catalog.refresh({}, ctx),
+					refreshModels: (_args, ctx) => catalog.refresh({}, ctx),
 					promptCache: promptCache.value,
-					setPromptCache: (change: never, ctx: never) => setPromptCache(promptCache, change, ctx),
+					setPromptCache: (change, ctx) => setPromptCache(promptCache, change, ctx),
 				};
 			},
 		});

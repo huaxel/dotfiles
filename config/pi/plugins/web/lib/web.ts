@@ -517,7 +517,10 @@ async function fetchGithubIssuePage(
 	}>>(`${base}/issues/${ref.number}/comments?per_page=100`, Math.min(timeoutMs, 30_000)).catch(() => []);
 	let reviewComments: Array<{ user?: { login?: string }; body?: string | null; created_at?: string; path?: string; line?: number | null }> = [];
 	if (ref.kind === "pull") {
-		reviewComments = await ghApiJson(`${base}/pulls/${ref.number}/comments?per_page=100`, Math.min(timeoutMs, 30_000)).catch(() => []);
+		reviewComments = await ghApiJson<Array<{ user?: { login?: string }; body?: string | null; created_at?: string; path?: string; line?: number | null }>>(
+			`${base}/pulls/${ref.number}/comments?per_page=100`,
+			Math.min(timeoutMs, 30_000),
+		).catch(() => []);
 	}
 	const lines: string[] = [
 		`# ${issue.title ?? `${ref.owner}/${ref.repo} #${ref.number}`}`,
@@ -710,7 +713,7 @@ export async function fetchPage(
 		}
 	} catch (error) {
 		if (mode !== "raw") {
-			const scraped = await firecrawlScrape(parsed.href, timeout);
+			const scraped = await firecrawlScrape(url, timeout);
 			if (scraped !== undefined) {
 				const content = scraped.content.length > maxChars
 					? `${scraped.content.slice(0, maxChars)}\n\n[truncated: showing ${maxChars} of ${scraped.content.length} chars]`

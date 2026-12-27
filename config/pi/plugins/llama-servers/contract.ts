@@ -5,13 +5,7 @@ import { llamaServersPlugin } from "./plugin.ts";
 
 export const LLAMA_SERVERS: readonly LlamaServer[] = loadLlamaServers();
 
-export interface LlamaKind {
-	readonly server: LlamaServer;
-	readonly typeId: ProviderTypeId;
-	readonly Kind: ReturnType<typeof llamaServersPlugin.thing>;
-}
-
-export const LLAMA_KINDS: readonly LlamaKind[] = LLAMA_SERVERS.map((server) => {
+export const LLAMA_KINDS = LLAMA_SERVERS.map((server: LlamaServer) => {
 	const typeId = `llama-${server.id}` as ProviderTypeId;
 	const Kind = llamaServersPlugin.thing(`server-${server.id}`, {
 		implements: ModelProvider,
@@ -22,3 +16,5 @@ export const LLAMA_KINDS: readonly LlamaKind[] = LLAMA_SERVERS.map((server) => {
 	});
 	return { server, typeId, Kind };
 });
+
+export type LlamaKind = (typeof LLAMA_KINDS)[number];

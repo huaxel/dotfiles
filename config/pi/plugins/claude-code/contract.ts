@@ -1,5 +1,5 @@
 import { constant, obj } from "@earendil-works/pi-roam/v1";
-import { ModelProvider, type ProviderTypeId } from "@earendil-works/pi-roam/v1/providers";
+import { type ModelId, ModelProvider, type ProviderTypeId } from "@earendil-works/pi-roam/v1/providers";
 import { claudeCodePlugin } from "./plugin.ts";
 
 export const CLAUDE_CODE_TYPE = "claude-code" as ProviderTypeId;
@@ -76,7 +76,7 @@ export const CLAUDE_MODELS = [
 ];
 
 export const CLAUDE_MODEL_INFOS = CLAUDE_MODELS.map(({ id, name, reasoning, contextWindow, cost }) => ({
-	model: id,
+	model: id as ModelId,
 	name,
 	reasoning,
 	contextWindow,

@@ -1,6 +1,7 @@
 import { constant, defineFacet, invalid } from "@earendil-works/pi-roam/v1";
 import {
 	DEFAULT_PROMPT_CACHE,
+	type ModelId,
 	type ModelInfo,
 	type ModelProviderInfo,
 	ModelsRefreshedAt,
@@ -35,7 +36,7 @@ export default defineFacet((host, self) => {
 		const typeId = POOL_KINDS[index]!.typeId;
 		const info: ModelInfo[] = [
 			{
-				model: pool.id,
+				model: pool.id as ModelId,
 				name: pool.name,
 				reasoning: pool.thinkingLevels !== undefined || true,
 				contextWindow: pool.contextWindow,

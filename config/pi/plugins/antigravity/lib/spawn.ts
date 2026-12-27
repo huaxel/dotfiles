@@ -103,7 +103,7 @@ export async function runPreflightCommand(
 
   const stderr: Buffer[] = [];
   let stderrBytes = 0;
-  child.stderr.on("data", (d: Buffer) => {
+  child.stderr?.on("data", (d: Buffer) => {
     stderrBytes = appendBounded(stderr, stderrBytes, d);
   });
 
@@ -272,7 +272,7 @@ function spawnAgyInternal(
     const stderrWarnings = new Set<string>();
     let stderrWarningBuffer = "";
     let authRequired = false;
-    child.stderr.on("data", (d: Buffer) => {
+    child.stderr?.on("data", (d: Buffer) => {
       stderrBytes = appendBounded(stderr, stderrBytes, d);
       // agy's own warnings change what the run actually did, so report them as
       // lifecycle status rather than leaving them in the failure-only tail.

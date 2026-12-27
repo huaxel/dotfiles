@@ -10,7 +10,7 @@ interface UsageWindow {
 	usedPercent?: number;
 	resetsIn?: string;
 	resetsAt?: string | number | null;
-	resetDescription?: string;
+	resetDescription?: string | null;
 }
 
 interface UsageSnapshot {

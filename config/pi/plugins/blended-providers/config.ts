@@ -73,7 +73,7 @@ export function loadPools(): PoolConfig[] {
 		const thinkingLevels = Array.isArray(item.thinkingLevels)
 			? item.thinkingLevels.filter((l): l is string => typeof l === "string")
 			: undefined;
-		const input = Array.isArray(item.input)
+		const input: ("text" | "image")[] = Array.isArray(item.input)
 			? item.input.filter((i): i is "text" | "image" => i === "text" || i === "image")
 			: ["text", "image"];
 		pools.push({
