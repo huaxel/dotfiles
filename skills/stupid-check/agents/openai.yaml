@@ -1,0 +1,5 @@
+interface:
+  display_name: "Stupid Check"
+  short_description: "Find the dumbest, highest-leverage swaps and deletions in a repo"
+policy:
+  allow_implicit_invocation: false
