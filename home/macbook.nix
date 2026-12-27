@@ -56,7 +56,7 @@
   assertions = [
     {
       assertion = lib.versionAtLeast config.programs.omniwm.package.version "0.9.0";
-      message = "The writable OmniWM Luau configuration requires OmniWM 0.9.0 or later. Update the nixpkgs pin.";
+      message = "The writable OmniWM Luau configuration requires OmniWM 0.9.0 or later. Update the pin in pkgs/omniwm.nix (just bump-omniwm).";
     }
   ];
 

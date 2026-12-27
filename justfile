@@ -377,6 +377,16 @@ check-recovery:
 check-git-sweep:
     bash scripts/tests/git-sweep.test.sh
 
+# Pin OmniWM to the latest stable GitHub release (or the given version) in
+# pkgs/omniwm.nix, using the release asset's published SHA-256. Install with
+# `just darwin-switch` afterwards.
+bump-omniwm version="":
+    #!/usr/bin/env bash
+    set -euo pipefail
+    python3 scripts/bump-omniwm.py "$1"
+    pinned=$(nix eval --raw '{{dotfiles-dir}}#homeConfigurations."juan@macbook".config.programs.omniwm.package.version')
+    echo "Resolved pinned OmniWM version: $pinned"
+
 # Link writable OmniWM Luau settings to this checkout after switching Home Manager.
 link-omniwm-config:
     #!/usr/bin/env bash

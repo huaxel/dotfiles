@@ -108,8 +108,10 @@ in
   };
 
   # CachyOS exported two shares over the tailnet only (`hosts allow
-  # 100.64.0.0/10`): the home directory and the model store. Samba passwords
-  # are per-host state; set them with `smbpasswd -a juan` after install.
+  # 100.64.0.0/10 fd7a:115c:a1e0::/48`; both Tailscale address families, so an
+  # IPv6-preferring client does not hang): the home directory and the model
+  # store. Samba passwords are per-host state; set them with `smbpasswd -a
+  # juan` after install.
   services.samba = {
     enable = true;
     openFirewall = false;
@@ -120,7 +122,7 @@ in
         security = "user";
         "map to guest" = "never";
         "server min protocol" = "SMB2";
-        "hosts allow" = "100.64.0.0/10";
+        "hosts allow" = "100.64.0.0/10 fd7a:115c:a1e0::/48";
         "load printers" = "no";
         "disable spoolss" = "yes";
       };

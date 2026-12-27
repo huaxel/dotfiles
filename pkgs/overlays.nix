@@ -26,4 +26,8 @@ in
       [ "" ]
       old.checkPhase;
   });
+
+  # Track OmniWM GitHub releases ahead of the nixpkgs bump; see
+  # pkgs/omniwm.nix. Explicit `omniwm = prev.omniwm` avoids `final.omniwm`.
+  omniwm = final.callPackage ./omniwm.nix { inherit (prev) omniwm; };
 }
