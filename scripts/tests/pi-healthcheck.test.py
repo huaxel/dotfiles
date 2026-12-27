@@ -6,11 +6,14 @@ from __future__ import annotations
 import json
 import os
 from pathlib import Path
+import importlib.machinery
+import importlib.util
 import subprocess
 import sys
 import tempfile
 import time
 import unittest
+from unittest import mock
 
 ROOT = Path(__file__).resolve().parents[2]
 HEALTHCHECK = ROOT / "bin/pi-healthcheck"
@@ -331,6 +334,38 @@ class PiHealthcheckTests(unittest.TestCase):
         self.assertLessEqual(
             set(COST_METRIC_KEYS), set(report["details"]["cost_performance"])
         )
+
+    def test_cwd_exists_memoizes_and_skips_foreign_roots(self):
+        # Session cwds come from every synced host; macOS /home is autofs and
+        # blocks ~5-10 ms per stat, so foreign roots must not be stated at all.
+        loader = importlib.machinery.SourceFileLoader("pi_healthcheck", str(HEALTHCHECK))
+        spec = importlib.util.spec_from_loader("pi_healthcheck", loader)
+        module = importlib.util.module_from_spec(spec)
+        loader.exec_module(module)
+
+        calls = []
+
+        def fake_exists(_path):
+            calls.append(str(_path))
+            return False
+
+        with mock.patch.object(Path, "exists", fake_exists):
+            with mock.patch.object(module.sys, "platform", "darwin"):
+                cache = {}
+                self.assertFalse(module.cwd_exists("/Users/x/project", cache))
+                self.assertFalse(module.cwd_exists("/Users/x/project", cache))
+                self.assertEqual(calls, ["/Users/x/project"])
+                calls.clear()
+                self.assertFalse(module.cwd_exists("/home/juan/project", cache))
+                self.assertFalse(module.cwd_exists("/home/juan/other", cache))
+                self.assertEqual(calls, [])
+            calls.clear()
+            with mock.patch.object(module.sys, "platform", "linux"):
+                cache = {}
+                self.assertFalse(module.cwd_exists("/Users/x/project", cache))
+                self.assertEqual(calls, [])
+                self.assertFalse(module.cwd_exists("/home/juan/project", cache))
+                self.assertEqual(calls, ["/home/juan/project"])
 
 
 if __name__ == "__main__":

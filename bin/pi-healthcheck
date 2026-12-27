@@ -161,9 +161,31 @@ def is_legacy_duplicate(rel_parts) -> bool:
     return "from-dotfiles" in rel_parts[:-1]
 
 
+def cwd_exists(cwd: str, cache: dict) -> bool:
+    """Check whether a session cwd exists on this host, memoized per cwd.
+
+    Session cwds arrive from every synced host (dotfiles sessions are merged
+    from six machines). On macOS `/home` is an autofs mountpoint: stat() on any
+    `/home/...` path blocks for ~5-10 ms even when it cannot exist here (the
+    local home is `/Users`). Linux symmetrically never owns `/Users`. Skipping
+    the stat for the other platform's root and caching by cwd value turns ~7k
+    checks (~37 s on this tree) into a few hundred local stats.
+    """
+    if cwd in cache:
+        return cache[cwd]
+    foreign = (
+        (sys.platform == "darwin" and cwd.startswith("/home/"))
+        or (sys.platform.startswith("linux") and cwd.startswith("/Users/"))
+    )
+    exists = False if foreign else Path(cwd).exists()
+    cache[cwd] = exists
+    return exists
+
+
 def scan_session_inventory(now: float):
     records = []
     roots = session_roots()
+    cwd_cache: dict = {}
     for root_index, root in enumerate(roots):
         for dirpath, dirnames, filenames in os.walk(root):
             dirnames.sort()
@@ -220,7 +242,7 @@ def scan_session_inventory(now: float):
             key=lambda r: len(r["rel_parts"]),
         )
         cwd = read_session_cwd(candidates[0]["path"]) if candidates else None
-        if not cwd or Path(cwd).exists():
+        if not cwd or cwd_exists(cwd, cwd_cache):
             continue
         is_worktree = (
             "worktree" in cwd.lower() or "worktree" in top_dir.lower()
@@ -238,7 +260,7 @@ def scan_session_inventory(now: float):
         if is_run_path(parts):
             continue
         cwd = read_session_cwd(record["path"])
-        if not cwd or Path(cwd).exists():
+        if not cwd or cwd_exists(cwd, cwd_cache):
             continue
         record["orphan"] = True
         record["orphan_worktree"] = "worktree" in cwd.lower()

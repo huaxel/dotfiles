@@ -393,7 +393,6 @@ def index_part(conn: sqlite3.Connection, path: Path) -> str:
         "INSERT OR REPLACE INTO parts(path, session, cwd, size, mtime_ns) VALUES(?,?,?,?,?)",
         (str(path), sid, info["cwd"], st.st_size, st.st_mtime_ns),
     )
-    refresh_session(conn, sid)
     return sid
 
 
@@ -417,6 +416,11 @@ def cmd_index(args) -> int:
             if side.exists():
                 side.unlink()
     conn = sqlite3.connect(db)
+    # WAL lets a search read while a background index commits, and removes the
+    # per-batch fsync cost; synchronous=NORMAL is the WAL-recommended setting.
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA synchronous=NORMAL")
+    conn.execute("PRAGMA busy_timeout=10000")
     conn.executescript(SCHEMA)
     if carried:
         conn.executemany(
@@ -464,6 +468,13 @@ def cmd_index(args) -> int:
             print(f"  {done}/{len(todo)} ...", flush=True)
     for sid in touched:
         refresh_session(conn, sid)
+    if args.root:
+        conn.execute(
+            "INSERT OR REPLACE INTO meta(k, v) VALUES('roots', ?)",
+            (json.dumps([str(r) for r in roots]),),
+        )
+    else:
+        conn.execute("DELETE FROM meta WHERE k = 'roots'")
     conn.commit()
 
     if not args.quiet:
@@ -478,7 +489,7 @@ def cmd_index(args) -> int:
             pass
     conn.execute(
         "INSERT OR REPLACE INTO meta(k, v) VALUES('last_index', ?)",
-        (str(int(__import__('time').time())),),
+        (f"{__import__('time').time():.6f}",),
     )
     conn.commit()
     conn.close()
@@ -493,8 +504,9 @@ def open_db(path: str) -> sqlite3.Connection:
     if not db.exists():
         print(f"no index at {db}; run: eventlog index", file=sys.stderr)
         raise SystemExit(2)
-    conn = sqlite3.connect(db)
+    conn = sqlite3.connect(db, timeout=10.0)
     conn.row_factory = sqlite3.Row
+    conn.execute("PRAGMA busy_timeout=10000")
     return conn
 
 
@@ -507,29 +519,136 @@ def fts_query(text: str, raw: bool) -> str:
     return " ".join('"' + t.replace('"', '""') + '"' for t in tokens)
 
 
-def staleness(conn: sqlite3.Connection) -> str | None:
-    """Cheap freshness probe: a new transcript bumps its root directory's mtime."""
+STALENESS_PROBE_INTERVAL = 60  # seconds between exact part-diff probes
+
+
+def parts_need_refresh(conn: sqlite3.Connection, roots: list[Path]) -> bool:
+    """Compare every discovered transcript's (size, mtime) with the index."""
+    try:
+        known = {p: (s, m) for p, s, m in conn.execute(
+            "SELECT path, size, mtime_ns FROM parts")}
+    except sqlite3.Error:
+        return True
+    present = set()
+    for path in find_files(roots):
+        key = str(path)
+        present.add(key)
+        try:
+            st = path.stat()
+        except OSError:
+            continue
+        if known.get(key) != (st.st_size, st.st_mtime_ns):
+            return True
+    return len(present) != len(known)
+
+
+def staleness(conn: sqlite3.Connection, roots: list[Path] | None = None) -> str | None:
+    """Freshness probe: root mtime first, then a throttled exact part diff.
+
+    A new flat transcript bumps its root directory's mtime, so that check is
+    free. Appending to an existing transcript only changes the file, which the
+    root mtime cannot see; the exact diff stats every discovered transcript at
+    most once per STALENESS_PROBE_INTERVAL seconds.
+    """
+    roots = [Path(r) for r in roots] if roots is not None else session_roots()
     try:
         row = conn.execute("SELECT v FROM meta WHERE k = 'last_index'").fetchone()
     except sqlite3.Error:
         return "index predates this tool version"
     if not row:
         return "index has no recorded run"
-    last = int(row[0])
-    for root in session_roots():
+    last = float(row[0])
+    for root in roots:
         try:
             if root.stat().st_mtime > last:
                 return "new transcripts appeared since the last index"
         except OSError:
             continue
+    now = int(__import__('time').time())
+    try:
+        probe = conn.execute("SELECT v FROM meta WHERE k = 'last_probe'").fetchone()
+    except sqlite3.Error:
+        probe = None
+    if probe and now - int(probe[0]) < STALENESS_PROBE_INTERVAL:
+        return None
+    try:
+        changed = parts_need_refresh(conn, roots)
+        conn.execute(
+            "INSERT OR REPLACE INTO meta(k, v) VALUES('last_probe', ?)", (str(now),))
+        conn.commit()
+    except sqlite3.Error:
+        return None
+    if changed:
+        return "transcripts changed since the last index"
     return None
+
+
+def start_background_index(db_path: str) -> str | bool:
+    """Spawn a detached incremental index unless one is already running.
+
+    Returns "started", "running" when the lock is held by another indexer, or
+    False when the refresh cannot be started. The parent takes an flock on
+    <db>.index.lock and passes the fd to the child, so the lock lives exactly as
+    long as the indexer and a crashed indexer cannot leave it stuck.
+    """
+    try:
+        import errno
+        import fcntl
+        import subprocess
+    except ImportError:
+        return False
+    lock_path = f"{db_path}.index.lock"
+    try:
+        lock_fd = os.open(lock_path, os.O_CREAT | os.O_RDWR, 0o644)
+    except OSError:
+        return False
+    try:
+        fcntl.flock(lock_fd, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except OSError as exc:
+        os.close(lock_fd)
+        return "running" if exc.errno in (errno.EACCES, errno.EAGAIN) else False
+    cmd = [sys.executable, str(Path(__file__).resolve()), "--db", str(db_path),
+           "index", "--quiet"]
+    try:
+        meta_conn = sqlite3.connect(db_path, timeout=2.0)
+        try:
+            stored = meta_conn.execute(
+                "SELECT v FROM meta WHERE k = 'roots'").fetchone()
+        finally:
+            meta_conn.close()
+        if stored:
+            for root in json.loads(stored[0]):
+                cmd += ["--root", str(root)]
+    except (sqlite3.Error, ValueError, TypeError):
+        pass
+    try:
+        subprocess.Popen(
+            cmd,
+            stdin=subprocess.DEVNULL,
+            stdout=subprocess.DEVNULL,
+            stderr=subprocess.DEVNULL,
+            start_new_session=True,
+            pass_fds=(lock_fd,),
+            close_fds=True,
+        )
+    except OSError:
+        os.close(lock_fd)
+        return False
+    os.close(lock_fd)
+    return "started"
 
 
 def cmd_search(args) -> int:
     conn = open_db(args.db)
     note = staleness(conn)
-    if note and not args.json:
-        print(f"(note: {note}; run `eventlog index` for full coverage)", file=sys.stderr)
+    if note:
+        state = start_background_index(args.db)
+        if not args.json:
+            hint = {
+                "started": "indexing in the background",
+                "running": "an indexer is already running",
+            }.get(state, "run `eventlog index` for full coverage")
+            print(f"(note: {note}; {hint})", file=sys.stderr)
     where, params = [], []
     if args.since:
         where.append("s.date >= ?")
@@ -781,6 +900,24 @@ def cmd_selftest(args) -> int:
     cmd_index(argparse.Namespace(db=str(db), rebuild=True, quiet=True, root=[str(tmp / "sessions")]))
     conn = sqlite3.connect(db)
     check("rebuild keeps the loss record", conn.execute("SELECT COUNT(*) FROM lost").fetchone()[0], 1)
+    check("index uses WAL", conn.execute("PRAGMA journal_mode").fetchone()[0], "wal")
+    conn.close()
+
+    # Appending to an existing transcript must be noticed even when no new
+    # file bumps the root directory's mtime, and the clean case is not stale.
+    import time as _time
+    test_roots = [tmp / "sessions"]
+    conn = sqlite3.connect(db)
+    check("clean index is fresh", staleness(conn, test_roots), None)
+    conn.execute("DELETE FROM meta WHERE k = 'last_probe'")
+    conn.commit()
+    with a.open("a", encoding="utf-8") as fh:
+        fh.write(json.dumps({
+            "type": "message", "id": "m9", "timestamp": "2026-01-09T00:00:00.000Z",
+            "message": {"role": "user", "content": [{"type": "text", "text": "APPENDED"}]},
+        }) + "\n")
+    os.utime(tmp / "sessions", (int(_time.time()) - 3600, int(_time.time()) - 3600))
+    check("appended transcript detected as stale", bool(staleness(conn, test_roots)), True)
     conn.close()
 
     for f in fails:
