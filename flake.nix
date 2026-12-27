@@ -107,12 +107,9 @@
           modules = [
             {
               home.file.".config/host-profile".text = "${profile}\n";
-              home.file.".bash_login" = nixpkgs.lib.mkIf (profile == "juan@lenovo-lola") {
-                source = ./config/lenovo-ssh-login.bash;
-              };
-              home.file.".config/nushell/login.nu" = nixpkgs.lib.mkIf (profile == "juan@acerpepe") {
-                source = ./config/acerpepe-ssh-login.nu;
-              };
+              # Both Debian profiles keep Bash as the account shell and hand
+              # only an interactive SSH terminal to the pinned Nushell.
+              home.file.".bash_login".source = ./config/server-ssh-login.bash;
             }
             ./home/server-minimal.nix
           ];

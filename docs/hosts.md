@@ -18,27 +18,27 @@ which. See also the [repository map](repository-map.md).
 ## Minimal Debian server profiles
 
 The Debian profiles import the same `home/shell-base.nix` as the workstations:
-Nushell, `just`, and Nix flake support.
-They do not import workstation secrets, services, or agent tools. The account
-login shell and any existing `env.nu` are left alone. Use a Nerd Font in the
-**connecting terminal** for the prompt icons; no server fonts are required.
-Both profiles are build-checked by `just ci` on `x86_64-linux`; their first
-generations were verified on 2026-12-09.
+Nushell, `just`, `gh`, `uv`, and Nix flake support.
+They do not import workstation secrets, services, or agent tools. Use a Nerd
+Font in the **connecting terminal** for the prompt icons; no server fonts are
+required. Both profiles are build-checked by `just ci` on `x86_64-linux`;
+their first generations were verified on 2026-12-09.
+
+Both servers keep `/bin/bash` as the account shell and install the same
+`~/.bash_login` hook. It sources the stock Debian `~/.profile` and hands only
+an interactive SSH terminal with no command to the pinned
+`~/.nix-profile/bin/nu`; SSH commands, file transfers, and local logins stay
+in Bash. `.bashrc`, `.profile`, the account shell, and `env.nu` are left to
+the host. Use `ssh -t juan@<host> /bin/bash --noprofile -i` for an interactive
+Bash session instead.
 
 With the shared SSH config installed, `ssh acerpepe` and `ssh lenovo-lola`
 both log in as `juan`. On other clients, specify `juan@` explicitly.
 Run updates from `~/dotfiles` on the matching server; the switch checks the
 short hostname, profile marker, and platform.
 
-- **Acerpepe:** `ssh acerpepe` opens the pinned Nushell. The account shell
-  remains `/usr/local/bin/nu` for remote commands, including commands sent
-  with `ssh -t`. To enter that shell explicitly, use
-  `ssh -t acerpepe /usr/local/bin/nu`. Update with `just nix-switch juan@acerpepe`.
-- **Lenovo:** `ssh lenovo-lola` opens Nushell through Bash's login
-  startup; run `just nix-switch juan@lenovo-lola` for updates. The account shell
-  remains `/bin/bash`. SSH commands, file transfers, and local console logins
-  don't start Nu. For an interactive Bash session instead, use
-  `ssh -t juan@lenovo-lola /bin/bash --noprofile -i`.
+- **Acerpepe:** update with `just nix-switch juan@acerpepe`.
+- **Lenovo:** update with `just nix-switch juan@lenovo-lola`.
 
 ## Profile guard
 

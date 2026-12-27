@@ -639,7 +639,7 @@ check-nu:
         exit 0
     fi
     errors=0
-    for f in config/nushell/{env,config,login}.nu config/acerpepe-ssh-login.nu; do
+    for f in config/nushell/{env,config,login}.nu; do
         # The IDE check emits syntax errors as JSON even when it exits zero.
         if ! diagnostics=$(nu --no-config-file --no-history --ide-check 100 "$f" 2>&1) ||
             grep -q '"severity":"Error"' <<< "$diagnostics"; then

@@ -1,7 +1,14 @@
 # Share the interactive shell, not the workstation toolchain, services or secrets.
-{ ... }:
+{ pkgs, ... }:
 {
   imports = [ ./shell-base.nix ];
+
+  # Server operations use these; keep them declarative instead of extending
+  # the imperative nix profile.
+  home.packages = with pkgs; [
+    gh
+    uv
+  ];
 
   home.username = "juan";
   home.homeDirectory = "/home/juan";
@@ -14,7 +21,7 @@
 
   programs.home-manager.enable = true;
 
-  # Do not take over .bashrc, the account login shell, or an existing env.nu.
+  # Do not take over .bashrc, the account shell, or env.nu.
   home.file.".config/nushell/config.nu".text = ''
     $env.config.show_banner = false
     $env.config.edit_mode = "vi"
