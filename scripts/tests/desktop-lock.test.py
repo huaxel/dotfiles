@@ -56,7 +56,7 @@ class DesktopLockTests(unittest.TestCase):
         instructions = (ROOT / "config-linux/niri/README.md").read_text()
         self.assertIn("niri-session", instructions)
         self.assertIn("graphical-session.target", instructions)
-        host = (ROOT / "home/framearch.nix").read_text()
+        host = (ROOT / "home/fra.nix").read_text()
         self.assertIn("../config-linux/niri/portals.conf", host)
         shared = (ROOT / "home/linux-desktop.nix").read_text()
         self.assertNotIn("niri/portals.conf", shared)

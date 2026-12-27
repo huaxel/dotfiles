@@ -46,14 +46,14 @@ One command refreshes everything and regenerates the report:
 
 ```sh
 pi/agent/harness-mining/mine.sh                    # every host in PI_MINE_HOSTS
-PI_MINE_HOSTS="framearch-juan" mine.sh             # one host
+PI_MINE_HOSTS="fra" mine.sh             # one host
 PI_MINE_HOSTS="" mine.sh                           # this machine only
 ```
 
 Measured end to end: **about 24 seconds** for three machines, because unchanged
 sessions are skipped. Extraction alone with nothing changed takes 0.28 s.
 
-The WSL sidecar (`nixos-wsl`) is deliberately not in the default list: it runs no
+The WSL sidecar (`wsl`) is deliberately not in the default list: it runs no
 sshd, so only Rex can reach it, and mining it over SSH would abort the run by design
 rather than return a partial corpus.
 

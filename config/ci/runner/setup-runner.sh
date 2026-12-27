@@ -5,7 +5,7 @@
 #
 # Usage:
 #   ./setup-runner.sh                   # interactive prompts
-#   ./setup-runner.sh --host liedelpi   # specific host
+#   ./setup-runner.sh --host ras   # specific host
 #
 # Requirements:
 #   - SSH access to the target machine (via ~/.ssh/config or user@host)

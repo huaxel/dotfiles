@@ -1,4 +1,4 @@
-# macbook-aurora (sketch)
+# mba-aurora (sketch)
 
 NixOS on the MacBook Air 13" M5 (`Mac17,3`, board `j813`), using
 [Aurora](https://aurorasilicon.org)'s hardware stack rather than Omarchy.
@@ -23,11 +23,11 @@ just aurora-vm      # boot that system headless and print a report
 ```
 
 `aurora-build` evaluates and builds
-`nixosConfigurations.macbook-aurora.config.system.build.toplevel`. It is the
+`nixosConfigurations.mba-aurora.config.system.build.toplevel`. It is the
 check that was missing before: the Aurora kernel and firmware only build on
 `aarch64-linux`, which this Mac is not.
 
-`aurora-vm` boots `nixosConfigurations.macbook-aurora-vm` and prints a report
+`aurora-vm` boots `nixosConfigurations.mba-aurora-vm` and prints a report
 (host, groups, Aurora platform artifacts, Home Manager activation). It runs
 the same modules as the install with the Apple-only pieces off — Aurora's own
 QEMU checks do the same — so a pass means the NixOS and Home Manager layers
@@ -60,7 +60,7 @@ age key. `just aurora-vm interactive` gives a serial-console login
 4. Build first without activating:
 
    ```sh
-   just nixos-build macbook-aurora
+   just nixos-build mba-aurora
    ```
 
    Then switch (this replaces the installer-generated system; Stage 1 in the
@@ -75,7 +75,7 @@ age key. `just aurora-vm interactive` gives a serial-console login
 
 ## What this host does not set up yet
 
-- Desktop: no compositor/greeter. Add niri + Noctalia using the framearch
+- Desktop: no compositor/greeter. Add niri + Noctalia using the fra
   modules once connector names and input devices are known.
 - SSH/tailnet: nothing remote is enabled by this profile yet.
 - Touch ID, suspend and speaker protections come from `aurora.nixosModules.hardware`;

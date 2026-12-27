@@ -29,7 +29,7 @@
     "id": "filesystem",
     "name": "Local Filesystem",
     "enabled": true,
-    "url": "http://framearch-juan:3008/mcp",
+    "url": "http://fra:3008/mcp",
     "requestTimeoutSeconds": 30,
     "useProxy": false
   },
@@ -45,7 +45,7 @@
     "id": "sequential-thinking",
     "name": "Sequential Thinking",
     "enabled": true,
-    "url": "http://framearch-juan:3003/mcp",
+    "url": "http://fra:3003/mcp",
     "requestTimeoutSeconds": 30,
     "useProxy": false
   },
@@ -53,7 +53,7 @@
     "id": "fetch",
     "name": "Web Fetch (URLs)",
     "enabled": true,
-    "url": "http://framearch-juan:3004/mcp",
+    "url": "http://fra:3004/mcp",
     "requestTimeoutSeconds": 30,
     "useProxy": false
   },
@@ -61,7 +61,7 @@
     "id": "sqlite",
     "name": "SQLite Database",
     "enabled": true,
-    "url": "http://framearch-juan:3005/mcp",
+    "url": "http://fra:3005/mcp",
     "requestTimeoutSeconds": 30,
     "useProxy": false
   },
@@ -69,7 +69,7 @@
     "id": "memory",
     "name": "Knowledge Graph Memory",
     "enabled": true,
-    "url": "http://framearch-juan:3006/mcp",
+    "url": "http://fra:3006/mcp",
     "requestTimeoutSeconds": 30,
     "useProxy": false
   },
@@ -77,7 +77,7 @@
     "id": "brave-search",
     "name": "Brave Web Search",
     "enabled": true,
-    "url": "http://framearch-juan:3007/mcp",
+    "url": "http://fra:3007/mcp",
     "requestTimeoutSeconds": 30,
     "useProxy": false
   }

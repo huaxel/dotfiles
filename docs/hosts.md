@@ -6,13 +6,13 @@ which. See also the [repository map](repository-map.md).
 
 | Host | OS / arch | Profile | Role |
 |---|---|---|---|
-| framearch | CachyOS in `@` + NixOS 27.05 in `@nixos` (same btrfs), x86_64 | `juan@framearch` (both) | desktop (niri) + llama.cpp inference host; NixOS installed and default in `BootOrder`, CachyOS kept as the rollback |
-| nixos-wsl | NixOS WSL2, x86_64 | `juan@nixos-wsl` | current terminal-only WSL sidecar; system modules live in `nixos-wsl/` |
-| macbook | macOS, aarch64 | `juan@macbook` | portable daily driver (OmniWM) |
-| macbook-aurora | Aurora NixOS, aarch64 (sketch) | `juan@macbook-aurora` | Linux side of the same MacBook Air M5; not yet installed |
-| lenovo-lola | Debian 13, x86_64 | `juan@lenovo-lola` | headless home server; minimal host baseline verified by Ansible |
-| acerpepe | Debian 13, x86_64 | `juan@acerpepe` | deploy/backup server; application services documented in the infrastructure runbook |
-| liedelpi | Pi 5 headless, aarch64 | `juan@liedelpi` | media, DNS, CI runners, deploy target |
+| fra | CachyOS in `@` + NixOS 27.05 in `@nixos` (same btrfs), x86_64 | `juan@fra` (both) | desktop (niri) + llama.cpp inference host; NixOS installed and default in `BootOrder`, CachyOS kept as the rollback |
+| wsl | NixOS WSL2, x86_64 | `juan@wsl` | current terminal-only WSL sidecar; system modules live in `nixos/wsl/` |
+| mba | macOS, aarch64 | `juan@mba` | portable daily driver (OmniWM) |
+| mba-aurora | Aurora NixOS, aarch64 (sketch) | `juan@mba-aurora` | Linux side of the same MacBook Air M5; not yet installed |
+| len | Debian 13, x86_64 | `juan@len` | headless home server; minimal host baseline verified by Ansible |
+| ace | Debian 13, x86_64 | `juan@ace` | deploy/backup server; application services documented in the infrastructure runbook |
+| ras | Pi 5 headless, aarch64 | `juan@ras` | media, DNS, CI runners, deploy target |
 | Windows laptop | Windows 11 | `bootstrap.ps1` + `just windows-deploy` | LeopardWM, WSL2; two- or three-monitor docks |
 
 ## Minimal Debian server profiles
@@ -32,13 +32,13 @@ in Bash. `.bashrc`, `.profile`, the account shell, and `env.nu` are left to
 the host. Use `ssh -t juan@<host> /bin/bash --noprofile -i` for an interactive
 Bash session instead.
 
-With the shared SSH config installed, `ssh acerpepe` and `ssh lenovo-lola`
+With the shared SSH config installed, `ssh ace` and `ssh len`
 both log in as `juan`. On other clients, specify `juan@` explicitly.
 Run updates from `~/dotfiles` on the matching server; the switch checks the
 short hostname, profile marker, and platform.
 
-- **Acerpepe:** update with `just nix-switch juan@acerpepe`.
-- **Lenovo:** update with `just nix-switch juan@lenovo-lola`.
+- **Ace:** update with `just nix-switch juan@ace`.
+- **Len:** update with `just nix-switch juan@len`.
 
 ## Profile guard
 
@@ -46,35 +46,35 @@ short hostname, profile marker, and platform.
 Every profile writes `~/.config/host-profile` on activation, and a switch that
 disagrees with that marker stops before it touches `$HOME` or this host's
 units. An OS/arch probe covers a machine that has never been activated, but it
-cannot tell two `x86_64-linux` boxes apart — which is how a `juan@nixos-wsl`
-switch once ran on framearch and took `rex.service` down. If a machine's key
+cannot tell two `x86_64-linux` boxes apart — which is how a `juan@wsl`
+switch once ran on fra and took `rex.service` down. If a machine's key
 genuinely changes (renamed or reused hardware), delete `~/.config/host-profile`
 and switch again; the next activation records the new key.
 
-On Framearch NixOS and NixOS WSL, `just nixos-switch` selects the system from
+On Fra NixOS and NixOS WSL, `just nixos-switch` selects the system from
 its running hostname and kernel. The system generation includes Home Manager.
 Unknown hosts and explicit targets that disagree with the running host are
 rejected before `sudo`. `just nix-switch` is for standalone Home Manager, such
-as Framearch's CachyOS boot or macOS.
+as Fra's CachyOS boot or macOS.
 
 ## Per-host notes
 
-- **framearch** owns the external Halo Box llama-server build
+- **fra** owns the external Halo Box llama-server build
   (`halo-box/strix-llama.cpp`, managed outside Home Manager), `/mnt/ai_models` (ext4, UUID
   `fcef66f9…`), the Home Manager `memoryfield-embed` user service, and the
-  Niri session. Its system half exists as `nixosConfigurations.framearch`
-  (`nixos/framearch/`) and was **installed on 2026-12-07** into the `@nixos`
+  Niri session. Its system half exists as `nixosConfigurations.fra`
+  (`nixos/fra/`) and was **installed on 2026-12-07** into the `@nixos`
   subvolume of the same btrfs, sharing `@home` but not the Nix store; CachyOS
   in `@` remains bootable. NixOS first boot and Home Manager activation were
   verified on 2026-12-08. See the [migration runbook](nixos-framearch-migration.md)
   for the layout, boot results, and remaining service work. Bar: Noctalia experiment in progress, waybar kept as the
   revert path (`config-linux/niri/config.kdl`).
-- **nixos-wsl** is the WSL sidecar. `nixosConfigurations.nixos-wsl` combines
-  `nixos-wsl/` with `home/nixos-wsl.nix`. Run `just nixos-build nixos-wsl` for a
+- **wsl** is the WSL sidecar. `nixosConfigurations.wsl` combines
+  `nixos/wsl/` with `home/wsl.nix`. Run `just nixos-build wsl` for a
   build without activation; run `just nixos-switch` from inside WSL to apply
   both layers. The system and Home Manager share `nixos-unstable`, and the
   WSL module follows NixOS-WSL `main`. Advance both with
-  `nix flake update nixpkgs nixos-wsl`, then build before switching. Updates
+  `nix flake update nixpkgs wsl`, then build before switching. Updates
   to shared `nixpkgs` also affect other host builds. `system.stateVersion`
   remains `26.05` for compatibility, and the switch leaves `/etc/nixos`
   unchanged. After switching, check
@@ -95,20 +95,20 @@ as Framearch's CachyOS boot or macOS.
   action here: the VHDX is already sparse and the root mount carries
   `discard`, so the trim alone returns the blocks to Windows. For Windows-side
   tailnet access it also runs a loopback SOCKS5 proxy on `127.0.0.1:1055`
-  (`nixos-wsl/socks-proxy.nix`), which is where `*.ts.net` names resolve;
+  (`nixos/wsl/socks-proxy.nix`), which is where `*.ts.net` names resolve;
   `scripts/wsl-proxy.ps1` boots the distro, waits for the port, and runs one
   command with `ALL_PROXY=socks5h://127.0.0.1:1055` and `NO_PROXY` scoped to it
   (`-Register` adds a Startup shortcut; `schtasks` task creation is
   policy-blocked on this host). Nothing is set machine-wide: a global
   `ALL_PROXY` would point every proxy-aware tool at a port that exists only
   while the distro runs, and WinINet/.NET clients ignore it anyway.
-- **macbook** runs the nix-darwin system layer (`darwinConfigurations.macbook`,
+- **mba** runs the nix-darwin system layer (`darwinConfigurations.mba`,
   active as a system generation; update with `just darwin-switch`) plus Home
   Manager. Homebrew is for GUI/macOS-integrated casks only (no CLI duplicates
   of the Nix profile); Home Manager keeps the standalone `~/.nix-profile`
   layout (`useUserPackages = false`). sops-nix needs the launchd
-  bootout-then-bootstrap workaround in `home/macbook.nix`.
-- **liedelpi** deliberately skips `linux-desktop.nix` (headless). Home-server
+  bootout-then-bootstrap workaround in `home/mba.nix`.
+- **ras** deliberately skips `linux-desktop.nix` (headless). Home-server
   deploy target for `just register-project` / `just deploy-server`.
 - **Windows laptop** is deployed by `deploy-windows.ps1` (symlink → junction
   → copy fallback) plus Scoop for packages. Two targets are generated instead

@@ -1,5 +1,5 @@
-# Linux desktop configuration for framearch (niri).
-# Compositor-specific files live in the host module (framearch.nix maps
+# Linux desktop configuration for fra (niri).
+# Compositor-specific files live in the host module (fra.nix maps
 # (niri). Only compositor-agnostic helpers stay here
 # (lock.sh, files-search.sh and the wofi menus are referenced by both).
 { ... }:

@@ -6,7 +6,7 @@
 # Division of responsibility after this module:
 #   Nix    - CLI tools and dev toolchain (this file + common.nix)
 #   Brew   - GUI applications (casks), kexts/daemons, and the runtime tools
-#            deliberately left out (see darwin/macbook.nix homebrew.casks)
+#            deliberately left out (see darwin/mba.nix homebrew.casks)
 #
 # When adding a CLI tool, put it here (or in common.nix), never in Homebrew.
 # Two managers installing one binary shadow each other silently,
@@ -179,7 +179,7 @@ in
     # extension, or self-updater (and with stable TCC identity where needed).
     # Everything else stays on Homebrew for reasons the header records.
     #
-    # No home.file entry is needed: targets.darwin.copyApps (home/macbook.nix)
+    # No home.file entry is needed: targets.darwin.copyApps (home/mba.nix)
     # copies every .app here into ~/Applications/Home Manager Apps. Those copies
     # are writable, so a self-updating app would update itself and then be
     # rolled back by the next switch; keep such apps on Homebrew.

@@ -3,7 +3,7 @@
 # Deliberately starts with the shared baseline only: no compositor config
 # until first boot confirms the built-in display and keyboard. When niri is
 # added, reuse config-linux/niri/config.kdl via home/linux-desktop.nix and
-# re-check outputs — framearch's connector names (DP-4 etc.) do not apply to
+# re-check outputs — fra's connector names (DP-4 etc.) do not apply to
 # the MacBook Air's internal panel.
 { config, lib, pkgs, ... }:
 

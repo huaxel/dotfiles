@@ -1,5 +1,5 @@
-# Boot smoke test for the framearch *system* layer (flake output
-# `nixosConfigurations.framearch-vm`).
+# Boot smoke test for the fra *system* layer (flake output
+# `nixosConfigurations.fra-vm`).
 #
 # It boots the same modules the install uses, with three deliberate
 # differences, so a headless run answers "does the system come up and do the

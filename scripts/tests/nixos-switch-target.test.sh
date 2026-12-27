@@ -21,20 +21,20 @@ reject() {
     fi
 }
 
-expect nixos-wsl nixos-wsl "$wsl_kernel" ''
-expect nixos-wsl nixos-wsl "$wsl_kernel" nixos-wsl
-expect framearch framearch-juan "$linux_kernel" ''
-expect framearch framearch-juan "$linux_kernel" framearch
-expect macbook-aurora macbook-aurora "$linux_kernel" ''
-expect macbook-aurora macbook-aurora "$linux_kernel" macbook-aurora
-reject nixos-wsl "$wsl_kernel" framearch
-reject framearch-juan "$linux_kernel" nixos-wsl
-reject macbook-aurora "$linux_kernel" framearch
-reject macbook-aurora "$linux_kernel" macbook
-reject framearch-juan "$wsl_kernel" ''
-reject nixos-wsl "$linux_kernel" ''
+expect wsl wsl "$wsl_kernel" ''
+expect wsl wsl "$wsl_kernel" wsl
+expect fra fra "$linux_kernel" ''
+expect fra fra "$linux_kernel" fra
+expect mba-aurora mba-aurora "$linux_kernel" ''
+expect mba-aurora mba-aurora "$linux_kernel" mba-aurora
+reject wsl "$wsl_kernel" fra
+reject fra "$linux_kernel" wsl
+reject mba-aurora "$linux_kernel" fra
+reject mba-aurora "$linux_kernel" mba
+reject fra "$wsl_kernel" ''
+reject wsl "$linux_kernel" ''
 reject unknown "$linux_kernel" ''
-reject framearch-juan "$linux_kernel" framearch-vm
+reject fra "$linux_kernel" fra-vm
 printf 'NixOS switch target checks passed\n'
 
 # Exercise the real bootstrap, stopping at its first sudo (Mac) or Git (Linux)
@@ -56,7 +56,7 @@ git() { stop; }
 source ./bootstrap.sh
 PROBE
 )
-for pair in Darwin:mac-juan:macbook Linux:framearch-juan:framearch Linux:liedelpi:liedelpi; do
+for pair in Darwin:mba:mba Linux:fra:fra Linux:ras:ras; do
     IFS=: read -r os host key <<< "$pair"
     probe "$os" "$host" | grep -Fx "selected=juan@$key"
 done
@@ -64,7 +64,7 @@ for os in Linux Darwin; do
     if result=$(probe "$os" unknown 2>&1); then echo 'Unknown host accepted' >&2; exit 1; fi
     grep -F 'No automatic Home Manager profile for unknown' <<< "$result"
 done
-probe Linux renamed juan@framearch | grep -Fx 'selected=juan@framearch'
+probe Linux renamed juan@fra | grep -Fx 'selected=juan@fra'
 probe Linux unknown '' 1 | grep -Fx 'selected='
 probe Linux unknown '' 0 0 | grep -Fx 'selected='
 reject_server_bootstrap() {
@@ -76,9 +76,9 @@ reject_server_bootstrap() {
     fi
     grep -Fx "Workstation bootstrap is not for Debian server profiles. On the matching server, use: just nix-switch $expected" <<< "$result"
 }
-for server in acerpepe lenovo-lola; do
+for server in ace len; do
     reject_server_bootstrap "juan@$server" Linux "$server"
-    reject_server_bootstrap "juan@$server" Linux "$server" juan@framearch
+    reject_server_bootstrap "juan@$server" Linux "$server" juan@fra
     reject_server_bootstrap "juan@$server" Linux "$server" '' 1
     reject_server_bootstrap "juan@$server" Linux "$server" '' 0 0
     reject_server_bootstrap "juan@$server" Linux renamed "juan@$server"
@@ -114,7 +114,7 @@ printf '%s\n' "${0##*/}" >"$STOP"
 exit 61
 STUB
     ln -s nix "$fixture/bin/sudo"; ln -s nix "$fixture/bin/nix-store"
-    printf '#!/bin/sh\necho framearch-juan\n' >"$fixture/bin/hostname"
+    printf '#!/bin/sh\necho fra\n' >"$fixture/bin/hostname"
     printf '#!/bin/sh\necho 6.18.1\n' >"$fixture/bin/uname"
     chmod +x "$fixture/bin/"{nix,hostname,uname}
     probe_index() {
@@ -125,11 +125,11 @@ STUB
         [[ $(cat "$fixture/stop") == "$expected" ]] || { cat "$fixture/output" >&2; exit 1; }
         git ls-files --stage -z | cmp - "$fixture/before" || { echo "$* changed Git's input selection" >&2; exit 1; }
     }
-    probe_index nix nixos-build framearch
+    probe_index nix nixos-build fra
     probe_index nix nixos-vm
-    probe_index nix nix-switch juan@framearch
-    if [[ -e /run/current-system ]]; then probe_index sudo nixos-switch framearch; else
-        probe_index '' nixos-switch framearch
+    probe_index nix nix-switch juan@fra
+    if [[ -e /run/current-system ]]; then probe_index sudo nixos-switch fra; else
+        probe_index '' nixos-switch fra
         grep -Fq 'No running NixOS system' "$fixture/output"
     fi
 )

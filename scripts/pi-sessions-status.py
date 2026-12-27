@@ -28,7 +28,7 @@ from pi_sessions_lib import (DEFAULT_SETTLE_SECONDS, HOSTS, audit_tree, counts_f
                              pending_line, rex_manifest, rex_probe, session_uuids, settling_files,
                              ssh_python, uuids_for)
 
-DEFAULT_HUB = "framearch-juan:/home/juan/dotfiles/pi/agent/sessions"
+DEFAULT_HUB = "fra:/home/juan/dotfiles/pi/agent/sessions"
 DEFAULT_REPO = Path(__file__).resolve().parents[1]
 SYNC_PROBE_TIMEOUT = 240
 

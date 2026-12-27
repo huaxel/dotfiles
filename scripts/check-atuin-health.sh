@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Health watchdog for the Atuin sync stack on framearch.
+# Health watchdog for the Atuin sync stack on fra.
 #
 # Why a polled check and not OnFailure on each unit: an OnFailure on a unit with
 # Restart=on-failure fires on every failed start, not once per incident (measured
@@ -19,8 +19,8 @@ units="${ATUIN_HEALTH_UNITS:-atuin-server atuin-proxy atuin-backup.timer}"
 user_units="${ATUIN_HEALTH_USER_UNITS:-atuin-daemon}"
 local_url="${ATUIN_HEALTH_LOCAL_URL:-http://127.0.0.1:8888/}"
 edge_url="${ATUIN_HEALTH_EDGE_URL:-}"
-remote="${ATUIN_HEALTH_REMOTE:-lenovo-lola}"
-remote_dir="${ATUIN_HEALTH_REMOTE_DIR:-backups/atuin/framearch}"
+remote="${ATUIN_HEALTH_REMOTE:-len}"
+remote_dir="${ATUIN_HEALTH_REMOTE_DIR:-backups/atuin/fra}"
 max_age_h="${ATUIN_HEALTH_MAX_AGE_H:-36}"
 remind_h="${ATUIN_HEALTH_REMIND_H:-12}"
 state_dir="${ATUIN_HEALTH_STATE_DIR:-${STATE_DIRECTORY:-$HOME/.local/state/atuin-health}}"
@@ -104,7 +104,7 @@ last_epoch=$(cat "$state_dir/epoch" 2>/dev/null || echo 0)
 if [ "${#findings[@]}" -eq 0 ]; then
   echo "atuin-health: ok (units active, both endpoints answer, newest snapshot within ${max_age_h}h)"
   if [ "$last_sig" != "ok" ] && [ "$last_sig" != "none" ]; then
-    if send "Atuin health: RECOVERED" "The Atuin sync stack on framearch answers again; the last alert condition cleared."; then
+    if send "Atuin health: RECOVERED" "The Atuin sync stack on fra answers again; the last alert condition cleared."; then
       echo "atuin-health: sent recovery notification"
     else
       echo "atuin-health: recovered, but no ntfy URL at $url_file; journal only"
@@ -119,7 +119,7 @@ sig=$(printf '%s\n' "${findings[@]}" | sort | sha256sum | cut -d' ' -f1)
 for f in "${findings[@]}"; do echo "atuin-health: $f"; done
 
 if [ "$sig" != "$last_sig" ] || [ $(( now - last_epoch )) -ge $(( remind_h * 3600 )) ]; then
-  body="Atuin sync stack is degraded on framearch:"
+  body="Atuin sync stack is degraded on fra:"
   for f in "${findings[@]}"; do body+=$'\n'"- $f"; done
   if send "Atuin health: DEGRADED" "$body"; then
     echo "atuin-health: notified ${#findings[@]} finding(s)"

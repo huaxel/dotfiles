@@ -1,4 +1,4 @@
-# NixOS system configuration for framearch, the physical workstation. Home
+# NixOS system configuration for fra, the physical workstation. Home
 # Manager still owns the user environment; this file owns everything root-owned
 # that used to live in /etc, pacman, and hand-written systemd units.
 #
@@ -38,10 +38,10 @@ in
   # ai-stack.nix keeps its sandbox faithful to the Arch unit.
   services.framearchAi.haloBox.enable = true;
 
-  # CachyOS calls this box framearch-juan. Tailscale MagicDNS, the embedding
+  # CachyOS calls this box fra. Tailscale MagicDNS, the embedding
   # endpoint in config/environment.d/10-dotfiles.conf, and every rex client
   # address it by that name, so the hostname is not cosmetic.
-  networking.hostName = "framearch-juan";
+  networking.hostName = "fra";
 
   time.timeZone = "Europe/Brussels";
   i18n.defaultLocale = "en_US.UTF-8";

@@ -18,7 +18,7 @@ trap 'rm -rf "$TMP"' EXIT
 # so a host without rsync (Windows: Scoop has no manifest for it) cannot run
 # these scenarios. recovery-scripts.test.sh skips the same way.
 if ! command -v rsync >/dev/null 2>&1; then
-  echo "  ⚠️  rsync unavailable — framearch mirror tests skipped"
+  echo "  ⚠️  rsync unavailable — fra mirror tests skipped"
   exit 0
 fi
 

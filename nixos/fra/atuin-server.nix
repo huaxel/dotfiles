@@ -1,6 +1,6 @@
 # Atuin sync server for the tailnet, plus the Caddy edge and off-host backup.
 #
-# Clients on framearch, nixos-wsl and macbook sync E2EE records (shell history,
+# Clients on fra, wsl and mba sync E2EE records (shell history,
 # captured output and Atuin Threads) to this server. The server only stores
 # ciphertext records and account metadata; clients mint and keep the encryption
 # key (~/.local/share/atuin/key).
@@ -156,12 +156,12 @@ in
   };
 
   # Snapshot the SQLite database with its online backup API and ship the gzipped
-  # copy to lenovo-lola (lenovo-lola is the reachable headless home server;
-  # acerpepe was the original target but its TCP/22 is timing out). The DB
+  # copy to len (len is the reachable headless home server;
+  # ace was the original target but its TCP/22 is timing out). The DB
   # contains only E2EE records and account metadata, so the backup never needs
   # the clients' encryption keys.
   systemd.services.atuin-backup = {
-    description = "Back up the Atuin server database to lenovo-lola";
+    description = "Back up the Atuin server database to len";
     after = [ "atuin-server.service" "network-online.target" ];
     wants = [ "network-online.target" ];
     # The script now fails loudly (failed verification, snapshot that stopped

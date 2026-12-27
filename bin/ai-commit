@@ -1,21 +1,21 @@
 #!/usr/bin/env python3
 """ai-commit — draft (and by default make) a git commit message from the staged
-diff using a local llama.cpp router: this Mac (mac-juan) or the Strix Halo box
-(framearch-juan), both reachable over the tailnet by MagicDNS.
+diff using a local llama.cpp router: this Mac (mba) or the Strix Halo box
+(fra), both reachable over the tailnet by MagicDNS.
 
 Server selection:
-  --server m5 | framearch   explicit
+  --server m5 | fra   explicit
   (default) auto: LLAMA_URL if set, else whatever answers on 127.0.0.1:8000
-  (this Mac's router, or framearch's own HaloBox when run there), else probe
-  mac-juan then framearch-juan.
+  (this Mac's router, or fra's own HaloBox when run there), else probe
+  mba then fra.
 
-Models are resolved per server; on framearch with no --model it reuses the
+Models are resolved per server; on fra with no --model it reuses the
 currently loaded model instead of evicting it. Pass any raw model id to use it.
 
   ai-commit                      generate from staged diff and commit
   ai-commit -p                   print the message only
   ai-commit -a                   stage tracked changes first, then commit
-  ai-commit --server framearch   use the Strix Halo box
+  ai-commit --server fra   use the Strix Halo box
   ai-commit --model 26b          use gemma-4-26B-A4B (m5) / alias list below
   ai-commit --diff-file D        generate from a saved diff (no git commit)
 
@@ -34,7 +34,7 @@ import urllib.request
 
 SERVERS = {
     "m5": {
-        "url": os.environ.get("M5_LLAMA_URL", "http://mac-juan:8000"),
+        "url": os.environ.get("M5_LLAMA_URL", "http://mba:8000"),
         "local": "http://127.0.0.1:8000",
         "default_model": "e2b",
         "aliases": {
@@ -46,8 +46,8 @@ SERVERS = {
             "lfm3": "ggml-org/LFM3-Omni-2B-GGUF:Q8_0",
         },
     },
-    "framearch": {
-        "url": os.environ.get("FRAMEARCH_LLAMA_URL", "http://framearch-juan:8000"),
+    "fra": {
+        "url": os.environ.get("FRAMEARCH_LLAMA_URL", "http://fra:8000"),
         "local": "http://127.0.0.1:8000",
         "default_model": None,  # prefer the already-loaded model
         "aliases": {
@@ -108,7 +108,7 @@ def local_server():
     if any("gemma-4-E2B" in i for i in ids):
         return "m5", url
     if ids:
-        return "framearch", url
+        return "fra", url
     return None, None
 
 
@@ -124,17 +124,17 @@ def pick_server(name):
         return name, SERVERS[name]["url"]
     if llabel:
         return llabel, lurl
-    for cand in ("m5", "framearch"):
+    for cand in ("m5", "fra"):
         if probe(SERVERS[cand]["url"]):
             return cand, SERVERS[cand]["url"]
-    sys.exit("ai-commit: no llama server reachable (tried localhost, mac-juan, framearch-juan)")
+    sys.exit("ai-commit: no llama server reachable (tried localhost, mba, fra)")
 
 
 def resolve_model(label, base_url, wanted):
     aliases = SERVERS.get(label, {}).get("aliases", {})
     if wanted:
         return aliases.get(wanted, wanted)
-    if label == "framearch":
+    if label == "fra":
         loaded = [m.get("id") for m in list_models(base_url)
                   if ((m.get("status") or {}).get("value") == "loaded")]
         if loaded:
@@ -191,7 +191,7 @@ def main():
     ap.add_argument("-a", "--all", action="store_true",
                     help="stage tracked changes before generating")
     ap.add_argument("--server", default=os.environ.get("AI_COMMIT_SERVER", "auto"),
-                    help="m5, framearch, or auto (default)")
+                    help="m5, fra, or auto (default)")
     ap.add_argument("--model", default=os.environ.get("AI_COMMIT_MODEL"),
                     help="alias for the chosen server, or a raw model id")
     ap.add_argument("--url", help="override the server base URL")

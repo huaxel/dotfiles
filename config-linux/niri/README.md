@@ -1,4 +1,4 @@
-# Niri on framearch
+# Niri on fra
 
 From a TTY, start the desktop with `niri-session`, not bare `niri`.
 Alternatively select the Niri session in a display manager. Session startup
@@ -11,9 +11,9 @@ race it. The installed `niri-session` launcher handles lifecycle and ordering.
 On the current Arch/CachyOS host, install `xdg-desktop-portal-gnome` and
 `xdg-desktop-portal-gtk` alongside `xdg-desktop-portal`. Niri screen sharing uses
 the GNOME backend, not the wlroots backend. Home Manager installs this directory's
-`portals.conf` for framearch only; GTK remains the file chooser backend.
+`portals.conf` for fra only; GTK remains the file chooser backend.
 
-Apply repository configuration with `just nix-switch juan@framearch`.
+Apply repository configuration with `just nix-switch juan@fra`.
 Startup commands run at compositor startup, not on config reload. After changing
 portal routing, log out/in to refresh the session, or import the current Niri
 child environment, activate `graphical-session.target` (required by the GNOME

@@ -7,7 +7,7 @@
 {
   imports = [ ./hardware.nix ];
 
-  networking.hostName = "macbook-aurora";
+  networking.hostName = "mba-aurora";
   networking.networkmanager.enable = true;
 
   time.timeZone = "Europe/Brussels";

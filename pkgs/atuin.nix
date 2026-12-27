@@ -1,5 +1,5 @@
 # Atuin 18.28 with two fixes the release lacks, used by both clients (home
-# profile) and the sync server (nixos/framearch/atuin-server.nix).
+# profile) and the sync server (nixos/fra/atuin-server.nix).
 #
 #  - atuinsh/atuin#4917: with thread capture on, the daemon wedges its sidecar
 #    sqlite pool once many agent sessions exist, and every `atuin threads`

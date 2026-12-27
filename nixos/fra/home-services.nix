@@ -112,7 +112,7 @@ in
 {
   systemd.user.services.framearch-datastore-http = {
     Unit = {
-      Description = "Read-only HTTP access to the Framearch datastore over Tailscale";
+      Description = "Read-only HTTP access to the Fra datastore over Tailscale";
       # The tailnet address may not exist yet at boot; keep retrying instead of
       # giving up after systemd's default five starts in ten seconds.
       StartLimitIntervalSec = 0;

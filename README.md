@@ -18,7 +18,7 @@ git clone https://github.com/huaxel/dotfiles.git $HOME\dotfiles
 cd $HOME\dotfiles; .\bootstrap.ps1
 ```
 
-Unix bootstrap selects a standalone Home Manager profile only for `mac-juan`, `framearch-juan`, or `liedelpi`. On a renamed or new host, set `NIX_PROFILE` explicitly to the intended profile. On NixOS (including WSL), use `just nixos-switch` instead. On `acerpepe` and `lenovo-lola`, skip workstation bootstrap and follow the [minimal Debian server instructions](docs/hosts.md#minimal-debian-server-profiles).
+Unix bootstrap selects a standalone Home Manager profile only for `mba`, `fra`, or `ras`. On a renamed or new host, set `NIX_PROFILE` explicitly to the intended profile. On NixOS (including WSL), use `just nixos-switch` instead. On `ace` and `len`, skip workstation bootstrap and follow the [minimal Debian server instructions](docs/hosts.md#minimal-debian-server-profiles).
 
 Optional workstation tools (SAP CLI, Wrangler, and others) are separate from
 Unix bootstrap. Install them when needed with `bash scripts/install-cli-extras.sh`.
@@ -37,7 +37,7 @@ just nix-switch <host>  # activate a Home Manager profile
 just windows-deploy     # deploy Windows configuration
 just nu-health          # check Nushell configuration
 just pi-healthcheck     # check Pi setup (--json supported)
-just pi-sessions-sync --dry-run  # preview merging Pi sessions with framearch hub
+just pi-sessions-sync --dry-run  # preview merging Pi sessions with fra hub
 just pi-sessions-sync   # pull/push sessions; conflicts kept as .conflict-<host>
 just pi-sessions-link-legacy  # preview symlinks for legacy per-cwd sessions
 just pi-sessions-status # per-host counts and pending sync work (read-only)

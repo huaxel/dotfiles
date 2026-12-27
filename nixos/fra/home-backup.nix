@@ -1,10 +1,10 @@
-# Nightly encrypted backup of the critical framearch data, ported from the
+# Nightly encrypted backup of the critical fra data, ported from the
 # hand-written user units that CachyOS keeps in ~/.config/systemd/user
 # (framearch-restic.service, framearch-restic-prune.service,
 # framearch-backup-notify@.service, and their two timers).
 #
 # Only the owner of the units changes: command, schedule, tag, exclude file,
-# password file, and the acerpepe mirror are the live ones, so the repository
+# password file, and the ace mirror are the live ones, so the repository
 # and the timers keep behaving exactly as they do today. `restic` is nixpkgs'
 # 0.20.0, the same version Arch packages, so no newer client migrates the
 # repository format behind your back.
@@ -20,18 +20,18 @@
 
 let
   home = config.home.homeDirectory;
-  # On liedelpi's NVMe root, not the USB SSD: the 2026-12-19 media restaging
-  # gave /mnt/wd-blue to movies/series plus the liedelpi rollback copy, which
+  # On ras's NVMe root, not the USB SSD: the 2026-12-19 media restaging
+  # gave /mnt/wd-blue to movies/series plus the ras rollback copy, which
   # left no room for a 238 GiB repository there. The NVMe root holds 1.7 TiB.
-  repo = "sftp:liedelpi:/home/juan/backups/framearch-restic";
+  repo = "sftp:ras:/home/juan/backups/framearch-restic";
   restic = "${pkgs.restic}/bin/restic";
 
-  # Second copy after every run: liedelpi's repository is rsynced to acerpepe,
+  # Second copy after every run: ras's repository is rsynced to ace,
   # so a dead Pi does not take the backups with it.
   #
   # The `--delete` in that mirror is why it is a script and not a one-liner: the
   # source has been restored by hand, and a partial source would delete the packs
-  # and snapshots acerpepe still has. The script refuses to shrink the
+  # and snapshots ace still has. The script refuses to shrink the
   # destination and refuses a source repository that does not open. See
   # scripts/framearch-mirror.sh for the two refusals and their exit codes.
   mirrorRepository = "${mirror}/bin/framearch-mirror";
@@ -51,7 +51,7 @@ let
     "${home}/.pi"
     "${home}/.bashrc"
     # The Atuin encryption key. It is the only thing that can decrypt the local
-    # history/threads store and the server snapshots shipped to lenovo-lola, and
+    # history/threads store and the server snapshots shipped to len, and
     # nothing else in this list reaches it (~/.local is otherwise excluded).
     # A file named explicitly as a backup target is not filtered by the
     # `/home/juan/.local` line in the exclude file, checked with
@@ -65,7 +65,7 @@ in
 {
   systemd.user.services.framearch-restic = {
     Unit = {
-      Description = "Encrypted framearch critical-data backup";
+      Description = "Encrypted fra critical-data backup";
       Wants = [ "network-online.target" ];
       After = [ "network-online.target" ];
       OnFailure = [ "framearch-backup-notify@%n.service" ];
@@ -77,7 +77,7 @@ in
       Environment = [
         "RESTIC_PASSWORD_FILE=${home}/.config/restic/framearch-restic.password"
       ];
-      # sftp:liedelpi goes through Tailscale, so a machine that is asleep or
+      # sftp:ras goes through Tailscale, so a machine that is asleep or
       # roaming at 02:30 fails the run outright: on 2026-12-21 the attempt died
       # with a connection timeout and that night's snapshot was missing until it
       # was re-run by hand 21 hours later. A retry turns that into a delayed
@@ -99,7 +99,7 @@ in
 
   systemd.user.services.framearch-restic-prune = {
     Unit = {
-      Description = "Prune encrypted framearch backup repository";
+      Description = "Prune encrypted fra backup repository";
       Wants = [ "network-online.target" ];
       After = [ "network-online.target" ];
       OnFailure = [ "framearch-backup-notify@%n.service" ];
@@ -129,7 +129,7 @@ in
   };
 
   systemd.user.timers.framearch-restic = {
-    Unit.Description = "Daily encrypted framearch backup";
+    Unit.Description = "Daily encrypted fra backup";
     Timer = {
       OnCalendar = "*-*-* 02:30:00";
       # A laptop that was off at 02:30 still runs the backup at next boot.
@@ -141,7 +141,7 @@ in
   };
 
   systemd.user.timers.framearch-restic-prune = {
-    Unit.Description = "Weekly prune of the framearch backup repository";
+    Unit.Description = "Weekly prune of the fra backup repository";
     Timer = {
       OnCalendar = "Sun *-*-* 04:00:00";
       Persistent = true;

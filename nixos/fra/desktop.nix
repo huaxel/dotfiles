@@ -1,6 +1,6 @@
 { config, lib, pkgs, ... }:
 
-# Graphical session for framearch: niri (the compositor the dotfiles configure
+# Graphical session for fra: niri (the compositor the dotfiles configure
 # in config-linux/niri) behind SDDM with autologin, which is what CachyOS did.
 # KDE Plasma is deliberately not installed: its configs under ~/.config are
 # leftovers from the CachyOS default session, while niri is the one Home

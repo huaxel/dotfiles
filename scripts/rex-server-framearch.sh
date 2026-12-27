@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Start framearch's personal Rex server (systemd user unit: rex.service).
+# Start fra's personal Rex server (systemd user unit: rex.service).
 #
 # Panes inherit this environment, so the display and clipboard decisions belong
 # in the launcher rather than in a hardcoded systemd Environment= line:

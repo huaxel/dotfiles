@@ -1,9 +1,9 @@
 # Atuin client configuration shared by workstations (managed by dotfiles).
 #
-# Sync server: framearch over the tailnet via Caddy (nixos/framearch/atuin-server.nix).
+# Sync server: fra over the tailnet via Caddy (nixos/fra/atuin-server.nix).
 # Plain HTTP is deliberate: Tailscale encrypts the transport hop and Atuin's
 # records are end-to-end encrypted before they reach the server.
-sync_address = "http://framearch-juan.bonobo-fort.ts.net:18443"
+sync_address = "http://fra.bonobo-fort.ts.net:18443"
 auto_sync = true
 
 # Enter runs the selected command; Tab copies it to the prompt for editing.
