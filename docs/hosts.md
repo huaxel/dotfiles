@@ -74,7 +74,7 @@ as Fra's CachyOS boot or macOS.
   build without activation; run `just nixos-switch` from inside WSL to apply
   both layers. The system and Home Manager share `nixos-unstable`, and the
   WSL module follows NixOS-WSL `main`. Advance both with
-  `nix flake update nixpkgs wsl`, then build before switching. Updates
+  `nix flake update nixpkgs nixos-wsl`, then build before switching. Updates
   to shared `nixpkgs` also affect other host builds. `system.stateVersion`
   remains `26.05` for compatibility, and the switch leaves `/etc/nixos`
   unchanged. After switching, check
