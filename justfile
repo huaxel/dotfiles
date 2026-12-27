@@ -375,6 +375,7 @@ test-pi-extensions:
     node pi/agent/extensions/harness.test.mjs
     node pi/agent/extensions/answer.test.mjs
     node pi/agent/extensions/tarka.test.mjs
+    node pi/agent/extensions/routerplus.test.mjs
     # The todo tool ships from the GitHub-managed Pi package; run its suite when synced.
     if [ -f "pi/agent/git/github.com/huaxel/pi-todos/todos.test.mjs" ]; then node --import ./scripts/tests/register-pi-resolver.mjs "pi/agent/git/github.com/huaxel/pi-todos/todos.test.mjs"; else echo "  ⚠️  pi-todos package not synced — skipping its tests (run pi update --extensions)"; fi
 
@@ -495,6 +496,7 @@ check-windows:
 # Test host selection without running any privileged command.
 check-nixos-switch:
     bash scripts/tests/nixos-switch-target.test.sh
+    python3 scripts/tests/flake-lock-diff.test.py
 
 # Check mounted destination, encryption, keys, capacity, and session size.
 backup-preflight volume="/Volumes/KingstonPhotos":
@@ -830,6 +832,20 @@ nix-check profile="juan@fram":
     nix build '.#homeConfigurations."{{profile}}".activationPackage' --no-link --quiet
     echo "✅ Nix profile {{profile}} builds"
 
+# Update flake inputs and summarise which top-level inputs moved.
+# Usage: just nix-update [input ...]   (no arguments updates every input)
+nix-update *inputs:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    lock="{{dotfiles-dir}}/flake.lock"
+    before=$(mktemp -t flake-lock.XXXXXX)
+    trap 'rm -f "$before"' EXIT
+    cp "$lock" "$before"
+    nix flake update --flake "{{dotfiles-dir}}" {{inputs}}
+    echo
+    echo "── Flake input changes ──"
+    python3 "{{dotfiles-dir}}/scripts/flake-lock-diff.py" "$before" "$lock"
+
 # Build one NixOS system closure without activating anything.
 # `nix flake check --all-systems --no-build` already evaluates these outputs;
 # this realises the closure, which is what catches a broken full-system build.
@@ -888,6 +904,7 @@ aurora-build:
 
 # Rebuild this NixOS system and its integrated Home Manager profile.
 # An optional host argument must match the detected host.
+# Prints the package/unit diff between the previous and new generation.
 nixos-switch host="":
     #!/usr/bin/env bash
     set -euo pipefail
@@ -899,7 +916,30 @@ nixos-switch host="":
     if ! git diff --quiet HEAD --; then
         echo "⚠️  Uncommitted changes: nixos-rebuild uses working-tree contents of Git-selected files." >&2
     fi
-    exec sudo nixos-rebuild switch --flake "{{dotfiles-dir}}#$host"
+    # Record the active generation so the upgrade list survives the switch.
+    profile=/nix/var/nix/profiles/system
+    previous=$(readlink -f "$profile" 2>/dev/null || true)
+    previous_link=$(readlink "$profile" 2>/dev/null || true)
+    sudo nixos-rebuild switch --flake "{{dotfiles-dir}}#$host"
+    current=$(readlink -f "$profile" 2>/dev/null || true)
+    current_link=$(readlink "$profile" 2>/dev/null || true)
+    if [[ -n "$previous" && -n "$current" && "$previous" != "$current" ]]; then
+        echo
+        echo "── System generation: $previous_link -> $current_link ──"
+        if changes=$(nix store diff-closures "$previous" "$current" 2>/dev/null |
+            sed -E $'s/\x1b\\[[0-9;]*m//g'); then
+            if [[ -n "$changes" ]]; then
+                printf '%s\n' "$changes"
+            else
+                echo "  no package or unit version changes (configuration-only switch)"
+            fi
+        else
+            echo "⚠️  Could not compute closure diff; compare manually:" >&2
+            echo "    nix store diff-closures $previous $current" >&2
+        fi
+    else
+        echo "System generation unchanged."
+    fi
 
 # Build the maca nix-darwin system without activating it.
 darwin-build:
