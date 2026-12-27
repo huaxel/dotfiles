@@ -583,6 +583,14 @@ def staleness(conn: sqlite3.Connection, roots: list[Path] | None = None) -> str 
     return None
 
 
+def refresh_stale_in_background(conn: sqlite3.Connection, db_path: str) -> str | None:
+    """Return the staleness note (None when fresh) and start a refresh if stale."""
+    note = staleness(conn)
+    if note:
+        start_background_index(db_path)
+    return note
+
+
 def start_background_index(db_path: str) -> str | bool:
     """Spawn a detached incremental index unless one is already running.
 
@@ -700,6 +708,7 @@ def resolve_session(conn: sqlite3.Connection, key: str) -> sqlite3.Row:
 
 def cmd_read(args) -> int:
     conn = open_db(args.db)
+    refresh_stale_in_background(conn, args.db)
     sess = resolve_session(conn, args.session)
     lo = args.start or 0
     hi = args.end if args.end is not None else 10**9
@@ -748,6 +757,7 @@ def cmd_read(args) -> int:
 
 def cmd_list(args) -> int:
     conn = open_db(args.db)
+    refresh_stale_in_background(conn, args.db)
     where, params = [], []
     if args.since:
         where.append("date >= ?")
@@ -937,6 +947,7 @@ def cmd_grep(args) -> int:
     import subprocess
 
     conn = open_db(args.db)
+    refresh_stale_in_background(conn, args.db)
     pattern = re.compile(args.pattern, re.IGNORECASE)
 
     if args.session:
