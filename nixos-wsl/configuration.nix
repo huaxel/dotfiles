@@ -16,6 +16,7 @@ args@{ lib, ... }:
     ./arch-tools.nix
     ./tailnet.nix
     ./socks-proxy.nix
+    ./samba.nix
   ];
 
   wsl.enable = true;
