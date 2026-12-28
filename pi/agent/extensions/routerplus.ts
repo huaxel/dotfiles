@@ -160,7 +160,7 @@ function fromStoredModel(raw: unknown): RouterPlusModel | undefined {
   if (!raw || typeof raw !== "object") return undefined;
   const model = raw as Partial<RouterPlusModel>;
   if (model.type !== "chat" || typeof model.id !== "string" || !model.id.trim()) return undefined;
-  const input = Array.isArray(model.input)
+  const input: RouterPlusInput[] = Array.isArray(model.input)
     ? model.input.filter((value): value is RouterPlusInput => value === "text" || value === "image")
     : ["text"];
   if (!input.includes("text")) input.unshift("text");
