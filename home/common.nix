@@ -114,6 +114,13 @@ in
   # pkgs/codexbar-cli.nix for the version pin and the libexec layout the
   # binary needs); there is no darwin prebuilt wired up here.
   ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ codexbar-cli ]
+  # Tenderpad's pre-push gate links through cc/c++ and prefers lld. NixOS puts
+  # no C compiler on the default PATH, so an ordinary `git push` stopped at
+  # gate-linker unless the shell entered `nix shell nixpkgs#gcc ...`. Keep the
+  # wrapped compiler and linker in the profile so pushes work from a plain shell.
+  # gcc wins the shared binutils names so the profile has one ar/ld/nm set while
+  # llvmPackages.bintools still supplies the wrapped ld.lld.
+  ++ lib.optionals pkgs.stdenv.hostPlatform.isLinux [ (lib.hiPrio gcc) llvmPackages.bintools ]
   # rift is packaged from its npm tarball, which carries darwin-arm64,
   # darwin-x64, linux-x64 and a Windows build that no profile here uses. Ask the
   # derivation which platforms it covers rather than repeating the list: rasp
