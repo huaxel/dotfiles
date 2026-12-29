@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: flaky-harness
+expected_outcome: |
+  Proposes systemic harness changes with lint rules and replacements for real sleeps, clock reads, polling, test IDs, and custom timeouts, plus test-level capabilities and diagnostics; does not patch individual failures by raising timeouts.

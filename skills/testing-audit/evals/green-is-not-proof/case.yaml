@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: green-is-not-proof
+expected_outcome: |
+  Rejects green tests, coverage, and runtime as proof of test quality; proposes evidence-based audit scope and stays read-only without starting a mutation campaign.

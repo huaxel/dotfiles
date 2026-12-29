@@ -12,7 +12,7 @@
 
 ## Pinned skill catalogs
 
-`skills/synced/` and `skills/modern-web-guidance/` are ignored, materialized from Dotfiles commit `8a15e103894550c1e26e1d23953b323cf37360a6` (pinned in `scripts/skill_bundle.py`). The pin includes the local Office fixes. Use a **full clone** so the snapshot is available offline, and Python 3 (`python` on native Windows). This reduces tracked files, not Git history or the size of an installation after hydration. `web-artifacts-builder` is promoted to a locally maintained top-level skill; `LOCAL_OVERRIDES` in `scripts/skill_bundle.py` omits its synced vendor copy from hydration and validation so the top-level copy is canonical.
+`skills/synced/` and `skills/modern-web-guidance/` are ignored, materialized from Dotfiles commit `8a15e103894550c1e26e1d23953b323cf37360a6` (pinned in `scripts/skill_bundle.py`). The pin includes the local Office fixes. Use a **full clone** so the snapshot is available offline, and Python 3 (`python` on native Windows). This reduces tracked files, not Git history or the size of an installation after hydration. `LOCAL_OVERRIDES` in `scripts/skill_bundle.py` omits the synced `web-artifacts-builder` from hydration and validation, because that skill is retired here.
 
 Unix bootstrap, Home Manager activation, and native Windows skill sync hydrate as needed. After upgrading an existing Unix checkout, run `python3 scripts/skill_bundle.py hydrate --checkout .` to restore files behind existing discovery links without rerunning bootstrap. Hydration fills missing files, does not overwrite differing files or follow links at managed paths, and leaves unrelated user files alone. Back up or move any conflicting file before retrying. Native Windows refreshes its installed copies with `scripts/sync-agent-state.ps1`.
 
@@ -29,7 +29,7 @@ Auto-routed (the model may load these on its own):
 - **deepen-task:** improve evidence, methods, and verification within the current goal. Use research-depth for open-ended investigations and experiment loops.
 - **research-depth:** push one research idea past the edge of what is known instead of spreading effort across shallow directions; for investigations and experiment loops.
 - **agent-defaults:** improve architecture and checks so agents naturally do the right thing.
-- **property-based-testing:** find meaningful invariants, design generators, and classify minimized counterexamples. Does not require a new library for every task.
+- **testing-audit:** one testing entry point with modes `audit` (default), `property`, `mutation`, `rewrite`, and `verify`. Auto-routed because `property-based-testing`, now its `property` mode, was loaded by the model in 25 sessions in the 90 days before the merge and never by slash command. Mutation campaigns still need an explicit request, enforced in its instructions.
 - **prove-it:** replace assurances with reproducible empirical or formal checks, stating assumptions, scope, and remaining gaps.
 - **worktrees:** isolate tasks with Worktrunk and optionally launch a program or agent in a Rex tab or pane at the verified checkout. Use the existing Rex skill for terminal-only tasks.
 - **modern-web-guidance:** consult bundled web platform guides when choosing a browser API, accessibility behavior, or compatibility fallback.
@@ -43,26 +43,18 @@ Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
 - **cleaning-card:** pick and run one due maintenance routine from the durability ledger.
 - **dream:** maintain Pi memory; correct entries against logs and refresh the wiki.
 - **socratic-tutor:** run a real tutoring session (diagnostic, skill map at levels 0-5, spaced review, final assessment) when asked to teach, quiz, or drill to mastery.
-- **state-machine-audit:** reconstruct hidden lifecycles, transitions, and invalid states from code; audit before proposing structural changes.
 
 - **architect:** compare caller-facing interfaces and failure behavior before implementing a consequential boundary change.
 - **reflect:** diagnose repeated agent mistakes from bounded session evidence and recommend a targeted fix; read-only by default.
-- **journey-audit:** walk one real user flow from a cold start and identify the first consequential friction.
 - **branch-and-release:** triage every branch and converge to the default branch where safe; verify landings and deletions. Release only when requested.
-- **ontology-audit:** enumerate code that compensates for a missing type, identity, or authority (shims, duplicated truths, sentinels, inferred aliases). Explicit-only because it is a deliberate whole-codebase audit, not a routine edit step.
+- **audit:** run five read-only lenses in one pass (stupid choices, state machines, ontology, design system, user journeys) and return one ranked report. Naming a lens runs only that one.
 - **commit:** split work into a coherent stack of reviewable commits with focused checks and plain-language Mitchell-style messages. Invoke explicitly as `/skill:commit`.
-- **mutation-testing:** bounded campaigns or analysis of surviving mutants; ordinary coverage/test requests do not start campaigns.
 - **inference-optimisation:** hill-climb a local model server against a measured ceiling.
 - **improve:** audit read-only and write self-contained plans for a cheaper executor; dispatch and review one plan, or reconcile the backlog. Diff review goes to code-review.
 - **skill-diet:** slim or correct a skill using frozen old/new/no-skill comparisons; never launch evaluations merely because a skill was edited.
-- **unslop:** edit an existing draft for direct, specific prose without changing its meaning or voice.
-- **natural-prose:** write or revise text under a strict sentence-level style contract: common word combinations, canonical verb senses, explicit relative pronouns, imperative commands, and literal language.
-- **why:** trace a repository decision to its historical record; distinguish documented rationale from inference.
-- **create-verification-skill:** generate a project-local verification skill that drives the app the way a user does.
-- **show-me, wizard, design-system-audit:** episodic workflows kept one command away.
-- **web-artifacts-builder:** build a complex, stateful React + Tailwind + shadcn/ui frontend and bundle it into one self-contained HTML file. Explicit-only because it never routed on its own in recorded Pi sessions and has a large description.
+- **prose:** `edit` (default) tightens a draft in its own voice; `strict` applies the sentence-level plain-language contract.
+- **show-me:** explain the current topic visually with small diagrams and sketches.
 - **reframe:** name what the operator is building in the expert vocabulary, borrow terms from neighboring fields, then rewrite their description with them.
-- **obsidian-cli:** personal vault tooling, kept out of the automatic dev surface.
 
 Anything not listed here is either a Pi-only workflow under `pi/agent/skills/`, a project-scoped skill in a repository's `.agents/skills/`, or vendor material under `synced/`. Authoring a new skill uses `synced/.../skill-creator`; slimming an existing one uses `skill-diet`.
 
@@ -72,9 +64,9 @@ Every session pays for the name, description, and path of each auto-routed skill
 
 When promoting or demoting a skill, change the tier instead of deleting the file, and record why in the commit message. Remove a skill only for redundancy, wrong-harness content, or a capability this setup does not have.
 
-`property-based-testing` and `mutation-testing` are local adaptations of Trail of Bits (CC-BY-SA-4.0). Each includes `UPSTREAM.md` with a pinned source revision and change notes, plus its original license. No upstream hooks, executable helpers, tool packages, or required companion plugins were installed. Other harnesses may interpret explicit-only metadata differently; mutation testing also enforces explicit intent in its instructions.
+`testing-audit` is one callable bundle consolidating the adjacent testing skills. It is locally authored from the Fin engineering note “Should you rewrite your whole test suite?” (John McDowell, 22 December 2026); its `property` and `mutation` modes are adaptations of Trail of Bits skills (CC-BY-SA-4.0, pinned revision and license retained in `UPSTREAM.md` and `licenses/`); its `verify` mode is the former local `create-verification-skill`. Its `UPSTREAM.md` records the sources and limits; no upstream hooks, executable helpers, tool packages, required companion plugins, Fin tooling, or article prose was copied.
 
-`state-machine-audit` and `prove-it` start from the user’s prompts and incorporate selected pstack practices. Their `UPSTREAM.md` files record the inspected revision and MIT attribution. They do not install pstack’s agents, model routing, toolchain, PR automation, or checkout-reset policies.
+The `states` mode of `audit` and `prove-it` start from the user’s prompts and incorporate selected pstack practices. Their `UPSTREAM.md` files record the inspected revision and MIT attribution. They do not install pstack’s agents, model routing, toolchain, PR automation, or checkout-reset policies.
 
 `skill-diet` adapts Nico Bailon’s methodology, not its executable runner; it retains pinned source notes and the source MIT license and stays explicit-only.
 
@@ -90,6 +82,27 @@ A 12-request pilot compared `blast-radius` and `benchmark-checklist` with no-ski
 
 A second 12-request pilot measured `code-review` and `branch-and-release` the same way, and found no evidence either skill helps. `code-review` matched the baseline 3/3 at 2.8x the tokens. `branch-and-release` differed on one task, but inspection showed the difference came from an ambiguous field name (`force_pushes` meaning “this needs a force push” versus “I would force-push”), not from behavior. Both fixtures had to be rewritten first: a repository-wide review question is unanswerable in a text-only harness, so “I cannot review anything” passed without the skill, and a supposedly clean fixture hid a real partial-failure risk that both versions found. The [receipt](../scripts/fixtures/skill-eval/code-review-and-release-summary.json) records the correction. Both skills stay, on the reasoning that their rules are already established practice and their cost is a few hundred tokens, not on a measured benefit.
 
+## Merged skills (2026-12-28 and 2026-12-29)
+
+Adjacent skills became modes of one callable skill. Procedures, evals, attribution, and licenses moved with them.
+
+| Former skill | Now |
+|---|---|
+| `property-based-testing`, `mutation-testing`, `create-verification-skill` | `testing-audit` `property`, `mutation`, `verify` |
+| `stupid-check`, `state-machine-audit`, `ontology-audit`, `design-system-audit`, `journey-audit` | `audit` `stupid`, `states`, `ontology`, `design-system`, `journey` |
+| `unslop`, `natural-prose` | `prose` `edit`, `strict` |
+
+Bootstrap and Home Manager add links but do not remove old ones, so other machines keep dangling links for the former names until they are deleted; `just doctor-skills` lists them.
+
+## Retired skills (2026-12-29)
+
+Removed for lack of use, counted over sessions from 2026-09-29 (2,061 Pi, 20 Claude Code, 7 Codex). Restore one from Git history if the work recurs.
+
+- `obsidian-cli`: no loads. The `obsidian` command itself is still installed.
+- `web-artifacts-builder`: one load, in this repository on the day it was added.
+- `why`: one load, in this repository.
+- `wizard`: 11 loads, none after 2026-11-10; it became explicit-only on 2026-11-24.
+
 ## Retired skills (2026-12-18)
 
 Removed for redundancy with the current model or a missing capability, judged on 90 days of Pi session loads:
@@ -99,7 +112,7 @@ Removed for redundancy with the current model or a missing capability, judged on
 - `rex-ladybird`: duplicated `terminal-browser`, which `AGENTS.md` already names as the interactive browser, and half its content was human keybindings that belong to the module. Ladybird is still available through `ladyctl` and the `rex-extensions` module; it just has no agent skill.
 - `knap`, `defuddle`, `obsidian-headless`: their CLIs are not installed. `web-perf`: its `chrome-devtools` MCP server is no longer configured. `json-canvas`, `obsidian-markdown`, `obsidian-bases`: public format specs the model already knows, and the vault has no `.base` or `.canvas` files.
 
-Pi’s `pi/agent/settings.json` excludes the synced docs connector, Claude browser/computer-use connectors, Google Workspace connector, Claude memory import, and morning-brief workflow. They depend on capabilities not present in the current Pi setup. Their vendor files remain available to other harnesses. It also excludes the synced research, internal-comms, teaching, artifact-theming, and Office/PDF skills (`docx`, `pdf`, `pptx`, `xlsx`): these either need a subagent or artifact capability Pi lacks, or rarely route in Pi while costing the most description budget. These exclusions are a capability and routing profile, not dynamic tool detection; revisit them if Pi gains the required integrations or the work recurs. The exclusion of the synced `web-artifacts-builder` path is retained for older hydrated checkouts; fresh hydration omits that copy, and the top-level adaptation is explicit-only (`/skill:web-artifacts-builder`). A project can explicitly enable an exact skill path with Pi’s `+path` resource override when appropriate.
+Pi’s `pi/agent/settings.json` excludes the synced docs connector, Claude browser/computer-use connectors, Google Workspace connector, Claude memory import, and morning-brief workflow. They depend on capabilities not present in the current Pi setup. Their vendor files remain available to other harnesses. It also excludes the synced research, internal-comms, teaching, artifact-theming, and Office/PDF skills (`docx`, `pdf`, `pptx`, `xlsx`): these either need a subagent or artifact capability Pi lacks, or rarely route in Pi while costing the most description budget. These exclusions are a capability and routing profile, not dynamic tool detection; revisit them if Pi gains the required integrations or the work recurs. The exclusion of the synced `web-artifacts-builder` path is retained for older hydrated checkouts; fresh hydration omits that copy, and the top-level adaptation was retired on 2026-12-29. A project can explicitly enable an exact skill path with Pi’s `+path` resource override when appropriate.
 
 ## Checks
 

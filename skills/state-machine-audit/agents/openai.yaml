@@ -1,5 +1,0 @@
-interface:
-  display_name: "State Machine Audit"
-  short_description: "Reconstruct hidden lifecycles, transitions, and invalid states from code"
-policy:
-  allow_implicit_invocation: false

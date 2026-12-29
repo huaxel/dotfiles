@@ -15,8 +15,8 @@ import tarfile
 ROOT = Path(__file__).resolve().parents[1]
 CATALOG_COMMIT = "8a15e103894550c1e26e1d23953b323cf37360a6"
 CATALOGS = ("skills/modern-web-guidance", "skills/synced")
-# Vendor skills promoted to locally maintained top-level copies are omitted from
-# the pinned hydration so their top-level SKILL.md stays the single canonical copy.
+# Vendor skills replaced by a local copy or retired here are omitted from the pinned
+# hydration, so the vendor version does not reappear in the catalog.
 LOCAL_OVERRIDES = ("web-artifacts-builder",)
 COMPONENT = re.compile(r"[A-Za-z0-9_.-]+")
 WINDOWS_DEVICE = re.compile(r"(?:CON|PRN|AUX|NUL|COM[1-9]|LPT[1-9])(?:\..*)?", re.I)

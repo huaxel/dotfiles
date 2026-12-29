@@ -1,0 +1,5 @@
+interface:
+  display_name: "Prose"
+  short_description: "Tighten a draft or apply strict plain-language rules"
+policy:
+  allow_implicit_invocation: false

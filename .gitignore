@@ -156,7 +156,7 @@ pi/agent/settings.local.json
 /config/tmc/apache-maven-3.5.4/
 
 # Generated evaluation reports; retain the cases and graders in Git.
-/skills/design-system-audit/evals/results/
+/skills/audit/evals/results/
 
 # Skill catalogs restored from the pinned Git snapshot by skill_bundle.py.
 /skills/synced/
