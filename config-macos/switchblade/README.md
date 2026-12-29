@@ -34,6 +34,15 @@ store symlinks — Switchblade skips symlinked extension folders).
   new note, open note, and tag search URI shortcuts are ported.
 - **Share with AirDrop** and the Writing Assistant autocorrect/synonym helpers.
 
+## Tips
+
+- Script Commands take their query after you pick the row (`↵` or `⇥` opens
+the argument prompt), not inline as `docs <query>`. Use `⌘K → Set Alias` or
+`⌘K → Configure Hotkey` on a row to bind short aliases/chords such as `docs`,
+`mail`, or `photos`.
+- Built-in Settings search opens `settings_pane` rows directly, and built-in
+Browser Tabs covers the Alfred Chrome tab switcher.
+
 ## Validate
 
 ```sh
