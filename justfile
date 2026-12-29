@@ -368,7 +368,6 @@ test-pi-extensions:
     node --test pi/agent/extensions/context-file-dedup.test.mjs
     node --test pi/agent/extensions/image-offload.test.mjs
     node pi/agent/extensions/git-interceptor.test.mjs
-    node pi/agent/extensions/skills-drift.test.mjs
     node pi/agent/extensions/cache-guard.test.mjs
     node pi/agent/extensions/session-rename.test.mjs
     node pi/agent/extensions/dl.test.mjs

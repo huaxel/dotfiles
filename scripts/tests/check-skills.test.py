@@ -268,6 +268,38 @@ class SkillChecks(unittest.TestCase):
         # Reported, never repaired: the copy is a harness artifact, not catalog content.
         self.assertTrue((stray / "SKILL.md").is_file())
 
+    def test_app_managed_skills_are_not_strays(self):
+        self.skill()
+        home = self.root / "home"
+        shared = home / ".agents/skills"
+        for name in ("dawn", "hex"):
+            (shared / name).mkdir(parents=True)
+            (shared / name / "SKILL.md").write_text(f"---\nname: {name}\ndescription: App skill.\n---\n")
+        try:
+            (shared / "example").symlink_to(self.root / "skills/example", target_is_directory=True)
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("Windows symlink privilege unavailable; covered under WSL")
+            raise
+        self.assertEqual(checker.local_drift(self.root, home), [])
+
+    def test_local_override_link_is_not_drift(self):
+        self.skill()
+        home = self.root / "home"
+        shared = home / ".agents/skills"
+        shared.mkdir(parents=True)
+        override = self.root / "local-skills/custom"
+        override.mkdir(parents=True)
+        (override / "SKILL.md").write_text("---\nname: custom\ndescription: Local override.\n---\n")
+        try:
+            (shared / "example").symlink_to(self.root / "skills/example", target_is_directory=True)
+            (shared / "custom").symlink_to(override, target_is_directory=True)
+        except OSError as error:
+            if getattr(error, "winerror", None) == 1314:
+                self.skipTest("Windows symlink privilege unavailable; covered under WSL")
+            raise
+        self.assertEqual(checker.local_drift(self.root, home), [])
+
     def test_missing_shared_link_is_reported(self):
         self.skill()
         home = self.root / "home"

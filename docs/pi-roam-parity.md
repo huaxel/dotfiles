@@ -30,7 +30,6 @@ under `pi/agent/prompts/`, and shared config files under `pi/agent/`.
 | `local.llama-servers` | `config/pi/plugins/llama-servers` | Llama.cpp router providers from `pi/agent/llama-servers.json` |
 | `local.memory` | `config/pi/plugins/memory` | Memory tools, scratchpad, daily logs, qmd search, prompt context |
 | `local.opendesign` | `config/pi/plugins/opendesign` | OpenDesign Router provider with live catalog discovery |
-| `local.skills-drift` | `config/pi/plugins/skills-drift` | Prompt notice when non-symlink entries appear in `~/.agents/skills` |
 | `local.tailnet-host` | `config/pi/plugins/tailnet-host` | Tailnet Serve host plugin for Pi Roam |
 | `local.todos` | `config/pi/plugins/todos` | Shared project todo tools (local filesystem, plus remote session ExecutionEnv storage) |
 | `local.usage` | `config/pi/plugins/usage` | `provider_usage` quota tool with vendored usage fetcher plus Vercel, OpenDesign and Vibe quota adapters; `Usage` app page with provider cards and refresh, plus a chat composer footer showing the current provider's quota windows |
@@ -98,6 +97,9 @@ under `pi/agent/prompts/`, and shared config files under `pi/agent/`.
 - `context-file-dedup`: ported in `local.context-extras` with a request hook
   that deduplicates physically identical AGENTS.md sections by realpath and
   content (Roam's built-in reader only deduplicates folders).
+- `skills-drift`: shared-root drift is checked by `just doctor-skills`
+  (`scripts/check_skills.py --local`), not a runtime prompt; app-managed skills
+  (`dawn`, `hex`) and local override symlinks are expected.
 - `pi-todos`: local sessions retain the existing Git ignore visibility and lock behavior; remote SSH/Radius sessions use an ExecutionEnv-backed store for todo files (git-ignore warnings skipped remotely).
 - MCP OAuth sign-in for `cloudflare-builds`, `motherduck` and `superlogical`
   remains user-gated.

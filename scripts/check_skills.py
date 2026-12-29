@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import os
 import re
 from pathlib import Path
 import subprocess
@@ -258,14 +257,21 @@ def local_drift(root: Path, home: Path) -> list[str]:
     return notes
 
 
+# Apps that install and update their own skill in the shared discovery root. They
+# are expected entries, not harness re-seeds, and must not be deleted.
+APP_MANAGED_SKILLS = frozenset({"dawn", "hex"})
+
+
 def shared_root_drift(root: Path, home: Path) -> list[str]:
     """Report stray installs in the shared discovery root.
 
     ~/.agents/skills is a real directory of per-skill links rather than a link to the
     checkout: harnesses install their own skills into that path when they start, and
-    inside the checkout such an install becomes a commit candidate. An entry that is
-    not a link into the catalog is therefore a harness import, not catalog content,
-    and it is reported rather than repaired.
+    inside the checkout such an install becomes a commit candidate. A non-symlink
+    entry that is not an app-managed skill is therefore a harness import, not catalog
+    content, and it is reported rather than repaired. Symlinks are pointers, not
+    copies: catalog links, local overrides and integrations all stay valid as long as
+    they resolve.
     """
     shared = home / ".agents/skills"
     catalog = (root / "skills").resolve()
@@ -279,24 +285,11 @@ def shared_root_drift(root: Path, home: Path) -> list[str]:
         if entry.name.startswith("."):
             continue
         if not entry.is_symlink():
-            stray.append(entry.name)
+            if entry.name not in APP_MANAGED_SKILLS:
+                stray.append(entry.name)
             continue
-        # Compare the immediate target without resolving the chain: the catalog may
-        # itself link an integration out to its own install directory.
         if not entry.exists():
             notes.append(f"{entry}: dangling skill link; review before removing")
-            continue
-        raw = Path(os.readlink(entry))
-        immediate = Path(os.path.normpath(raw if raw.is_absolute() else entry.parent / raw))
-
-        def inside(path: Path) -> bool:
-            return path == catalog or catalog in path.parents
-
-        # Accept either reading: the immediate target keeps a catalog-linked
-        # integration valid when the catalog itself links out, and the resolved
-        # target absorbs directories that reach the catalog through a symlink.
-        if not (inside(immediate) or inside(entry.resolve())):
-            notes.append(f"{entry}: link leaves the catalog ({immediate})")
     if stray:
         shown = ", ".join(stray[:6]) + (" …" if len(stray) > 6 else "")
         count = "entry" if len(stray) == 1 else "entries"

@@ -54,7 +54,6 @@
   ],
   "extensions": [
     "./extensions/git-interceptor.ts",
-    "./extensions/skills-drift.ts",
     "./extensions/cache-guard.ts",
     "./extensions/session-rename.ts"
   ],

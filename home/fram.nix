@@ -141,8 +141,6 @@ in
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/opendesign";
   home.file.".config/pi/plugins/usage".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/usage";
-  home.file.".config/pi/plugins/skills-drift".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/skills-drift";
   home.file.".config/pi/plugins/append-system".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/append-system";
   home.file.".config/pi/plugins/go-on".source =
