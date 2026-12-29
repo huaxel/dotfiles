@@ -1,0 +1,208 @@
+namespace framearch_mirror
+
+// Mirror fram's restic repository from rasp to acer and refuse to ever shrink
+// the destination. Exit codes: 0 mirrored; 3 refused; 127 command missing.
+
+const DEFAULT_SOURCE_HOST: str = "rasp"
+const DEFAULT_SOURCE_DIR: str = "/home/juan/backups/framearch-restic"
+const DEFAULT_DEST: str = "acer:/data/backups/framearch-restic"
+
+priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    std.sys.Env.var(name) ?? fallback
+}
+
+priv fn which(program: str) -> Option<str> needs { std.sys.Env, std.sys.Fs } {
+    if program.contains("/") {
+        if std.sys.Fs.exists(program) ?? false { return .Some(program.clone()) }
+        return .None
+    }
+    let path = std.sys.Env.var("PATH") ?? ""
+    for dir in path.split(":") {
+        let base = if dir.is_empty() { "." } else { dir }
+        let candidate = "${base}/${program}"
+        if std.sys.Fs.exists(candidate) ?? false { return .Some(candidate) }
+    }
+    .None
+}
+
+priv fn command_of(program: str, args: Vec<str>) -> std.sys.Command {
+    let cmd = std.sys.command(program)
+    for a in args { std.sys.arg(mut cmd, a) }
+    cmd
+}
+
+priv fn run_capture(program: str, args: Vec<str>) -> Option<std.sys.Output> needs { std.sys.Process } {
+    let cmd = command_of(program, args)
+    .Some(std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return .None })
+}
+
+priv fn run_stdin(program: str, args: Vec<str>, input: str) -> Option<std.sys.Output> needs { std.sys.Process } {
+    let cmd = command_of(program, args)
+    let child = std.sys.spawn_stdin(cmd) catch { std.sys.IoError { .. } => return .None }
+    let c = child
+    let wrote = true
+    try {
+        c.write_all(input)?
+    } catch {
+        std.sys.IoError { .. } => { wrote = false },
+    }
+    c.close_stdin()
+    let out = c.close() catch { std.sys.IoError { .. } => return .None }
+    if wrote { .Some(out) } else { .Some(out) }
+}
+
+priv fn ok_status(out: Option<std.sys.Output>) -> bool {
+    match out {
+        .Some(o) => o.status is std.sys.Exit.Code { code: 0 },
+        .None => false,
+    }
+}
+
+priv fn code_of(out: Option<std.sys.Output>) -> u8 {
+    match out {
+        .Some(o) => match o.status {
+            .Code { code } => code,
+            _ => 1,
+        },
+        .None => 1,
+    }
+}
+
+priv fn shell_quote(x: str) -> str {
+    std.os.shell_quote(x)
+}
+
+priv fn count_snapshots(host: str, dir: str, ssh: str) -> Option<u64> needs { std.sys.Fs, std.sys.Process } {
+    if host == "-" {
+        let entries = std.sys.Fs.list("${dir}/snapshots") ?? []
+        let n: u64 = 0
+        for e in entries {
+            if e.kind is .File { n += 1 }
+        }
+        return .Some(n)
+    }
+    let qdir = shell_quote("${dir}/snapshots")
+    let script = "find ${qdir} -maxdepth 1 -type f 2>/dev/null | wc -l\n"
+    let args: Vec<str> = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host.clone(), "bash -s"].to_vec()
+    let out = run_stdin(ssh, args, script)
+    match out {
+        .Some(o) => {
+            if !(o.status is std.sys.Exit.Code { code: 0 }) { return .None }
+            let text = o.stdout.trim()
+            if text.is_empty() { return .Some(0) }
+            let n = std.num.parse_u64(text) ?? std.u64.MAX
+            if n == std.u64.MAX { return .None }
+            .Some(n)
+        },
+        .None => .None,
+    }
+}
+
+priv fn out(line: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out("${line}\n")?
+}
+
+priv fn err(line: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(line)
+}
+
+priv fn refuse(msg: str) -> u8 needs { std.sys.Stdio } {
+    err("framearch-mirror: refused: ${msg}")
+    err("framearch-mirror: nothing was deleted")
+    3
+}
+
+priv fn compile_ssh_args(host: str, remote: str) -> Vec<str> {
+    let args: Vec<str> = ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", host.clone(), remote.clone()].to_vec()
+    args
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Process, std.sys.Env, std.sys.Stdio } fails { std.sys.IoError } {
+    let source_host = env_or("MIRROR_SOURCE_HOST", DEFAULT_SOURCE_HOST)
+    let source_dir = env_or("MIRROR_SOURCE_DIR", DEFAULT_SOURCE_DIR)
+    let dest = env_or("MIRROR_DEST", DEFAULT_DEST)
+    let default_repo = if source_host == "-" {
+        "local:${source_dir}"
+    } else {
+        "sftp:${source_host}:${source_dir}"
+    }
+    let source_repo = env_or("MIRROR_SOURCE_REPO", default_repo)
+    let ssh = env_or("MIRROR_SSH", "ssh")
+    let restic = env_or("MIRROR_RESTIC", "restic")
+
+    for cmd in [ssh.clone(), restic.clone()] {
+        if which(cmd) is .None {
+            err("framearch-mirror: required command not found: ${cmd}")
+            return 127
+        }
+    }
+
+    if source_host != "-" {
+        let args = compile_ssh_args(source_host, "bash -s")
+        if !ok_status(run_stdin(ssh, args, "exit 0\n")) {
+            return refuse("${source_host} does not answer, so the source repository cannot be checked")
+        }
+    }
+
+    let snap_args: Vec<str> = ["-r", source_repo.clone(), "snapshots", "--compact"].to_vec()
+    let snap = run_capture(restic, snap_args)
+    if !ok_status(snap) {
+        return refuse("${source_repo} does not open as a restic repository, so the source is incomplete")
+    }
+
+    let src = match count_snapshots(source_host, source_dir, ssh) {
+        .Some(n) => n,
+        .None => return refuse("cannot count snapshots on ${source_host}"),
+    }
+    let dest_host = if dest.contains(":") {
+        let colon = dest.find(":") ?? dest.len()
+        dest[0..colon].clone()
+    } else {
+        "-"
+    }
+    let dest_dir = if dest.contains(":") {
+        let colon = dest.find(":") ?? dest.len()
+        dest[colon + 1..].clone()
+    } else {
+        dest.clone()
+    }
+    let dst = match count_snapshots(dest_host, dest_dir, ssh) {
+        .Some(n) => n,
+        .None => return refuse("cannot count snapshots on ${dest_host}"),
+    }
+
+    out("framearch-mirror: source ${src} snapshot files, destination ${dst}")?
+
+    if src < dst {
+        return refuse("the source has ${src} snapshot files and the destination has ${dst}; the source is stale or partial, so it would delete snapshots the destination still has")
+    }
+
+    let rsync_out = if source_host == "-" {
+        let args: Vec<str> = ["-a", "--delete", "${source_dir}/", "${dest_dir}/"].to_vec()
+        run_capture("rsync", args)
+    } else {
+        let remote = "rsync -a --delete ${shell_quote(source_dir)}/ ${shell_quote(dest)}/"
+        let args = compile_ssh_args(source_host, remote)
+        run_stdin(ssh, args, "")
+    }
+    if !ok_status(rsync_out) {
+        return code_of(rsync_out)
+    }
+
+    out("framearch-mirror: mirrored ${src} snapshot files to ${dest}")?
+    0
+}
+
+test "shell quote is single-quoted" {
+    assert shell_quote("plain") == "'plain'"
+    assert shell_quote("a'b") == "'a'\\''b'"
+}
+
+test "exit status helpers" {
+    let ok = std.sys.Output { status: .Code(0), stdout: "", stderr: "", timed_out: false, elapsed_ms: 0 }
+    let bad = std.sys.Output { status: .Code(7), stdout: "", stderr: "", timed_out: false, elapsed_ms: 0 }
+    assert ok_status(.Some(ok))
+    assert !ok_status(.Some(bad.clone()))
+    assert code_of(.Some(bad)) == 7
+    assert !ok_status(.None)
+}

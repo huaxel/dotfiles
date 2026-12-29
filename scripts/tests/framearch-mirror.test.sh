@@ -10,7 +10,7 @@
 set -euo pipefail
 
 ROOT=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
-SCRIPT="$ROOT/scripts/framearch-mirror.sh"
+SCRIPT="${MIRROR_SCRIPT:-$ROOT/scripts/framearch-mirror.sh}"
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT
 
@@ -117,7 +117,7 @@ run_mirror() { # <fixture-dir> <dest-spec> [restic-bin-dir]
     MIRROR_DEST="$dest" \
     MIRROR_SSH="$TMP/bin/ssh" \
     MIRROR_RESTIC="$restic_dir/restic" \
-    bash "$SCRIPT"
+    "$SCRIPT"
 }
 
 checked=0
@@ -199,7 +199,7 @@ env PATH="$TMP/bin:$TMP/bin-ok:$PATH" \
   MIRROR_DEST="-:$dir/dst" \
   MIRROR_SSH="$TMP/bin/ssh" \
   MIRROR_RESTIC="$TMP/bin-ok/restic" \
-  bash "$SCRIPT" >"$out" 2>&1
+  "$SCRIPT" >"$out" 2>&1
 rc=$?
 set -e
 [ "$rc" -eq 3 ] || fail "an unreachable source must exit 3, got $rc"

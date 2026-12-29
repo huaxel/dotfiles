@@ -1,0 +1,255 @@
+namespace scratch_sweep
+
+// scratch-sweep: prune depth-1 entries under the scratch root older than the
+// retention window, keeping anything a live process references by cmdline,
+// cwd or open descriptor. Dry run by default.
+
+const DAY_NS: u64 = 86_400_000_000_000
+const DEFAULT_ROOT: str = "/home/juan/.cache/tmpdir"
+const DEFAULT_LOG: str = "/home/juan/.local/state/scratch-sweep.log"
+
+pub struct Options {
+    root: str
+    days: u64
+    apply: bool
+    log_path: str
+}
+
+@derive(Copy)
+pub struct Report {
+    stale: u64
+    kept_live: u64
+    failures: u64
+}
+
+priv fn log_line(opts: Options, line: str) needs { std.sys.Fs } fails { std.sys.IoError } {
+    let existing = std.sys.Fs.read_text(opts.log_path) ?? ""
+    std.sys.write_text(opts.log_path, "${existing}${line}\n")?
+}
+
+priv fn run_capture(program: str, args: Vec<str>) -> std.sys.Output needs { std.sys.Process } fails { std.sys.IoError } {
+    let cmd = std.sys.command(program)
+    for a in args { std.sys.arg(mut cmd, a) }
+    std.sys.Process.run_status(cmd)?
+}
+
+priv fn last_line(text: str) -> str {
+    let last = ""
+    for line in text.lines() {
+        if !line.trim().is_empty() { last = line.trim() }
+    }
+    last
+}
+
+priv fn df_used(root: str) -> Option<u64> needs { std.sys.Process } {
+    let args: Vec<str> = ["--output=used", "-B1", root.clone()].to_vec()
+    let out = run_capture("df", args) catch { std.sys.IoError { .. } => return .None }
+    let line = last_line(out.stdout)
+    if line.is_empty() { return .None }
+    .Some(std.num.parse_u64(line) ?? 0)
+}
+
+priv fn du_total(root: str) -> u64 needs { std.sys.Process } {
+    let args: Vec<str> = ["-sB1", "--total", root.clone()].to_vec()
+    let out = run_capture("du", args) catch { std.sys.IoError { .. } => return 0 }
+    let line = last_line(out.stdout)
+    if line.is_empty() { return 0 }
+    let tab = line.find("\t") ?? line.len()
+    std.num.parse_u64(line[0..tab].trim()) ?? 0
+}
+
+priv fn sync_fs() needs { std.sys.Process } fails { std.sys.IoError } {
+    let _ = run_capture("sync", [])?
+}
+
+priv fn human_iec(bytes: u64) -> str {
+    let units = ["B", "K", "M", "G", "T", "P", "E"]
+    let value = bytes.to_f64()
+    let idx: u64 = 0
+    while value >= 1024.0 && idx + 1 < units.len() {
+        value = value / 1024.0
+        idx += 1
+    }
+    let out = ""
+    if idx == 0 {
+        out.push_u64(bytes)
+        out.push("B")
+    } else if value >= 10.0 {
+        let rounded = (value + 0.5).to_u64()
+        out.push_u64(rounded)
+        out.push(units[idx])
+    } else {
+        let scaled = (value * 10.0 + 0.5).to_u64()
+        out.push_u64(scaled / 10)
+        out.push(".")
+        out.push_u64(scaled % 10)
+        out.push(units[idx])
+    }
+    out
+}
+
+priv fn add_live_path(mut live: Map<str, bool>, root_prefix: str, candidate: str) {
+    if !candidate.starts_with(root_prefix) { return }
+    let rest = candidate[root_prefix.len()..]
+    if rest.is_empty() { return }
+    let slash = rest.find("/") ?? rest.len()
+    let name = rest[0..slash]
+    if !name.is_empty() { live.insert(name.clone(), true) }
+}
+
+pub fn live_names(root: str) -> Map<str, bool> needs { std.sys.Fs } {
+    let prefix = if root.ends_with("/") { root } else { "${root}/" }
+    let live: Map<str, bool> = Map.new()
+    let procs = std.sys.Fs.list("/proc") ?? []
+    for entry in procs {
+        let pid_text = entry.name
+        let _pid = std.num.parse_u64(pid_text) ?? std.u64.MAX
+        if _pid == std.u64.MAX { continue }
+        let base = "/proc/${pid_text}"
+        let cmdline = std.sys.Fs.read_text("${base}/cmdline") ?? ""
+        for arg in cmdline.split("\0") {
+            add_live_path(mut live, prefix, arg)
+        }
+        add_live_path(mut live, prefix, std.sys.Fs.read_link("${base}/cwd") ?? "")
+        let fds = std.sys.Fs.list("${base}/fd") ?? []
+        for fd in fds {
+            add_live_path(mut live, prefix, std.sys.Fs.read_link("${base}/fd/${fd.name}") ?? "")
+        }
+    }
+    live
+}
+
+priv fn timestamp_now() -> str needs { std.sys.Clock } {
+    let wall = std.sys.Clock.wall()
+    let dt = std.time.local(wall) catch { std.sys.IoError { .. } => return std.time.format_rfc3339(wall) }
+    let text = std.time.format_civil(dt, "%FT%T")
+    let offset = std.sys.Clock.zone_offset(wall) catch { std.sys.IoError { .. } => return text }
+    let sign = if offset >= 0 { "+" } else { "-" }
+    let abs = if offset >= 0 { offset } else { -offset }
+    let hours = abs / 3600
+    let minutes = (abs % 3600) / 60
+    let out = "${text}${sign}"
+    if hours < 10 { out.push("0") }
+    out.push_u64(hours.to_u64())
+    out.push(":")
+    if minutes < 10 { out.push("0") }
+    out.push_u64(minutes.to_u64())
+    out
+}
+
+priv fn entry_is_old(modified_ns: i64, now_ns: i64, days: u64) -> bool {
+    if now_ns <= modified_ns { return false }
+    let age = (now_ns - modified_ns).to_u64()
+    age / DAY_NS > days
+}
+
+priv fn run(opts: Options) -> u64 needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.os.Libc } fails { std.sys.IoError } {
+    if !(std.sys.Fs.exists(opts.root) ?? false) {
+        std.sys.Stdio.write_out("no scratch root: ${opts.root}\n")?
+        return 1
+    }
+    let live = live_names(opts.root)
+    sync_fs()?
+    let fs_before = df_used(opts.root) ?? 0
+    let now = std.sys.Clock.wall().ns
+    let entries = std.sys.Fs.list(opts.root) ?? []
+    let report = Report { stale: 0, kept_live: 0, failures: 0 }
+    let prefix = if opts.root.ends_with("/") { opts.root } else { "${opts.root}/" }
+    for entry in entries {
+        let path = "${prefix}${entry.name}"
+        let st = std.sys.Fs.lstat(path) ?? continue
+        if !entry_is_old(st.modified.ns, now, opts.days) { continue }
+        if live.contains(entry.name) {
+            report.kept_live += 1
+            continue
+        }
+        report.stale += 1
+        if opts.apply {
+            let removed = true
+            try {
+                std.os.remove_all(path)?
+            } catch {
+                std.os.Errno { .. } => { removed = false },
+            }
+            if !removed {
+                report.failures += 1
+                let note = "${timestamp_now()} unremovable ${path}"
+                log_line(opts, note)?
+            }
+        }
+    }
+    let bytes = du_total(opts.root)
+    let fs_note = "fs_freed=na"
+    if opts.apply && fs_before > 0 {
+        sync_fs()?
+        std.time.sleep(std.time.seconds(2))
+        if df_used(opts.root) is .Some(fs_after) {
+            let freed: i64 = (fs_before.to_i64() - fs_after.to_i64()) / 1_048_576
+            fs_note = "fs_freed=~${freed}M"
+        }
+    }
+    let apply_num: u64 = if opts.apply { 1 } else { 0 }
+    let line = "${timestamp_now()} root=${opts.root} days=${opts.days} apply=${apply_num} stale_entries=${report.stale} kept_live=${report.kept_live} unremovable=${report.failures} root_size=${human_iec(bytes)} ${fs_note}"
+    std.sys.Stdio.write_out("${line}\n")?
+    log_line(opts, line)?
+    0
+}
+
+pub fn main() -> u8 needs { std.sys.Fs, std.sys.Clock, std.sys.Process, std.sys.Stdio, std.sys.Env, std.os.Libc } fails { std.sys.IoError } {
+    let env_root = std.sys.Env.var("TMPDIR") ?? DEFAULT_ROOT
+    let opts = Options { root: env_root, days: 3, apply: false, log_path: DEFAULT_LOG }
+    let args = std.os.args()
+    let i: u64 = 0
+    while i < args.len() {
+        let a = args[i]
+        if a == "--apply" {
+            opts.apply = true
+            i += 1
+        } else if a == "--days" && i + 1 < args.len() {
+            opts.days = std.num.parse_u64(args[i + 1]) ?? 0
+            i += 2
+        } else if a == "--root" && i + 1 < args.len() {
+            opts.root = args[i + 1].clone()
+            i += 2
+        } else if a == "-h" || a == "--help" {
+            std.sys.Stdio.write_out("usage: scratch-sweep [--apply] [--days N] [--root DIR]\n")?
+            return 0
+        } else {
+            std.sys.Stdio.write_out("unknown argument: ${a}\n")?
+            return 2
+        }
+    }
+    try {
+        run(opts)?
+    } catch {
+        std.sys.IoError { .. } => {
+            std.sys.Stdio.write_out("scratch-sweep: io error\n")?
+            return 1
+        },
+    }
+    0
+}
+
+test "live prefix extraction takes the first component" {
+    let m: Map<str, bool> = Map.new()
+    add_live_path(mut m, "/scratch/", "/scratch/foo/bar/baz")
+    add_live_path(mut m, "/scratch/", "/scratch/top")
+    add_live_path(mut m, "/scratch/", "/other/foo")
+    assert m.contains("foo")
+    assert m.contains("top")
+    assert !m.contains("other")
+}
+
+test "retention matches find -mtime +N" {
+    assert entry_is_old(0, 5 * DAY_NS.to_i64(), 3)
+    assert !entry_is_old(0, 3 * DAY_NS.to_i64(), 3)
+    assert entry_is_old(0, 4 * DAY_NS.to_i64(), 3)
+}
+
+test "human iec formatting" {
+    assert human_iec(1234) == "1.2K"
+    assert human_iec(8192) == "8.0K"
+    assert human_iec(12288) == "12K"
+    assert human_iec(1_048_576) == "1.0M"
+    assert human_iec(512) == "512B"
+}

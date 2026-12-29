@@ -1,0 +1,6 @@
+Package {
+    name: "scratch_sweep"
+    version: "0.1.0"
+    entry: "scratch_sweep.main"
+    ffi: Ffi {}
+}

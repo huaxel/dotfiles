@@ -1,0 +1,8 @@
+Workspace {
+    members: [ "gpu_mem_guard", "scratch_sweep", "framearch_mirror", "ai_commit" ]
+    grants: [
+        Grant { via: ["http", "schedule"], caps: [.Clock] }
+        Grant { via: ["http", "tls"], caps: [.Fs] }
+        Grant { via: ["http", "tls.io"], caps: [.Fs, .Net] }
+    ]
+}

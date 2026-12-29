@@ -1,0 +1,540 @@
+namespace ai_commit
+
+// ai-commit: draft (and by default make) a git commit message from the staged
+// diff using a local llama.cpp router. Blood rewrite of bin/ai-commit.
+
+const SYSTEM_PROMPT: str = "You write git commit messages. Summarize the change in the imperative mood, focused on what changed and why. Reply with only the commit message: a single subject line of at most 72 characters, then optionally a blank line and a short body wrapped at 72 columns. No code fences, no quotes, no prefix like 'Commit message:', no extra commentary."
+const GEMMA_E2B: str = "ggml-org/gemma-4-E2B-it-GGUF:Q8_0"
+
+@derive(std.Json)
+pub struct ChatMessage {
+    role: str
+    content: str
+}
+
+@derive(std.Json, Copy)
+pub struct ChatTemplateKwargs {
+    enable_thinking: bool
+}
+
+@derive(std.Json)
+pub struct ChatPayload {
+    model: str
+    messages: Vec<ChatMessage>
+    temperature: f64
+    seed: u64
+    max_tokens: u64
+    stream: bool
+    chat_template_kwargs: ChatTemplateKwargs
+}
+
+pub struct Model {
+    id: str
+    loaded: bool
+}
+
+pub struct Options {
+    print_only: bool
+    all: bool
+    server: str
+    model: Option<str>
+    url: Option<str>
+    diff_file: Option<str>
+    max_chars: u64
+    max_tokens: u64
+    timeout: f64
+    git_args: Vec<str>
+}
+
+pub struct AskResult {
+    text: str
+    prompt_n: Option<u64>
+    predicted_n: Option<u64>
+    prompt_ms: Option<f64>
+    predicted_ms: Option<f64>
+    wall: f64
+}
+
+priv fn env_or(name: str, fallback: str) -> str needs { std.sys.Env } {
+    std.sys.Env.var(name) ?? fallback
+}
+
+priv fn eprint(s: str) needs { std.sys.Stdio } {
+    std.sys.Stdio.eprintln(s)
+}
+
+priv fn out(s: str) needs { std.sys.Stdio } fails { std.sys.IoError } {
+    std.sys.Stdio.write_out(s)?
+}
+
+priv fn trim_slash(url: str) -> str {
+    let out = url.clone()
+    while out.ends_with("/") {
+        out = out[0..out.len() - 1].clone()
+    }
+    out
+}
+
+priv fn fmt_fixed(value: f64, decimals: u64) -> str {
+    let scale: u64 = if decimals == 1 { 10 } else if decimals == 2 { 100 } else { 1 }
+    let whole = (value * scale.to_f64() + 0.5).to_u64()
+    let out = ""
+    out.push_u64(whole / scale)
+    if decimals > 0 {
+        out.push(".")
+        let frac = whole % scale
+        if decimals == 2 && frac < 10 { out.push("0") }
+        out.push_u64(frac)
+    }
+    out
+}
+
+priv fn opt_u64_text(v: Option<u64>) -> str {
+    match v {
+        .Some(n) => "${n}",
+        .None => "None",
+    }
+}
+
+priv fn opt_seconds_text(v: Option<f64>) -> str {
+    match v {
+        .Some(ms) => fmt_fixed(ms / 1000.0, 2),
+        .None => "0.00",
+    }
+}
+
+priv fn request_options(timeout_s: f64) -> http.RequestOptions {
+    let ms = (timeout_s * 1000.0).to_u64()
+    http.RequestOptions {
+        timeout: .Some(http.ClientTimeout {
+            connect_ms: ms,
+            headers_ms: ms,
+            total_ms: ms,
+            idle_ms: ms,
+        }),
+    }
+}
+
+priv fn jfield(c: std.json.Cursor, key: str) -> Option<std.json.Cursor> {
+    c.get_field(key) catch { std.json.Bad { .. } => .None }
+}
+
+priv fn jstr(c: std.json.Cursor, key: str) -> Option<str> {
+    if jfield(c, key) is .Some(v) {
+        .Some(v.as_str() ?? "")
+    } else {
+        .None
+    }
+}
+
+priv fn jnum(c: std.json.Cursor, key: str) -> Option<f64> {
+    if jfield(c, key) is .Some(v) {
+        .Some(v.as_f64() ?? 0.0)
+    } else {
+        .None
+    }
+}
+
+priv fn ju64(c: std.json.Cursor, key: str) -> Option<u64> {
+    if jfield(c, key) is .Some(v) {
+        .Some(v.as_u64() ?? 0)
+    } else {
+        .None
+    }
+}
+
+priv fn list_models(base_url: str, timeout_s: f64) -> Vec<Model> needs { http.Client } {
+    let url = "${trim_slash(base_url)}/v1/models"
+    let resp = http.Client.get(url, request_options(timeout_s)) catch { http.ClientError.Request { .. } | http.ClientError.Response { .. } => return [] }
+    if resp.status != 200 { return [] }
+    let bytes = resp.body
+    let root = std.json.Cursor.new(bytes.view_of())
+    let data = match jfield(root, "data") {
+        .Some(d) => d,
+        .None => return [],
+    }
+    let out: Vec<Model> = []
+    let it = data
+    loop {
+        let next: Option<std.json.Cursor> = it.next_elem() catch { std.json.Bad { .. } => break }
+        match next {
+            .Some(m) => {
+                let id = jstr(m, "id") ?? ""
+                let loaded = false
+                if jfield(m, "status") is .Some(st) {
+                    loaded = (jstr(st, "value") ?? "") == "loaded"
+                }
+                out.push(Model { id, loaded })
+            },
+            .None => break,
+        }
+    }
+    out
+}
+
+priv fn probe(url: str, timeout_s: f64) -> bool needs { http.Client } {
+    let resp = http.Client.get("${trim_slash(url)}/health", request_options(timeout_s)) catch { http.ClientError.Request { .. } | http.ClientError.Response { .. } => return false }
+    resp.status == 200
+}
+
+priv fn server_url(label: str) -> str needs { std.sys.Env } {
+    if label == "m5" { env_or("M5_LLAMA_URL", "http://maca:8000") }
+    else if label == "fram" { env_or("FRAMEARCH_LLAMA_URL", "http://fram:8000") }
+    else { "" }
+}
+
+priv fn local_server() -> Option<str> needs { http.Client } {
+    let url = "http://127.0.0.1:8000"
+    if !probe(url, 2.0) { return .None }
+    let models = list_models(url, 3.0)
+    let ids = ""
+    for m in models { ids.push(m.id) }
+    if ids.contains("gemma-4-E2B") { .Some("m5") } else if !ids.is_empty() { .Some("fram") } else { .None }
+}
+
+priv fn pick_server(name: str) -> Option<str> needs { std.sys.Env, http.Client } {
+    let env_url = std.sys.Env.var("LLAMA_URL") ?? ""
+    if name == "auto" && !env_url.is_empty() { return .Some("custom|${env_url}") }
+    let llabel = local_server() ?? ""
+    if name == "m5" || name == "fram" {
+        let lurl = "http://127.0.0.1:8000"
+        if llabel == name { return .Some("${name}|${lurl}") }
+        return .Some("${name}|${server_url(name)}")
+    }
+    if !llabel.is_empty() { return .Some("${llabel}|http://127.0.0.1:8000") }
+    for cand in ["m5", "fram"] {
+        let u = server_url(cand)
+        if probe(u, 2.0) { return .Some("${cand}|${u}") }
+    }
+    .None
+}
+
+priv fn alias_for(label: str, wanted: str) -> Option<str> {
+    if label == "m5" {
+        if wanted == "e2b" || wanted == "fast" { return .Some(GEMMA_E2B) }
+        if wanted == "26b" || wanted == "big" { return .Some("ggml-org/gemma-4-26B-A4B-it-GGUF:Q4_0") }
+        if wanted == "35b" { return .Some("unsloth/Qwen3.6-35B-A3B-MTP-GGUF:IQ4_XS") }
+        if wanted == "lfm3" { return .Some("ggml-org/LFM3-Omni-2B-GGUF:Q8_0") }
+    } else if label == "fram" {
+        if wanted == "35b" || wanted == "fast" { return .Some("Qwen3.6-35B-A3B-MTP") }
+        if wanted == "27b" || wanted == "big" { return .Some("Qwen3.8-27B") }
+        if wanted == "qwen4" { return .Some("Qwen4-35B-A3B") }
+        if wanted == "9b" { return .Some("Qwen3.5-9B-MTP") }
+    }
+    .None
+}
+
+priv fn resolve_model(label: str, base_url: str, wanted: Option<str>) -> Option<str> needs { http.Client } {
+    if wanted is .Some(w) {
+        if alias_for(label, w) is .Some(a) { return .Some(a) }
+        return .Some(w.clone())
+    }
+    if label == "fram" {
+        let models = list_models(base_url, 3.0)
+        for m in models {
+            if m.loaded { return .Some(m.id.clone()) }
+        }
+        return alias_for(label, "35b")
+    }
+    let default_alias = if label == "m5" { "e2b" } else { "" }
+    if alias_for(label, default_alias) is .Some(a) { return .Some(a) }
+    .Some(GEMMA_E2B)
+}
+
+priv fn ask(base_url: str, model_id: str, prompt: str, max_tokens: u64, timeout_s: f64) -> Option<AskResult> needs { std.sys.Clock, http.Client } {
+    let payload = ChatPayload {
+        model: model_id.clone(),
+        messages: [
+            ChatMessage { role: "system", content: SYSTEM_PROMPT },
+            ChatMessage { role: "user", content: prompt.clone() },
+        ].to_vec(),
+        temperature: 0.0,
+        seed: 13,
+        max_tokens,
+        stream: false,
+        chat_template_kwargs: ChatTemplateKwargs { enable_thinking: false },
+    }
+    let body = std.json.encode(payload)
+    let url = "${trim_slash(base_url)}/v1/chat/completions"
+    let t0 = std.sys.Clock.now()
+    let resp = http.Client.post(url, http.ClientBody.Json { data: body }, request_options(timeout_s)) catch { http.ClientError.Request { .. } | http.ClientError.Response { .. } => return .None }
+    let wall = (std.sys.Clock.now() - t0).to_f64() / 1_000_000_000.0
+    if resp.status < 200 || resp.status >= 300 { return .None }
+    let bytes = resp.body
+    let root = std.json.Cursor.new(bytes.view_of())
+    let text = ""
+    if jfield(root, "choices") is .Some(choices) {
+        let first = choices.index(0) catch { std.json.Bad { .. } => return .None }
+        if jfield(first, "message") is .Some(msg) {
+            text = jstr(msg, "content") ?? ""
+        }
+    }
+    let prompt_n: Option<u64> = .None
+    let predicted_n: Option<u64> = .None
+    let prompt_ms: Option<f64> = .None
+    let predicted_ms: Option<f64> = .None
+    if jfield(root, "timings") is .Some(t) {
+        prompt_n = ju64(t, "prompt_n")
+        predicted_n = ju64(t, "predicted_n")
+        prompt_ms = jnum(t, "prompt_ms")
+        predicted_ms = jnum(t, "predicted_ms")
+    }
+    .Some(AskResult { text, prompt_n, predicted_n, prompt_ms, predicted_ms, wall })
+}
+
+pub fn clean_message(text: str) -> str {
+    let t = text.trim().clone()
+    if t.starts_with("```") {
+        let nl = t.find("\n") ?? 3
+        if nl < t.len() { t = t[nl + 1..].clone() } else { t = t[3..].clone() }
+        if t.ends_with("```") { t = t[0..t.len() - 3].clone() }
+        t = t.trim().clone()
+    }
+    if t.len() >= 2 {
+        let first = t.byte(0)
+        let last = t.byte(t.len() - 1)
+        if first == last && (first == '"' || first == '\'') {
+            t = t[1..t.len() - 1].trim().clone()
+        }
+    }
+    let lower = std.text.ascii_lower_str(t)
+    if lower.starts_with("commit message:") {
+        t = t[15..].trim_start().clone()
+    }
+    let lines: Vec<str> = []
+    for line in t.lines() {
+        lines.push(line.trim_end())
+    }
+    t = std.text.join(lines, "\n")
+    while t.contains("\n\n\n") {
+        t = std.text.replace(t, "\n\n\n", "\n\n")
+    }
+    t.trim()
+}
+
+priv fn run_git(args: Vec<str>) -> Option<std.sys.Output> needs { std.sys.Process } {
+    let cmd = std.sys.command("git")
+    for a in args { std.sys.arg(mut cmd, a) }
+    .Some(std.sys.Process.run_status(cmd) catch { std.sys.IoError { .. } => return .None })
+}
+
+priv fn ok_exit(out: std.sys.Output) -> bool {
+    out.status is std.sys.Exit.Code { code: 0 }
+}
+
+priv fn exit_code(out: std.sys.Output) -> u8 {
+    match out.status {
+        .Code { code } => code,
+        _ => 1,
+    }
+}
+
+priv fn git_commit(msg: str, extra: Vec<str>) -> Option<std.sys.Output> needs { std.sys.Process } {
+    let cmd = std.sys.command("git")
+    std.sys.arg(mut cmd, "commit")
+    std.sys.arg(mut cmd, "-F")
+    std.sys.arg(mut cmd, "-")
+    for a in extra { std.sys.arg(mut cmd, a) }
+    let c = std.sys.spawn_stdin(cmd) catch { std.sys.IoError { .. } => return .None }
+    let child = c
+    let wrote = true
+    try {
+        child.write_all(msg)?
+    } catch {
+        std.sys.IoError { .. } => { wrote = false },
+    }
+    child.close_stdin()
+    let out = child.close() catch { std.sys.IoError { .. } => return .None }
+    if wrote { .Some(out) } else { .None }
+}
+
+priv fn run() -> u8 needs { std.sys.Env, std.sys.Stdio, std.sys.Clock, std.sys.Fs, std.sys.Process, http.Client } fails { std.sys.IoError } {
+    let opts = Options {
+        print_only: false,
+        all: false,
+        server: env_or("AI_COMMIT_SERVER", "auto"),
+        model: std.sys.Env.var("AI_COMMIT_MODEL"),
+        url: .None,
+        diff_file: .None,
+        max_chars: 9000,
+        max_tokens: 220,
+        timeout: 180.0,
+        git_args: [],
+    }
+    let args = std.os.args()
+    let i: u64 = 0
+    let positional = false
+    while i < args.len() {
+        let a = args[i]
+        if positional {
+            opts.git_args.push(a.clone())
+            i += 1
+        } else if a == "--" {
+            positional = true
+            i += 1
+        } else if a == "-p" || a == "--print" {
+            opts.print_only = true
+            i += 1
+        } else if a == "-a" || a == "--all" {
+            opts.all = true
+            i += 1
+        } else if (a == "--server" || a == "--model" || a == "--url" || a == "--diff-file" || a == "--max-chars" || a == "--max-tokens" || a == "--timeout") && i + 1 < args.len() {
+            let v = args[i + 1]
+            if a == "--server" { opts.server = v.clone() }
+            else if a == "--model" { opts.model = .Some(v.clone()) }
+            else if a == "--url" { opts.url = .Some(v.clone()) }
+            else if a == "--diff-file" { opts.diff_file = .Some(v.clone()) }
+            else if a == "--max-chars" { opts.max_chars = std.num.parse_u64(v) ?? 9000 }
+            else if a == "--max-tokens" { opts.max_tokens = std.num.parse_u64(v) ?? 220 }
+            else if a == "--timeout" { opts.timeout = std.num.parse_f64(v) ?? 180.0 }
+            i += 2
+        } else if a == "-h" || a == "--help" {
+            out("usage: ai-commit [-p] [-a] [--server S] [--model M] [--url U] [--diff-file D] [--max-chars N] [--max-tokens N] [--timeout S] [git-args...]\n")?
+            return 0
+        } else if a.starts_with("-") && a != "-" {
+            eprint("ai-commit: unrecognized arguments: ${a}")
+            return 2
+        } else {
+            opts.git_args.push(a.clone())
+            i += 1
+        }
+    }
+
+    let picked = pick_server(opts.server)
+    let label = ""
+    let base_url = ""
+    match picked {
+        .Some(pair) => {
+            let sep = pair.find("|") ?? 0
+            label = pair[0..sep].clone()
+            base_url = pair[sep + 1..].clone()
+        },
+        .None => {
+            eprint("ai-commit: no llama server reachable (tried localhost, maca, fram)")
+            return 1
+        },
+    }
+    if opts.url is .Some(u) {
+        label = "custom"
+        base_url = u.clone()
+    }
+    let model_id = resolve_model(label, base_url, opts.model)
+    let model = match model_id {
+        .Some(m) => m,
+        .None => {
+            eprint("ai-commit: could not resolve a model id for ${label}")
+            return 1
+        },
+    }
+
+    if opts.all && opts.diff_file.is_none() {
+        if run_git(["add", "-u"].to_vec()) is .Some(r) {
+            if !ok_exit(r) {
+                eprint(r.stderr)
+                return 1
+            }
+        }
+    }
+
+    let diff = ""
+    let stat = ""
+    if opts.diff_file is .Some(path) {
+        diff = std.sys.Fs.read_text(path) ?? ""
+    } else {
+        let d = run_git(["diff", "--no-color", "--no-ext-diff", "--cached"].to_vec())
+        if d is .None { return 1 }
+        let dout = d ?? std.sys.Output { status: .Code(0), stdout: "", stderr: "", timed_out: false, elapsed_ms: 0 }
+        if !ok_exit(dout) { eprint(dout.stderr); return 1 }
+        diff = dout.stdout
+        if diff.trim().is_empty() {
+            eprint("ai-commit: no staged changes (use -a or git add)")
+            return 1
+        }
+        if run_git(["diff", "--no-color", "--no-ext-diff", "--cached", "--name-status"].to_vec()) is .Some(st) {
+            stat = st.stdout.trim()
+        }
+    }
+    if diff.trim().is_empty() {
+        eprint("ai-commit: empty diff")
+        return 1
+    }
+    let truncated = diff.len() > opts.max_chars
+    let shown = if truncated {
+        let end = diff.floor_char_boundary(opts.max_chars)
+        diff[0..end].clone()
+    } else {
+        diff.clone()
+    }
+    let diff_block = if truncated {
+        "```diff\n${shown}\n[... diff truncated ...]\n```"
+    } else {
+        "```diff\n${shown}\n```"
+    }
+    let stat_text = if stat.is_empty() { "(not available)" } else { stat }
+    let prompt = "Changed files:\n${stat_text}\n\nDiff:\n${diff_block}\n\nWrite the commit message for this change."
+
+    let result = ask(base_url, model, prompt, opts.max_tokens, opts.timeout)
+    if result is .None {
+        eprint("ai-commit: cannot reach ${base_url}")
+        return 1
+    }
+    let r = result ?? AskResult { text: "", prompt_n: .None, predicted_n: .None, prompt_ms: .None, predicted_ms: .None, wall: 0.0 }
+    let msg = clean_message(r.text)
+    if msg.is_empty() {
+        eprint("ai-commit: model returned an empty message")
+        return 1
+    }
+    let clock_text = ""
+    let wall_time = std.sys.Clock.wall()
+    let local_dt = std.time.local(wall_time) catch { std.sys.IoError { .. } => return 1 }
+    clock_text = std.time.format_civil(local_dt, "%T")
+    eprint("[ai-commit] ${clock_text}  server=${label} model=${model} prompt_n=${opt_u64_text(r.prompt_n)} prompt=${opt_seconds_text(r.prompt_ms)}s gen=${opt_seconds_text(r.predicted_ms)}s pred_n=${opt_u64_text(r.predicted_n)} wall=${fmt_fixed(r.wall, 2)}s")
+
+    if opts.print_only || opts.diff_file.is_some() {
+        out("${msg}\n")?
+        return 0
+    }
+    eprint("--- commit message ---\n${msg}\n----------------------")
+    let committed = git_commit(msg, opts.git_args)
+    if committed is .None {
+        eprint("ai-commit: git commit failed")
+        return 1
+    }
+    let co = committed ?? std.sys.Output { status: .Code(1), stdout: "", stderr: "", timed_out: false, elapsed_ms: 0 }
+    if !ok_exit(co) {
+        eprint(co.stdout)
+        eprint(co.stderr)
+        return exit_code(co)
+    }
+    eprint(co.stdout)
+    0
+}
+
+pub fn main() -> u8 {
+    provide {
+        std.sys.Host,
+        http.DnsLookup,
+        http.ClientFetch(http.ClientFetchConfig { allow_http: true, allow_private_ips: true }),
+    } {
+        try {
+            run()?
+        } catch {
+            std.sys.IoError { .. } => {
+                eprint("ai-commit: io error")
+                1
+            },
+        }
+    }
+}
+
+test "clean message strips fences, quotes and prefixes" {
+    assert clean_message("```text\ncommit message: add thing\n```\n") == "add thing"
+    assert clean_message("  \"Add thing\"  ") == "Add thing"
+    assert clean_message("Commit message: one\n\n\n\ntwo  ") == "one\n\ntwo"
+}
+
+test "models and aliases" {
+    assert alias_for("m5", "e2b") == .Some(GEMMA_E2B)
+    assert alias_for("fram", "27b") == .Some("Qwen3.8-27B")
+    assert alias_for("custom", "raw") == .None
+}

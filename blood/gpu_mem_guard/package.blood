@@ -1,0 +1,5 @@
+Package {
+    name: "gpu_mem_guard"
+    version: "0.1.0"
+    entry: "gpu_mem_guard.main"
+}
