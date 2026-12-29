@@ -25,9 +25,20 @@ test('structured answers remain data, including command-looking strings', () => 
   assert.deepEqual(decodeAnswer('{"answer":"echo example"}'), { answer: 'echo example' });
 });
 
-test('prose or markdown fences do not count as JSON answers', () => {
-  assert.throws(() => decodeAnswer('I did the work'));
-  assert.throws(() => decodeAnswer('```json\n{"ok":true}\n```'));
+test('a single JSON code fence is accepted', () => {
+  assert.deepEqual(decodeAnswer('```json\n{"ok":true}\n```'), { ok: true });
+  assert.deepEqual(decodeAnswer('```\r\n{"ok":true}\r\n```\r\n'), { ok: true });
+  assert.deepEqual(decodeAnswer('```JSON\n{\"ok\":true}\n```'), { ok: true });
+});
+
+test('prose or multiple fences do not count as JSON answers', () => {
+  for (const text of [
+    'I did the work',
+    'Here is the answer:\n```json\n{"ok":true}\n```',
+    '```json\n{"ok":true}\n```\nDone.',
+    '```json\n{"ok":true}\n```\n```json\n{"ok":true}\n```',
+    '```json\n{"ok":true}',
+  ]) assert.throws(() => decodeAnswer(text));
 });
 
 test('null, scalar and array answers are rejected', () => {

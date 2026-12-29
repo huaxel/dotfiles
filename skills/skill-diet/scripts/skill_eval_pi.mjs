@@ -12,7 +12,15 @@ export function buildContext(request) {
 }
 
 export function decodeAnswer(text) {
-  const answer = JSON.parse(text);
+  const trimmed = String(text).trim();
+  const fence = /^```(?:json)?[ \t]*(?:\r?\n)?([\s\S]*?)(?:\r?\n)?```$/i.exec(trimmed);
+  const json = fence ? fence[1].trim() : trimmed;
+  let answer;
+  try {
+    answer = JSON.parse(json);
+  } catch {
+    throw new Error('answer is not valid JSON');
+  }
   if (!answer || Array.isArray(answer) || typeof answer !== 'object') throw new Error('answer must be a JSON object');
   return answer;
 }
