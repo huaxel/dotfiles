@@ -217,23 +217,36 @@ def run(folder, allow, max_calls, timeout):
         payload = {"provider": plan["provider"], "model": plan["model"],
                    "skill_text": plan["versions"][key[0]]["text"], "prompt": tasks[key[1]]["prompt"]}
         record = {"plan_digest": plan["digest"], "key": list(key)}
+        diagnostic = None
         try:
             result = subprocess.run(["node", plan["adapter"]], input=json.dumps(payload),
                                     capture_output=True, text=True, timeout=timeout)
             if result.returncode:
-                record["status"] = "error"  # Never leak provider diagnostics/credentials.
+                record["status"] = "error"  # Never store provider diagnostics/credentials.
+                detail = (getattr(result, "stderr", "") or "").strip()
+                if detail:
+                    diagnostic = " ".join(detail.split())[:500]
             else:
-                response = json.loads(result.stdout)
-                record.update(response)
-                record.update(plan_digest=plan["digest"], key=list(key))
+                try:
+                    response = json.loads(result.stdout)
+                except ValueError:
+                    record["status"] = "error"
+                    diagnostic = "adapter stdout was not valid JSON"
+                else:
+                    record.update(response)
+                    record.update(plan_digest=plan["digest"], key=list(key))
         except subprocess.TimeoutExpired:
             record["status"] = "timeout"
+            diagnostic = f"adapter timed out after {timeout}s"
         except (ValueError, OSError):
             record["status"] = "error"
+            diagnostic = "adapter could not be started"
         valid_record(record, plan, key)
         write_new(folder / "runs" / filename(key), record)
         print(f"{key[0]}/{key[1]}/{key[2]}: {record['status']}", flush=True)
         if record["status"] != "completed":
+            if diagnostic:
+                print(f"Adapter diagnostic: {diagnostic}", file=sys.stderr, flush=True)
             raise ValueError("adapter failed; partial evidence retained and scoring remains fail-closed")
     return score(folder)
 

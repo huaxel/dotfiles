@@ -31,7 +31,7 @@ python3 skills/skill-diet/scripts/skill_eval.py run /tmp/code-review-pilot \
 python3 skills/skill-diet/scripts/skill_eval.py score /tmp/code-review-pilot
 ```
 
-The sample pilot is three tasks × two versions × one repetition. These calls consume the selected account’s normal inference quota. Execution is serial, alternates versions within cases, and has a per-call timeout and output bound. A failed request stops the run and retains partial evidence. The scorer then fails closed; no automatic retry or resume occurs.
+The sample pilot is three tasks × two versions × one repetition. These calls consume the selected account’s normal inference quota. Execution is serial, alternates versions within cases, and has a per-call timeout and output bound. A failed request stops the run and retains partial evidence. The adapter prints a redacted failure reason to stderr, while records keep only the error status. The scorer then fails closed; no automatic retry or resume occurs.
 
 `run` requires explicit opt-in and a sufficient call budget. The bundled adapter expects the managed Pi install beneath `PI_CODING_AGENT_DIR` and uses an installed physical model, with extensions and custom model configuration absent. Native plugin-provided models may therefore be unavailable. Record the runtime version and acknowledge that an unchanged model ID does not pin the provider’s backend forever.
 

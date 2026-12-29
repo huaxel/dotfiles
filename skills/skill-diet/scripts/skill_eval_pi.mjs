@@ -25,6 +25,20 @@ export function decodeAnswer(text) {
   return answer;
 }
 
+export function redactDiagnostic(value) {
+  const raw = (value instanceof Error ? value.message : typeof value === 'string' ? value : '')
+    .replace(/\s+/g, ' ').trim();
+  if (!raw) return 'unknown error';
+  const redacted = raw
+    .replace(/\b(Bearer|Basic)\s+[A-Za-z0-9._~+/=-]+/gi, '$1 [redacted]')
+    .replace(/\b(?:sk|pk|rk|ghp|gho|ghu|github_pat|xox[baprs])[-_][A-Za-z0-9_-]{6,}\b/gi, '[redacted]')
+    .replace(/([?#&](?:api[_-]?key|key|token|access[_-]?token|sig|signature)=)[^&\s]+/gi, '$1[redacted]')
+    .replace(/\b(api[_-]?key|access[_-]?token|token|secret|password|authorization)\b\s*[:=]\s*["']?[^\s"',}]+["']?/gi, '$1=[redacted]')
+    .replace(/\b[A-Za-z0-9+/_-]{32,}={0,2}\b/g, '[redacted]')
+    .replace(/\b[^\s@]+@[^\s@]+\.[^\s@]+\b/g, '[redacted]');
+  return redacted.length > 240 ? `${redacted.slice(0, 237)}...` : redacted;
+}
+
 export async function main() {
   try {
     let input = '';
@@ -49,7 +63,11 @@ export async function main() {
     if (!model) throw new Error('requested physical model unavailable');
     const message = await runtime.completeSimple(model, buildContext(request),
       { reasoning: 'low', maxTokens: 1600, signal: AbortSignal.timeout(75_000) });
-    if (message.stopReason !== 'stop') throw new Error('incomplete model response');
+    if (message.stopReason !== 'stop') {
+      const detail = message.stopReason === 'error' && message.errorMessage
+        ? `: ${redactDiagnostic(message.errorMessage)}` : '';
+      throw new Error(`incomplete model response (${message.stopReason})${detail}`);
+    }
     const text = message.content.filter(c => c.type === 'text').map(c => c.text).join('');
     const answer = decodeAnswer(text);
     const tokens = message.usage.totalTokens;
@@ -57,9 +75,9 @@ export async function main() {
     console.log(JSON.stringify({ status: 'completed', answer, tokens,
       provider: model.provider, model: model.id, sdk_version: version,
       node_version: process.version, tools_enabled: false }));
-  } catch {
-    // Provider failures can contain credential or request details; keep them out of reports.
-    console.error('Text-only adapter failed; no model response accepted. No retry or provider fallback performed.');
+  } catch (error) {
+    // Provider failures can contain credential or request details; report only a redacted summary.
+    console.error(`Text-only adapter failed: ${redactDiagnostic(error)}. No model response accepted. No retry or provider fallback performed.`);
     process.exitCode = 1;
   }
 }

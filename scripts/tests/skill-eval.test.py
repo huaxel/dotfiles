@@ -285,10 +285,17 @@ class EvaluationChecks(unittest.TestCase):
 
     def test_failed_adapter_is_not_a_pass(self):
         self.freeze()
-        with patch.object(e.subprocess, "run", return_value=SimpleNamespace(returncode=1, stdout="")):
-            with contextlib.redirect_stdout(io.StringIO()):
+        with patch.object(e.subprocess, "run", return_value=SimpleNamespace(returncode=1, stdout="", stderr="Text-only adapter failed: provider quota exceeded")):
+            stderr = io.StringIO()
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(stderr):
                 with self.assertRaisesRegex(ValueError, "partial evidence"):
                     e.run(self.output, True, 2, 1)
+        self.assertIn("provider quota exceeded", stderr.getvalue())
+        runs = list((self.output / "runs").glob("*.json"))
+        self.assertEqual(len(runs), 1)
+        record = e.read_json(runs[0])
+        self.assertEqual(record["status"], "error")
+        self.assertNotIn("quota exceeded", json.dumps(record))
         with self.assertRaisesRegex(ValueError, "incomplete"):
             e.score(self.output)
 

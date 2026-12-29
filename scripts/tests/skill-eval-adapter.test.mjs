@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { buildContext, decodeAnswer } from '../../skills/skill-diet/scripts/skill_eval_pi.mjs';
+import { buildContext, decodeAnswer, redactDiagnostic } from '../../skills/skill-diet/scripts/skill_eval_pi.mjs';
 
 test('no-skill context has one user message and no tool or global-resource declarations', () => {
   const context = buildContext({ skill_text: '', prompt: 'Task', provider: 'not-context', model: 'not-context' });
@@ -39,6 +39,19 @@ test('prose or multiple fences do not count as JSON answers', () => {
     '```json\n{"ok":true}\n```\n```json\n{"ok":true}\n```',
     '```json\n{"ok":true}',
   ]) assert.throws(() => decodeAnswer(text));
+});
+
+test('failure diagnostics redact credentials and bound their length', () => {
+  const text = redactDiagnostic(new Error(
+    'Provider error: Bearer abc.def.ghi sk-live-1234567890 api_key=supersecret https://x.test?token=tok123 user@example.com ' + 'x'.repeat(60)));
+  assert.match(text, /Bearer \[redacted\]/);
+  assert.match(text, /api_key=\[redacted\]/);
+  assert.match(text, /token=\[redacted\]/);
+  assert(!text.includes('sk-live'));
+  assert(!text.includes('supersecret'));
+  assert(!text.includes('user@example.com'));
+  assert(text.length <= 240);
+  assert.equal(redactDiagnostic(''), 'unknown error');
 });
 
 test('null, scalar and array answers are rejected', () => {
