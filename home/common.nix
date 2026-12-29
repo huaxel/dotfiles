@@ -264,6 +264,12 @@ in
       Environment = [ "TMPDIR=${config.home.homeDirectory}/.cache/tmpdir" ];
       Restart = "always";
       RestartSec = 10;
+      # Threads capture made this daemon grow to a 5.5 GiB peak during
+      # ai-session sync/backfill (Dec 2026), which put it at the top of
+      # earlyoom's list whenever the box was under gate memory pressure.
+      # Cap it so a spike kills only this unit, not the desktop's headroom.
+      MemoryHigh = "1536M";
+      MemoryMax = "3G";
     };
     Install.WantedBy = [ "default.target" ];
   };
