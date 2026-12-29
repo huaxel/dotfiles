@@ -94,9 +94,10 @@ under `pi/agent/prompts/`, and shared config files under `pi/agent/`.
 - `pi-memory` exit summaries: automatic TUI session-exit summaries are not
   available without a session-exit hook; `/memory-summary` provides a manual
   summary into today's daily log.
-- `context-file-dedup`: ported in `local.context-extras` with a request hook
-  that deduplicates physically identical AGENTS.md sections by realpath and
-  content (Roam's built-in reader only deduplicates folders).
+- `context-file-dedup`: Pi 1.12 deduplicates context files by realpath in its
+  loader, so the TUI extension was removed. Roam's built-in reader only
+  deduplicates folders, so `local.context-extras` keeps a request hook that
+  deduplicates physically identical AGENTS.md sections by realpath and content.
 - `skills-drift`: shared-root drift is checked by `just doctor-skills`
   (`scripts/check_skills.py --local`), not a runtime prompt; app-managed skills
   (`dawn`, `hex`) and local override symlinks are expected.

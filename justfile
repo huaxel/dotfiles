@@ -365,7 +365,6 @@ test-pi-extensions:
         echo "  ⚠️  no Pi agent installed — skipping pi package tests"
         exit 0
     fi
-    node --test pi/agent/extensions/context-file-dedup.test.mjs
     node --test pi/agent/extensions/image-offload.test.mjs
     node pi/agent/extensions/git-interceptor.test.mjs
     node pi/agent/extensions/cache-guard.test.mjs

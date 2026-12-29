@@ -8,10 +8,10 @@ type MessageLike = {
 const PROJECT_INSTRUCTIONS = /^<project_instructions path="([^"]+)">\n([\s\S]*)\n<\/project_instructions>$/;
 
 /**
- * Remove physically identical AGENTS.md prompt sections reached through different paths, matching the TUI
- * context-file-dedup extension: dedupe by realpath + exact content, keeping the first in prompt order.
- * Pi Roam renders each AGENTS.md file as its own system section patch. This runs before each request and never
- * mutates the stored transcript.
+ * Remove physically identical AGENTS.md prompt sections reached through different paths: dedupe by realpath +
+ * exact content, keeping the first in prompt order. Pi Roam renders each AGENTS.md file as its own system section
+ * patch and its reader only deduplicates folders, so this runs before each request and never mutates the stored
+ * transcript.
  */
 export function dedupProjectInstructions<T extends MessageLike>(messages: readonly T[]): readonly T[] {
 	const effective = new Map<string, string>();
