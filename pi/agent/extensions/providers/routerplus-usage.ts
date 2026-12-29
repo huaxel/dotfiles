@@ -37,6 +37,7 @@
  *   /routerplus-usage   show the current balance, pass usage and rate limits
  */
 import { readFileSync } from "node:fs";
+import { homedir } from "node:os";
 import { join } from "node:path";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
