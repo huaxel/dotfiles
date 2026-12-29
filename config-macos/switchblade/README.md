@@ -14,6 +14,8 @@ store symlinks — Switchblade skips symlinked extension folders).
 | Writing Assistant (rewrite actions) | `extensions/writing/switchblade.toml` (OpenCode AI prompts, paste-back) |
 | Local Search `ask` | `scripts/ask-docs.sh` Script Command (plain-text answer, copied on finish) |
 | Shimmering Obsidian search | `scripts/obsidian-search.sh` Script Command (opens `obsidian://search` for the `JBM` vault) |
+| App Launchers Chrome tabs | Built-in Browser Tabs command (`cmd:tabs`) |
+| System Settings Explorer | `scripts/settings-pane.sh` opens the best-matching pane directly (vendored MIT catalog in `helpers/explore-settings.zsh`); browsing the grid stays in Alfred |
 | AirPods Connector | Built-in Bluetooth view (`switchblade --mode bluetooth`) |
 | Color Picker | Built-in Color Inspector / `oklch(...)` answers |
 
@@ -22,9 +24,8 @@ store symlinks — Switchblade skips symlinked extension folders).
 - **Local Search `docs`/`photos`/`sdoc`/`mail`**: Alfred Script Filter lists with
   per-row actions. Switchblade has no script-filter API, plugins cannot exec
   local programs or read files, and `file://` opens are blocked.
-- **App Launchers Chrome tab switcher** (`chrome-tabs.sh` / `activate-chrome-tab.sh`):
-  dynamic script-filter list; keep in Alfred.
-- **System Settings Explorer**: large catalog workflow, no equivalent to rebuild yet.
+- **System Settings Explorer grid**: the Alfred workflow browses nested panes in a
+  grid; the Script Command only opens the top match by name.
 - **Shimmering Obsidian** full vault search/new-note/link commands: only the search
   URI shortcut is ported.
 - **Share with AirDrop** and the Writing Assistant autocorrect/synonym helpers.

@@ -49,7 +49,7 @@
     run mkdir -p "$sb_cfg/extensions/launchers" "$sb_cfg/extensions/writing" "$sb_cfg/helpers" "$sb_cfg/scripts"
     run install -m 0644 ${../config-macos/switchblade/extensions/launchers/switchblade.toml} "$sb_cfg/extensions/launchers/switchblade.toml"
     run install -m 0644 ${../config-macos/switchblade/extensions/writing/switchblade.toml} "$sb_cfg/extensions/writing/switchblade.toml"
-    for helper in ${../config-macos/switchblade/helpers}/*.sh; do
+    for helper in ${../config-macos/switchblade/helpers}/*; do
       run install -m 0755 "$helper" "$sb_cfg/helpers/$(basename "$helper")"
     done
     for script in ${../config-macos/switchblade/scripts}/*.sh; do
