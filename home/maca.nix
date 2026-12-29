@@ -40,6 +40,23 @@
 
   home.file.".config/llama.cpp/models-macbook.ini".source = ../config/llama.cpp/models-macbook.ini;
 
+  # Switchblade skips symlinked extension directories and reads a flat scripts
+  # folder, so copy the repo-owned packs, helpers, and Script Commands into
+  # ~/.config/switchblade as real files. Runtime user state (overrides.tsv,
+  # quicklinks.tsv, settings) stays untouched.
+  home.activation.switchbladeConfig = lib.hm.dag.entryAfter [ "writeBoundary" ] ''
+    sb_cfg="${config.home.homeDirectory}/.config/switchblade"
+    run mkdir -p "$sb_cfg/extensions/launchers" "$sb_cfg/extensions/writing" "$sb_cfg/helpers" "$sb_cfg/scripts"
+    run install -m 0644 ${../config-macos/switchblade/extensions/launchers/switchblade.toml} "$sb_cfg/extensions/launchers/switchblade.toml"
+    run install -m 0644 ${../config-macos/switchblade/extensions/writing/switchblade.toml} "$sb_cfg/extensions/writing/switchblade.toml"
+    for helper in ${../config-macos/switchblade/helpers}/*.sh; do
+      run install -m 0755 "$helper" "$sb_cfg/helpers/$(basename "$helper")"
+    done
+    for script in ${../config-macos/switchblade/scripts}/*.sh; do
+      run install -m 0755 "$script" "$sb_cfg/scripts/$(basename "$script")"
+    done
+  '';
+
   # stateVersion 24.11 defaults to symlinking apps into
   # ~/Applications/Home Manager Apps, which Spotlight/Launchpad/Alfred do not
   # index (the links point into the unindexed /nix volume). Copy real bundles

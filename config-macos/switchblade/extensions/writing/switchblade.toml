@@ -1,0 +1,41 @@
+# Writing commands: selection-driven AI prompts over the OpenCode server
+# (same backend Ask AI uses). Replacement of the Alfred Writing Assistant
+# workflow's Apple Intelligence rewrite actions; the autocorrect/synonym
+# fix-word helpers stay in Alfred for now.
+schema = 1
+slug = "writing"
+title = "Writing"
+icon = "textformat"
+tint = "teal"
+
+[[commands]]
+name = "polish"
+title = "Polish Text"
+icon = "wand.and.stars"
+mode = "paste"
+input = "selection"
+prompt = "Polish this text for clarity, grammar and tone. Reply with only the revised text.\n\n{selection}"
+
+[[commands]]
+name = "concise"
+title = "Make Concise"
+icon = "minus.circle"
+mode = "paste"
+input = "selection"
+prompt = "Rewrite this text to be more concise without losing meaning. Reply with only the revised text.\n\n{selection}"
+
+[[commands]]
+name = "friendly"
+title = "Make Friendly"
+icon = "face.smiling"
+mode = "paste"
+input = "selection"
+prompt = "Rewrite this text in a warm, friendly tone. Reply with only the revised text.\n\n{selection}"
+
+[[commands]]
+name = "summarize"
+title = "Summarize"
+icon = "list.bullet"
+mode = "result"
+input = "selection"
+prompt = "Summarize this text in a few clear bullet points. Reply with only the summary.\n\n{selection}"

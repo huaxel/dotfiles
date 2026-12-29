@@ -1,0 +1,43 @@
+# Switchblade (macOS)
+
+Prototype Switchblade configuration ported from the Alfred workflows. Switchblade
+is not packaged in nixpkgs and self-updates; install the signed macOS arm64
+archive from <https://anoma.ly/switchblade/> into `~/Applications/Switchblade.app`.
+Home Manager copies these files into `~/.config/switchblade` (real files, not
+store symlinks — Switchblade skips symlinked extension folders).
+
+## What is ported
+
+| Alfred workflow | Switchblade replacement |
+| --- | --- |
+| App Launchers (`g`, `ch`, `oa`, `ai`) | `extensions/launchers/switchblade.toml` + `helpers/launch-*.sh` |
+| Writing Assistant (rewrite actions) | `extensions/writing/switchblade.toml` (OpenCode AI prompts, paste-back) |
+| Local Search `ask` | `scripts/ask-docs.sh` Script Command (plain-text answer, copied on finish) |
+| Shimmering Obsidian search | `scripts/obsidian-search.sh` Script Command (opens `obsidian://search` for the `JBM` vault) |
+| AirPods Connector | Built-in Bluetooth view (`switchblade --mode bluetooth`) |
+| Color Picker | Built-in Color Inspector / `oklch(...)` answers |
+
+## What stays in Alfred
+
+- **Local Search `docs`/`photos`/`sdoc`/`mail`**: Alfred Script Filter lists with
+  per-row actions. Switchblade has no script-filter API, plugins cannot exec
+  local programs or read files, and `file://` opens are blocked.
+- **App Launchers Chrome tab switcher** (`chrome-tabs.sh` / `activate-chrome-tab.sh`):
+  dynamic script-filter list; keep in Alfred.
+- **System Settings Explorer**: large catalog workflow, no equivalent to rebuild yet.
+- **Shimmering Obsidian** full vault search/new-note/link commands: only the search
+  URI shortcut is ported.
+- **Share with AirDrop** and the Writing Assistant autocorrect/synonym helpers.
+
+## Validate
+
+```sh
+SB="$HOME/Applications/Switchblade.app/Contents/MacOS/Switchblade"
+"$SB" ext validate config-macos/switchblade/extensions/launchers
+"$SB" ext validate config-macos/switchblade/extensions/writing
+```
+
+`scripts/ask-docs.sh` expects the local qmd (`127.0.0.1:8199`) and llama.cpp
+(`127.0.0.1:8000`) services used by `~/projects/doc-index/ask.py`. Writing
+commands use the OpenCode server default model (or set `model` per command).
+`launch-ghostty.sh` expects Ghostty at `/Applications/Ghostty.app`.

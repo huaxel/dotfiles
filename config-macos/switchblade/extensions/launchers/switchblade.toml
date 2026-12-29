@@ -1,0 +1,47 @@
+# App Launchers: parity with the Alfred "App Launchers" workflow keywords
+# (g, ch, oa, ai). Commands live under ~/.config/switchblade/helpers, copied by
+# the Home Manager activation because Switchblade reads real files, not
+# store symlinks.
+schema = 1
+slug = "launchers"
+title = "App Launchers"
+icon = "app.badge"
+tint = "blue"
+
+[[commands]]
+name = "ghostty"
+title = "Ghostty"
+keyword = "g"
+icon = "terminal"
+argv = ["/Users/juanbenjumea/.config/switchblade/helpers/launch-ghostty.sh", "{arg}"]
+
+[[commands.arguments]]
+name = "arg"
+placeholder = "Directory to open"
+optional = true
+
+[[commands]]
+name = "chrome"
+title = "Google Chrome"
+keyword = "ch"
+icon = "globe"
+argv = ["/Users/juanbenjumea/.config/switchblade/helpers/launch-chrome.sh", "{arg}"]
+
+[[commands.arguments]]
+name = "arg"
+placeholder = "URL to open"
+optional = true
+
+[[commands]]
+name = "obsidian"
+title = "Obsidian"
+keyword = "oa"
+icon = "book"
+argv = ["/Users/juanbenjumea/.config/switchblade/helpers/launch-obsidian.sh"]
+
+[[commands]]
+name = "chatgpt"
+title = "ChatGPT"
+keyword = "ai"
+icon = "bubble.left"
+argv = ["/Users/juanbenjumea/.config/switchblade/helpers/launch-chatgpt.sh"]

@@ -24,7 +24,9 @@ Keep deployment paths stable; organize new material under the matching area belo
   Exception: `config/ci/` is repo-consumed tooling (runner setup + workflow
   template invoked by justfile), not a deployed `~/.config/ci`.
 - `config-linux/` — Linux-only Wayland, launcher, inference, and XKB configuration.
-- `config-macos/` — macOS-only configuration.
+- `config-macos/` — macOS-only configuration (Rex, OmniWM, the Alfred
+  workflow snapshot under `alfred/`, and Switchblade proto packs under
+  `switchblade/`).
 - Windows roots (`powershell/`, `windows-terminal/`, `autohotkey/`,
   `flow-launcher/`, `config-windows/`) — Windows-specific application files,
   including the LeopardWM scrolling-tiler profile.
