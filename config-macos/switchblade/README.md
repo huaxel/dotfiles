@@ -16,7 +16,7 @@ store symlinks — Switchblade skips symlinked extension folders).
 | Local Search `docs`/`sdoc`/`photos`/`mail` | `scripts/find-*.sh` Script Commands open the top existing hit directly (no result list) |
 | Shimmering Obsidian | `scripts/obsidian-search.sh`, `obsidian-daily.sh`, `obsidian-new-note.sh`, `obsidian-open-note.sh`, `obsidian-tag-search.sh` open the matching `obsidian://` URI for the `JBM` vault |
 | App Launchers Chrome tabs | Built-in Browser Tabs command (`cmd:tabs`) |
-| System Settings Explorer | `scripts/settings-pane.sh` opens the best-matching pane directly (vendored MIT catalog in `helpers/explore-settings.zsh`); browsing the grid stays in Alfred |
+| System Settings Explorer | Built-in Settings search (`settings_pane` rows open the matching pane directly, e.g. `wifi`, `touch id`); browsing the grid stays in Alfred |
 | AirPods Connector | Built-in Bluetooth view (`switchblade --mode bluetooth`) |
 | Color Picker | Built-in Color Inspector / `oklch(...)` answers |
 
@@ -27,8 +27,8 @@ store symlinks — Switchblade skips symlinked extension folders).
   other rows still requires Alfred. Switchblade has no script-filter API,
   plugins cannot exec local programs or read files, and `file://` opens are
   blocked.
-- **System Settings Explorer grid**: the Alfred workflow browses nested panes in a
-  grid; the Script Command only opens the top match by name.
+- **System Settings Explorer grid**: Switchblade's built-in Settings search
+  opens the matching pane directly; the Alfred grid stays for browsing.
 - **Shimmering Obsidian** remaining commands (bookmarks, recent files, attachments,
   copy-link, vault backup/settings, workspaces): only the vault search, daily note,
   new note, open note, and tag search URI shortcuts are ported.
