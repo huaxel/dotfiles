@@ -72,5 +72,9 @@
     NIXOS_OZONE_WL = "1";
     # Electron/GTK picks the Wayland backend from this on niri.
     ELECTRON_OZONE_PLATFORM_HINT = "auto";
+    # uv-managed Python (e.g. google-colab-cli) uses OpenSSL's default verify
+    # paths, but NixOS has no hashed /etc/ssl/certs directory; point stdlib
+    # ssl/urllib at the system bundle so HTTPS checks pass.
+    SSL_CERT_FILE = "/etc/ssl/certs/ca-certificates.crt";
   };
 }

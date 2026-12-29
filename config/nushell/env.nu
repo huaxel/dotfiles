@@ -25,6 +25,11 @@ $env.PI_CODING_AGENT_DIR = ($env.PI_CODING_AGENT_DIR? | default ($env.HOME | pat
 $env.PI_CODING_AGENT_SESSION_DIR = ($env.PI_CODING_AGENT_SESSION_DIR? | default ($env.PI_CODING_AGENT_DIR | path join "sessions"))
 $env.PRIME_AGENT_CODING_AGENT_DIR = ($env.HOME | path join "prime-agent/agent")
 $env.BUN_INSTALL = ($env.HOME | path join ".bun")
+# Nushell does not source POSIX session-variable scripts, and uv-managed Python
+# (e.g. google-colab-cli) cannot verify HTTPS on NixOS without a CA bundle file.
+if $nu.os-info.name != "windows" and ("/etc/ssl/certs/ca-certificates.crt" | path exists) {
+    $env.SSL_CERT_FILE = ($env.SSL_CERT_FILE? | default "/etc/ssl/certs/ca-certificates.crt")
+}
 
 # fzf defaults stay in Nushell because they require quoting.
 $env.FZF_DEFAULT_OPTS = "--height 40% --layout=reverse --border --preview 'bat --color=always --style=numbers --line-range=:500 {}' --preview-window=right:60%"
