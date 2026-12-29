@@ -175,7 +175,7 @@ in
       UMask = "0077";
       ExecStart = "${pkgs.bash}/bin/bash ${../../scripts/backup-atuin.sh}";
       Environment = [
-        "PATH=${lib.makeBinPath [ pkgs.sqlite pkgs.gzip pkgs.openssh pkgs.coreutils ]}"
+        "PATH=${lib.makeBinPath [ pkgs.sqlite pkgs.gzip pkgs.openssh pkgs.coreutils pkgs.gawk ]}"
       ];
       ProtectSystem = "strict";
       ProtectHome = "read-only";

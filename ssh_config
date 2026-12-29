@@ -29,6 +29,8 @@ Host acer
     User juan
 
 Host leno
+    HostName lenovo-lola.bonobo-fort.ts.net
+    HostKeyAlias lenovo-lola
     User juan
 
 Host github.com
