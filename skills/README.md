@@ -44,7 +44,7 @@ Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
 - **audit:** run six read-only lenses over a whole project (engineering, stupid choices, state machines, ontology, design system, user journeys) and return one ranked report. Naming a lens runs only that one. Also writes, reviews, executes, and reconciles plans for another agent.
 - **commit:** split work into a coherent stack of reviewable commits with focused checks and plain-language Mitchell-style messages. Invoke explicitly as `/skill:commit`.
 - **skill-diet:** slim or correct a skill using frozen old/new/no-skill comparisons; never launch evaluations merely because a skill was edited.
-- **prose:** `edit` (default) tightens a draft in its own voice; `strict` applies the sentence-level plain-language contract.
+- **prose:** `edit` (default) tightens a draft in its own voice; `strict` applies the sentence-level plain-language contract; `voice` drafts or revises in Juan's voice for a given recipient and language.
 - **show-me:** explain the current topic visually with small diagrams and sketches.
 
 Anything not listed here is either a Pi-only workflow under `pi/agent/skills/`, a project-scoped skill in a repository's `.agents/skills/`, or vendor material under `synced/`. Authoring a new skill uses `synced/.../skill-creator`; slimming an existing one uses `skill-diet`.
@@ -84,6 +84,7 @@ Adjacent skills became modes of one callable skill. Procedures, evals, attributi
 | `property-based-testing`, `mutation-testing`, `create-verification-skill` | `testing-audit` `property`, `mutation`, `verify` |
 | `stupid-check`, `state-machine-audit`, `ontology-audit`, `design-system-audit`, `journey-audit` | `audit` `stupid`, `states`, `ontology`, `design-system`, `journey` |
 | `unslop`, `natural-prose` | `prose` `edit`, `strict` |
+| `juan-tone-of-voice` | `prose` `voice` |
 | `deepen-task`, `reframe` | `improve` |
 | former `improve` (codebase audit and plans) | `audit` engineering lens and [plans](audit/references/plans.md) |
 | `prove-it` | one line in the shared `AGENTS.md`; [evidence design](testing-audit/references/evidence.md) and its evals moved to `testing-audit` |
