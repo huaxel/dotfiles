@@ -26,7 +26,7 @@ Auto-routed (the model may load these on its own):
 
 - **code-review:** grade findings by evidence and report a verdict without editing; modes for normal, adversarial, blast-radius, and simplify reviews.
 - **be-ambitious:** reconsider the goal and discover what this could become, or push one research idea past the edge of what is known; for ambition, investigations, and experiment loops.
-- **agent-defaults:** improve architecture and checks so agents naturally do the right thing; diagnose repeated agent mistakes from bounded session evidence.
+- **reflect:** investigate an agent error or repeated correction (this or past sessions) and work out the smallest control change — tool default, design, check, rule, skill, or memory — that would have prevented it; read-only by default. The layering thesis itself is one line in the shared `AGENTS.md`.
 - **testing-audit:** one testing entry point with modes `audit` (default), `property`, `mutation`, `rewrite`, and `verify`. Auto-routed because `property-based-testing`, now its `property` mode, was loaded by the model in 25 sessions in the 90 days before the merge and never by slash command. Mutation campaigns still need an explicit request, enforced in its instructions.
 - **improve:** make the task at hand better within its goal: name the problem in expert terms, strengthen the method, carry it through. Works from the current conversation when called with no argument.
 - **worktrees:** isolate tasks with Worktrunk and optionally launch a program or agent in a Rex tab or pane at the verified checkout. Use the existing Rex skill for terminal-only tasks.
@@ -90,7 +90,7 @@ Adjacent skills became modes of one callable skill. Procedures, evals, attributi
 | `theory-of-mind` | one line in the shared `AGENTS.md` |
 | `research-depth` | `be-ambitious` “Commit to one idea” and “Push it” sections |
 | `architect` | `improve` [interfaces](improve/references/interfaces.md) |
-| `reflect` | `agent-defaults` repeated-mistake diagnosis section |
+| `agent-defaults` | `reflect` — investigation of a current or past error first; choosing the control (design, type, check, rule, skill, memory) is the routing step |
 
 `improve` now means the task at hand and `audit` means the whole project. The split follows use: `deepen-task` was invoked almost always mid-conversation and without an argument. `improve` is auto-routed, as `deepen-task` was. Bootstrap and Home Manager add links but do not remove old ones, so other machines keep dangling links for the former names until they are deleted; `just doctor-skills` lists them.
 

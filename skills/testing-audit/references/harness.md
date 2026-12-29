@@ -55,4 +55,4 @@ When the rewrite fails for a structural reason — inaccessible icon-only contro
 - For real invariants and generators, use the `property` mode (`references/property.md`); do not add properties just to reduce example count.
 - For mutation execution and survivor classification, use the `mutation` mode (`references/mutation.md` and `references/mutation-results.md`); the audit does not authorize a campaign.
 - For evidence standards and claims about what a check proves, follow [evidence design](evidence.md).
-- For turning repeated corrections into deterministic checks, follow `agent-defaults`.
+- For turning repeated corrections into deterministic checks, start from `reflect`.

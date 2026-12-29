@@ -7,6 +7,6 @@
 - Mutation mode: adapted from [trailofbits/skills — mutation-testing](https://github.com/trailofbits/skills/blob/711af095215ad4ecde5b90cd1d0124b3f1c4ca9e/plugins/mutation-testing/skills/mutation-testing/SKILL.md), same revision. Attribution: Trail of Bits. License CC-BY-SA-4.0; same license text. Mutation execution stays explicit-only and isolated from shared work; timeout/build failures and equivalence are reported separately.
 - Verify mode: locally authored `create-verification-skill`, folded here so the testing cluster has one callable entry point. It generates a project-local `verify-<app>` skill instead of carrying a second catalog skill.
 - Evidence design: moved from the former `prove-it` skill; see [its source notes](references/evidence-upstream.md).
-- Cross-reference: the separate `agent-defaults` skill covers deterministic enforcement outside testing.
+- Cross-reference: the separate `reflect` skill covers investigating repeated corrections and deterministic enforcement outside testing.
 
 No upstream scripts, hook definitions, model routing, PR automation, or tool packages were installed or required. This bundle is a local workflow, not an endorsement of Fin's stack or a verification that the described techniques produce the same results elsewhere. Installation checks validate structure and references, not behavioral effectiveness or mutation-engine correctness.
