@@ -13,6 +13,7 @@ store symlinks — Switchblade skips symlinked extension folders).
 | App Launchers (`g`, `ch`, `oa`, `ai`) | `extensions/launchers/switchblade.toml` + `helpers/launch-*.sh` |
 | Writing Assistant (rewrite actions) | `extensions/writing/switchblade.toml` (OpenCode AI prompts, paste-back) |
 | Local Search `ask` | `scripts/ask-docs.sh` Script Command (plain-text answer, copied on finish) |
+| Local Search `docs`/`sdoc`/`photos`/`mail` | `scripts/find-*.sh` Script Commands open the top existing hit directly (no result list) |
 | Shimmering Obsidian search | `scripts/obsidian-search.sh` Script Command (opens `obsidian://search` for the `JBM` vault) |
 | App Launchers Chrome tabs | Built-in Browser Tabs command (`cmd:tabs`) |
 | System Settings Explorer | `scripts/settings-pane.sh` opens the best-matching pane directly (vendored MIT catalog in `helpers/explore-settings.zsh`); browsing the grid stays in Alfred |
@@ -21,9 +22,11 @@ store symlinks — Switchblade skips symlinked extension folders).
 
 ## What stays in Alfred
 
-- **Local Search `docs`/`photos`/`sdoc`/`mail`**: Alfred Script Filter lists with
-  per-row actions. Switchblade has no script-filter API, plugins cannot exec
-  local programs or read files, and `file://` opens are blocked.
+- **Local Search result lists**: `find-docs.sh`, `find-sdoc.sh`, `find-photos.sh`,
+  and `find-mail.sh` open the first existing hit directly; choosing among the
+  other rows still requires Alfred. Switchblade has no script-filter API,
+  plugins cannot exec local programs or read files, and `file://` opens are
+  blocked.
 - **System Settings Explorer grid**: the Alfred workflow browses nested panes in a
   grid; the Script Command only opens the top match by name.
 - **Shimmering Obsidian** full vault search/new-note/link commands: only the search
