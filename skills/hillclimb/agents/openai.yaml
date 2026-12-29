@@ -1,0 +1,5 @@
+interface:
+  display_name: "Hillclimb"
+  short_description: "Optimize one measurable metric through controlled experiment rounds"
+policy:
+  allow_implicit_invocation: false

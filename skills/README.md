@@ -43,6 +43,7 @@ Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
 - **branch-and-release:** triage every branch and converge to the default branch where safe; verify landings and deletions. Release only when requested.
 - **audit:** run six read-only lenses over a whole project (engineering, stupid choices, state machines, ontology, design system, user journeys) and return one ranked report. Naming a lens runs only that one. Also writes, reviews, executes, and reconciles plans for another agent.
 - **commit:** split work into a coherent stack of reviewable commits with focused checks and plain-language Mitchell-style messages. Invoke explicitly as `/skill:commit`.
+- **hillclimb:** improve one measurable metric through controlled experiment rounds with a fixed baseline, noise floor, keep-or-revert log, and stop rule; for performance, cost, latency, model serving, config tuning, or eval scores. Explicit-only because a climb is multi-round and expensive.
 - **skill-diet:** slim or correct a skill using frozen old/new/no-skill comparisons; never launch evaluations merely because a skill was edited.
 - **prose:** `edit` (default) tightens a draft in its own voice; `strict` applies the sentence-level plain-language contract; `voice` drafts or revises in Juan's voice for a given recipient and language.
 - **show-me:** explain the current topic visually with small diagrams and sketches.
