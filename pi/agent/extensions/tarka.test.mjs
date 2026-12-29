@@ -9,7 +9,7 @@ import { resolve } from "./pi-resolve-hook.mjs";
 
 registerHooks({ resolve });
 
-const tarka = await import(new URL("./tarka.ts", import.meta.url));
+const tarka = await import(new URL("./providers/tarka.ts", import.meta.url));
 
 let registered;
 tarka.default({

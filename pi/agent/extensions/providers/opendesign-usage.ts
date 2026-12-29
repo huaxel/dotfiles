@@ -20,13 +20,21 @@
  * Usage:
  *   /opendesign-usage   show the current OpenDesign quota windows
  */
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import {
+  asObject,
+  clampPercent,
+  defaultAgentDir,
+  dispatchModuleCandidates,
+  finiteNumber,
+  patchFooterUsageProviderFor,
+  safeError,
+} from "./usage-common.ts";
+
+export { dispatchModuleCandidates };
 
 export const OPENDESIGN_PROVIDER = "opendesign";
 export const OPENDESIGN_API_ORIGIN = "https://amr-api.open-design.ai/api";
@@ -56,38 +64,6 @@ export interface OpenDesignUsageOptions {
   now?: () => number;
   agentDir?: string;
   timeoutMs?: number;
-}
-
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function finiteNumber(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim()) {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return undefined;
-}
-
-function clampPercent(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(100, value));
-}
-
-function safeError(error: unknown): string {
-  if (error instanceof Error) {
-    if (error.name === "AbortError") return "timeout";
-    return error.message || error.name;
-  }
-  return String(error);
-}
-
-function defaultAgentDir(env: NodeJS.ProcessEnv = process.env): string {
-  return env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), ".pi", "agent");
 }
 
 function resolveAuthValue(value: unknown, env: NodeJS.ProcessEnv): string | undefined {
@@ -267,70 +243,22 @@ export async function fetchOpenDesignUsage(
   }
 }
 
-/** Candidate paths for the usage-fetcher module the dynamic footer imports. */
-export function dispatchModuleCandidates(env: NodeJS.ProcessEnv = process.env): string[] {
-  const agent = defaultAgentDir(env);
-  const footer = join(agent, "npm", "node_modules", "@juanbenjumea", "pi-dynamic-footer");
-  const candidates: string[] = [];
-  try {
-    const requireFromFooter = createRequire(join(footer, "package.json"));
-    candidates.push(requireFromFooter.resolve("@juanbenjumea/pi-provider-usage-fetcher/dispatch.ts"));
-  } catch {
-    // Fall through to the fixed paths below.
-  }
-  candidates.push(
-    join(
-      footer,
-      "node_modules",
-      "@juanbenjumea",
-      "pi-provider-usage-fetcher",
-      "dist",
-      "lib",
-      "provider",
-      "dispatch.js",
-    ),
-    join(
-      agent,
-      "npm",
-      "node_modules",
-      "@juanbenjumea",
-      "pi-provider-usage-fetcher",
-      "dist",
-      "lib",
-      "provider",
-      "dispatch.js",
-    ),
-  );
-  return [...new Set(candidates)].filter((path) => existsSync(path));
-}
-
 /** Register the OpenDesign fetcher in the usage-fetcher copy the footer loads. */
-export async function patchFooterUsageProvider(
+export function patchFooterUsageProvider(
   fetchImpl?: typeof fetch,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<boolean> {
-  let patched = false;
-  for (const path of dispatchModuleCandidates(env)) {
-    try {
-      const module = (await import(pathToFileURL(path).href)) as {
-        PROVIDER_MAP?: Record<string, string>;
-        PROVIDER_FETCHERS?: Record<string, (options?: unknown) => Promise<OpenDesignQuotaSnapshot | null>>;
-      };
-      if (!module.PROVIDER_MAP || !module.PROVIDER_FETCHERS) continue;
-      module.PROVIDER_MAP[OPENDESIGN_PROVIDER] = OPENDESIGN_PROVIDER;
-      module.PROVIDER_MAP["open-design"] = OPENDESIGN_PROVIDER;
-      module.PROVIDER_FETCHERS[OPENDESIGN_PROVIDER] = (options) =>
-        fetchOpenDesignUsage({
-          ...(options as OpenDesignUsageOptions | undefined),
-          fetchImpl: (options as OpenDesignUsageOptions | undefined)?.fetchImpl ?? fetchImpl,
-          env,
-        });
-      patched = true;
-    } catch {
-      // A missing or incompatible package must not break the extension.
-    }
-  }
-  return patched;
+  return patchFooterUsageProviderFor(
+    OPENDESIGN_PROVIDER,
+    (options) =>
+      fetchOpenDesignUsage({
+        ...(options as OpenDesignUsageOptions | undefined),
+        fetchImpl: (options as OpenDesignUsageOptions | undefined)?.fetchImpl ?? fetchImpl,
+        env,
+      }),
+    env,
+    ["open-design"],
+  );
 }
 
 /** One-line summary for the /opendesign-usage command. */

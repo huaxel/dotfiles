@@ -10,7 +10,7 @@ import { makeCtx, makePiHarness, tempDir } from "./pi-test-harness.mjs";
 
 registerHooks({ resolve });
 
-const usage = await import(new URL("./routerplus-usage.ts", import.meta.url));
+const usage = await import(new URL("./providers/routerplus-usage.ts", import.meta.url));
 const agentDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
 const now = Date.parse("2026-12-28T10:00:00Z");
 const isolatedEnv = {

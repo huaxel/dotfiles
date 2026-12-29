@@ -36,13 +36,21 @@
  * Usage:
  *   /routerplus-usage   show the current balance, pass usage and rate limits
  */
-import { existsSync, readFileSync } from "node:fs";
-import { homedir } from "node:os";
-import { createRequire } from "node:module";
+import { readFileSync } from "node:fs";
 import { join } from "node:path";
-import { pathToFileURL } from "node:url";
 
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import {
+  asObject,
+  clampPercent,
+  defaultAgentDir,
+  dispatchModuleCandidates,
+  finiteNumber,
+  patchFooterUsageProviderFor,
+  safeError,
+} from "./usage-common.ts";
+
+export { dispatchModuleCandidates };
 
 export const ROUTERPLUS_PROVIDER = "routerplus";
 export const ROUTERPLUS_DEFAULT_BASE_URL = "https://api.routerplus.com/v1";
@@ -125,34 +133,6 @@ let lastHeaders: RouterPlusHeaderState | undefined;
 let maxRemainingRpm = 0;
 let maxRemainingTpm = 0;
 
-function asObject(value: unknown): Record<string, unknown> | undefined {
-  return value && typeof value === "object" && !Array.isArray(value)
-    ? (value as Record<string, unknown>)
-    : undefined;
-}
-
-function finiteNumber(value: unknown): number | undefined {
-  if (typeof value === "number" && Number.isFinite(value)) return value;
-  if (typeof value === "string" && value.trim()) {
-    const parsed = Number(value);
-    if (Number.isFinite(parsed)) return parsed;
-  }
-  return undefined;
-}
-
-function clampPercent(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.max(0, Math.min(100, value));
-}
-
-function safeError(error: unknown): string {
-  if (error instanceof Error) {
-    if (error.name === "AbortError") return "timeout";
-    return error.message || error.name;
-  }
-  return String(error);
-}
-
 function headerValue(headers: Record<string, string> | undefined, name: string): string | undefined {
   if (!headers) return undefined;
   const wanted = name.toLowerCase();
@@ -222,10 +202,6 @@ export function inferPassPlan(
     return { ...plan!, allowanceUsd: allowance };
   }
   return plan!;
-}
-
-function defaultAgentDir(env: NodeJS.ProcessEnv = process.env): string {
-  return env.PI_CODING_AGENT_DIR?.trim() || join(homedir(), ".pi", "agent");
 }
 
 /** RouterPlus inference key from the environment or pi's auth store. */
@@ -687,72 +663,24 @@ export async function fetchRouterPlusUsage(
   }
 }
 
-/** Candidate paths for the usage-fetcher module the dynamic footer imports. */
-export function dispatchModuleCandidates(env: NodeJS.ProcessEnv = process.env): string[] {
-  const agent = defaultAgentDir(env);
-  const footer = join(agent, "npm", "node_modules", "@juanbenjumea", "pi-dynamic-footer");
-  const candidates: string[] = [];
-  try {
-    const requireFromFooter = createRequire(join(footer, "package.json"));
-    candidates.push(requireFromFooter.resolve("@juanbenjumea/pi-provider-usage-fetcher/dispatch.ts"));
-  } catch {
-    // Fall through to the fixed paths below.
-  }
-  candidates.push(
-    join(
-      footer,
-      "node_modules",
-      "@juanbenjumea",
-      "pi-provider-usage-fetcher",
-      "dist",
-      "lib",
-      "provider",
-      "dispatch.js",
-    ),
-    join(
-      agent,
-      "npm",
-      "node_modules",
-      "@juanbenjumea",
-      "pi-provider-usage-fetcher",
-      "dist",
-      "lib",
-      "provider",
-      "dispatch.js",
-    ),
-  );
-  return [...new Set(candidates)].filter((path) => existsSync(path));
-}
-
 /**
  * Register the RouterPlus fetcher in the usage-fetcher copy the footer loads.
  * Returns true when at least one module was patched.
  */
-export async function patchFooterUsageProvider(
+export function patchFooterUsageProvider(
   fetchImpl?: typeof fetch,
   env: NodeJS.ProcessEnv = process.env,
 ): Promise<boolean> {
-  let patched = false;
-  for (const path of dispatchModuleCandidates(env)) {
-    try {
-      const module = (await import(pathToFileURL(path).href)) as {
-        PROVIDER_MAP?: Record<string, string>;
-        PROVIDER_FETCHERS?: Record<string, (options?: unknown) => Promise<RouterPlusQuotaSnapshot>>;
-      };
-      if (!module.PROVIDER_MAP || !module.PROVIDER_FETCHERS) continue;
-      module.PROVIDER_MAP[ROUTERPLUS_PROVIDER] = ROUTERPLUS_PROVIDER;
-      module.PROVIDER_FETCHERS[ROUTERPLUS_PROVIDER] = (options) =>
-        fetchRouterPlusUsage({
-          ...(options as RouterPlusUsageOptions | undefined),
-          fetchImpl: (options as RouterPlusUsageOptions | undefined)?.fetchImpl ?? fetchImpl,
-          env,
-        });
-      patched = true;
-    } catch {
-      // A missing or incompatible package must not break the extension.
-    }
-  }
-  return patched;
+  return patchFooterUsageProviderFor(
+    ROUTERPLUS_PROVIDER,
+    (options) =>
+      fetchRouterPlusUsage({
+        ...(options as RouterPlusUsageOptions | undefined),
+        fetchImpl: (options as RouterPlusUsageOptions | undefined)?.fetchImpl ?? fetchImpl,
+        env,
+      }),
+    env,
+  );
 }
 
 /** One-line summary for the /routerplus-usage command. */

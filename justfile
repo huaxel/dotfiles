@@ -340,6 +340,15 @@ pi-sync-extensions:
         echo "  ✅ $name"
         synced=$((synced + 1))
     done
+    for d in "$src"/*/; do
+        [ -d "$d" ] || continue
+        name=$(basename "$d")
+        [ "$name" = ".pi" ] && continue
+        rm -rf "$dst/$name"
+        cp -R "$d" "$dst/$name"
+        echo "  ✅ $name/"
+        synced=$((synced + 1))
+    done
     echo "Synced $synced extensions to $dst (reload pi with /reload to pick them up)"
 
 # Test the tracked Pi extensions (pi/agent/extensions/*.test.mjs).

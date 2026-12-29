@@ -6,7 +6,7 @@ import { resolve } from "./pi-resolve-hook.mjs";
 
 registerHooks({ resolve });
 
-const routerplus = await import(new URL("./routerplus.ts", import.meta.url));
+const routerplus = await import(new URL("./providers/routerplus.ts", import.meta.url));
 
 // --- static registration / parsing -----------------------------------------
 let registered;
