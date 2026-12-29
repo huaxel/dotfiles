@@ -34,11 +34,15 @@ let
   # and snapshots acer still has. The script refuses to shrink the
   # destination and refuses a source repository that does not open. See
   # scripts/framearch-mirror.sh for the two refusals and their exit codes.
+  # The native Blood rewrite lives at dotfiles/blood/framearch_mirror; the wrapper
+  # supplies rsync/ssh/restic on PATH for its child processes.
   mirrorRepository = "${mirror}/bin/framearch-mirror";
   mirror = pkgs.writeShellApplication {
     name = "framearch-mirror";
     runtimeInputs = [ pkgs.rsync pkgs.openssh pkgs.restic ];
-    text = builtins.readFile ../../scripts/framearch-mirror.sh;
+    text = ''
+      exec ${home}/dotfiles/blood/bin/framearch-mirror "$@"
+    '';
   };
 
   backupPaths = [
