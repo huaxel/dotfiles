@@ -8,6 +8,7 @@
  * not load them a second time.
  */
 import type { ExtensionAPI } from "@earendil-works/pi-coding-agent";
+import opendesignProvider from "./providers/opendesign/index.ts";
 import opendesignUsage from "./providers/opendesign-usage.ts";
 import routerplusProvider from "./providers/routerplus.ts";
 import routerplusUsage from "./providers/routerplus-usage.ts";
@@ -16,6 +17,7 @@ import tarkaProvider from "./providers/tarka.ts";
 export default async function providers(pi: ExtensionAPI): Promise<void> {
   tarkaProvider(pi);
   routerplusProvider(pi);
+  await opendesignProvider(pi);
   await routerplusUsage(pi);
   await opendesignUsage(pi);
 }

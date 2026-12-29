@@ -385,6 +385,7 @@ test-pi-extensions:
     node pi/agent/extensions/routerplus.test.mjs
     node pi/agent/extensions/routerplus-usage.test.mjs
     node pi/agent/extensions/opendesign-usage.test.mjs
+    node --import ./scripts/tests/register-pi-resolver.mjs --test scripts/tests/opendesign-provider/*.test.ts
     # The todo tool ships from the GitHub-managed Pi package; run its suite when synced.
     if [ -f "pi/agent/git/github.com/huaxel/pi-todos/todos.test.mjs" ]; then node --import ./scripts/tests/register-pi-resolver.mjs "pi/agent/git/github.com/huaxel/pi-todos/todos.test.mjs"; else echo "  ⚠️  pi-todos package not synced — skipping its tests (run pi update --extensions)"; fi
 
