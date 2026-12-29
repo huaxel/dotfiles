@@ -90,7 +90,7 @@ read-only store or whose code identity must stay stable
 (`google-chrome`, `discord`, `vscode`, `obsidian`, `zed`, `obs`, `steam`,
 `chatgpt`, `iina`, `vlc`, `transmission`, `codexbar`); and apps nixpkgs tracks
 too slowly or not at all (`itsycal`,
-`hex`, `whatsapp`, `iptvnator`, `alfred`,
+`hex`, `whatsapp`, `iptvnator`,
 `amp@beta`, `minecraft`, `llama-app`, `pearcleaner`,
 `scrawl`). App Store apps (Amphetamine, Connective Plugin, Flow, IPTV Expert, MyWhoosh Indoor Cycling App, OneDrive, Xcode) are installed by nix-darwin `programs.mas` using Nix-owned `mas` rather than Homebrew, though their receipts still require an App Store sign-in. Patching or re-signing a bundle also changes its code
 identity, which resets the Accessibility and Screen Recording grants macOS keys
