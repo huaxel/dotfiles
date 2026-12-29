@@ -9,4 +9,4 @@ set -euo pipefail
 query="${SWITCHBLADE_ARG:-}"
 [ -n "$query" ] || exit 1
 encoded="$(/usr/bin/python3 -c 'import sys, urllib.parse; print(urllib.parse.quote(sys.argv[1]))' "$query")"
-exec /usr/bin/open "obsidian://search?vault=JBM&query=$encoded"
+exec open "obsidian://search?vault=JBM&query=$encoded"

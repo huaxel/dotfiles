@@ -14,7 +14,7 @@ store symlinks — Switchblade skips symlinked extension folders).
 | Writing Assistant (rewrite actions) | `extensions/writing/switchblade.toml` (OpenCode AI prompts, paste-back) |
 | Local Search `ask` | `scripts/ask-docs.sh` Script Command (plain-text answer, copied on finish) |
 | Local Search `docs`/`sdoc`/`photos`/`mail` | `scripts/find-*.sh` Script Commands open the top existing hit directly (no result list) |
-| Shimmering Obsidian search | `scripts/obsidian-search.sh` Script Command (opens `obsidian://search` for the `JBM` vault) |
+| Shimmering Obsidian | `scripts/obsidian-search.sh`, `obsidian-daily.sh`, `obsidian-new-note.sh`, `obsidian-open-note.sh`, `obsidian-tag-search.sh` open the matching `obsidian://` URI for the `JBM` vault |
 | App Launchers Chrome tabs | Built-in Browser Tabs command (`cmd:tabs`) |
 | System Settings Explorer | `scripts/settings-pane.sh` opens the best-matching pane directly (vendored MIT catalog in `helpers/explore-settings.zsh`); browsing the grid stays in Alfred |
 | AirPods Connector | Built-in Bluetooth view (`switchblade --mode bluetooth`) |
@@ -29,8 +29,9 @@ store symlinks — Switchblade skips symlinked extension folders).
   blocked.
 - **System Settings Explorer grid**: the Alfred workflow browses nested panes in a
   grid; the Script Command only opens the top match by name.
-- **Shimmering Obsidian** full vault search/new-note/link commands: only the search
-  URI shortcut is ported.
+- **Shimmering Obsidian** remaining commands (bookmarks, recent files, attachments,
+  copy-link, vault backup/settings, workspaces): only the vault search, daily note,
+  new note, open note, and tag search URI shortcuts are ported.
 - **Share with AirDrop** and the Writing Assistant autocorrect/synonym helpers.
 
 ## Validate
