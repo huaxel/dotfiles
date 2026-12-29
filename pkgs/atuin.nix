@@ -11,8 +11,14 @@
 #    rejected with 413 while `max_record_size` advertises 1 GiB. The patch adds a
 #    `max_request_size` setting (default 64 MiB) and applies it as a
 #    `DefaultBodyLimit` layer.
+#  - Pruning old ai-session records leaves holes in each host/tag idx series.
+#    Stock sync_download scans holes one by one with `first_gap`, which is
+#    quadratic on a sparse series (a 1.3M-hole prune pinned the daemon in sync
+#    for hours), and fresh clients guess missing indices. The patch downloads
+#    only records after the local tail and walks server-existing records page by
+#    page (`stream_from`).
 #
-# Both apply cleanly to the 18.28.0 tag. Once a release carries them, delete this
+# All apply cleanly to the 18.28.0 tag. Once a release carries them, delete this
 # file and refer to pkgs.atuin again.
 { atuin }:
 
@@ -20,5 +26,6 @@ atuin.overrideAttrs (old: {
   patches = (old.patches or [ ]) ++ [
     ./atuin-4917-threads-pool.patch
     ./atuin-max-request-size.patch
+    ./atuin-sparse-sync.patch
   ];
 })

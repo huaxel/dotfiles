@@ -1,0 +1,193 @@
+--- a/crates/atuin-client/src/api_client.rs
++++ b/crates/atuin-client/src/api_client.rs
+@@ -1,4 +1,5 @@
+ use std::collections::HashMap;
++use std::num::NonZeroU64;
+ use std::ops::Range;
+ use std::sync::Arc;
+ use std::time::Duration;
+@@ -386,6 +387,33 @@
+         }
+     }
+ 
++    /// Stream the series' existing records from `start` onward, advancing past any gaps.
++    ///
++    /// Unlike [`Self::stream`], this walks only records the server actually holds: each request
++    /// starts at the last record returned plus one, so a sparse series still fetches every record
++    /// without guessing missing indices or re-requesting the holes between them.
++    pub fn stream_from(
++        self,
++        start: RecordIdx,
++        page_size: NonZeroU64,
++    ) -> impl Stream<Item = Result<Vec<Record<EncryptedData>>>> + 'static {
++        try_stream! {
++            let mut cursor = start;
++            loop {
++                let page = self.page(cursor..cursor + page_size.get()).await?;
++                let Some(last) = page.last() else {
++                    break;
++                };
++                let next = last.idx + 1;
++                yield page;
++                if next <= cursor {
++                    break;
++                }
++                cursor = next;
++            }
++        }
++    }
++
+     /// Stream the record pages the `chunks` plan covers for this series.
+     ///
+     /// The plan lets us prefetch several pages in parallel at predictable offsets; if the server
+--- a/crates/atuin-client/src/record/sync/mod.rs
++++ b/crates/atuin-client/src/record/sync/mod.rs
+@@ -218,29 +218,36 @@
+         key: &paseto_v4::Key,
+         remote_index: &RecordStatus,
+     ) -> Option<SyncError> {
+-        let sample = remote_index
+-            .hosts
+-            .iter()
+-            .flat_map(|(host, tags)| {
+-                tags.keys().map(move |tag| RecordSeriesKey::new(*host, tag.clone()))
+-            })
+-            // Plaintext series (packfile manifests) would fail decryption with any key, so they
+-            // can't be used to check whether the local key matches the remote.
+-            .find(|series| !series.tag.is_plaintext());
+-
+-        let series = sample?;
+-
+-        let record = match self.client.records(&series).first_from(0).await {
+-            Ok(Some(record)) => record,
+-            Ok(None) => return None,
+-            Err(e) => {
+-                return Some(SyncError::RemoteRequestError {
+-                    msg: format!("{e:#}"),
+-                });
++        // A series can start with a record encrypted under another key (legacy/hand-synced
++        // records), so one unreadable sample does not prove the key is wrong. Check every
++        // non-plaintext series' first record and accept the key if any of them decrypts.
++        let mut saw_record = false;
++        for (host, tags) in &remote_index.hosts {
++            for tag in tags.keys() {
++                let series = RecordSeriesKey::new(*host, tag.clone());
++                // Plaintext series (packfile manifests) would fail decryption with any key, so
++                // they can't be used to check whether the local key matches the remote.
++                if series.tag.is_plaintext() {
++                    continue;
++                }
++
++                let record = match self.client.records(&series).first_from(0).await {
++                    Ok(Some(record)) => record,
++                    Ok(None) => continue,
++                    Err(e) => {
++                        return Some(SyncError::RemoteRequestError {
++                            msg: format!("{e:#}"),
++                        });
++                    }
++                };
++                saw_record = true;
++                if record.decrypt(key).is_ok() {
++                    return None;
++                }
+             }
+-        };
++        }
+ 
+-        record.decrypt(key).err().map(|_| SyncError::WrongKey)
++        if saw_record { Some(SyncError::WrongKey) } else { None }
+     }
+ 
+     /// Fetch the remote's record status index.
+@@ -458,21 +465,13 @@
+         series: &RecordSeriesKey,
+         remote: RecordIdx,
+     ) -> Result<Vec<RecordId>, SyncError> {
+-        let page_size = self.session.get_page_size().await.get();
++        let page_size = self.session.get_page_size().await;
+         let store = &self.session.store;
+-        // Scan the database to find the first missing local index, rather than assuming it's one
+-        // more than the highest local index. A prior packfile op for this host may have expanded a
+-        // pack whose history landed ABOVE a still-missing index; keying off the highest index would
+-        // never fetch the hole before it. Start from the actual missing index; records already
+-        // present above it will be "unnecessarily" redownloaded, but this is a no-op.
+-        let first_missing_local =
+-            store.first_gap(series, 0).await.map_err(|e| SyncError::LocalStoreError {
+-                msg: format!("{e:#}"),
+-            })?;
+ 
+-        // The latest record index we have locally. A hole below it should be rare, so we warn,
+-        // then step over any holes the server can't fill instead of re-downloading everything
+-        // above them on every sync.
++        // Records at or below the local tail are already reconciled: holes there are records
++        // both sides pruned (retention) or never held, and walking them one by one with
++        // `first_gap` makes a sparse series quadratic. Only records after the tail are new.
++        // An empty local series starts at 0 and walks whatever records the server holds.
+         let latest = store
+             .last(series)
+             .await
+@@ -480,20 +479,11 @@
+                 msg: format!("{e:#}"),
+             })?
+             .map(|record| record.idx);
+-
+-        let start = match latest {
+-            Some(head) if first_missing_local < head => {
+-                tracing::warn!(
+-                    "first missing record index is {first_missing_local}, but latest record is \
+-                     {head}"
+-                );
+-                // `None`: the server holds nothing from the hole up, so there is nothing to fetch.
+-                self.first_fetchable(series, first_missing_local).await?.unwrap_or(remote + 1)
+-            }
+-            _ => first_missing_local,
+-        };
+-
++        let start = latest.map_or(0, |head| head + 1);
+         let expected = (remote + 1).saturating_sub(start);
++        if expected == 0 {
++            return Ok(Vec::new());
++        }
+ 
+         userio::log::info!(
+             "sync-download-start",
+@@ -515,11 +505,35 @@
+             .progress_chars("#>-"),
+         );
+ 
+-        let chunks = (start..start + expected).chunks(page_size);
+-        let ret = self.download_pages(series, chunks, &pb).await?;
++        let mut ret = Vec::new();
++        let mut progress = 0u64;
++        let mut pages = self.session.client.records(series).stream_from(start, page_size);
++        futures::pin_mut!(pages);
++        while let Some(page) = pages.next().await {
++            let page = page.map_err(|e| SyncError::RemoteRequestError {
++                msg: format!("{e:#}"),
++            })?;
++            let page: Vec<_> = page.into_iter().take_while(|r| r.idx <= remote).collect();
++            if page.is_empty() {
++                break;
++            }
++            if series.tag == RecordTag::Packfile {
++                ret.extend(self.expand_manifests(&page).await?);
++            }
++            store.push_batch(page.iter()).await.map_err(|e| {
++                SyncError::LocalStoreError {
++                    msg: format!("{e:#}"),
++                }
++            })?;
++            ret.extend(page.iter().map(|r| r.id));
++            progress += u64::conv(page.len());
++            pb.set_position(progress);
++            if page.last().is_some_and(|r| r.idx >= remote) {
++                break;
++            }
++        }
+ 
+         pb.finish_with_message("Downloaded records");
+-
+         Ok(ret)
+     }
+ 
