@@ -98,18 +98,35 @@
 
       # Minimal server-user profiles intentionally avoid the workstation
       # common module, its secrets, activation hooks, and developer toolchain.
-      mkMinimalServerHome = { system, profile }:
+      mkMinimalServerHome = { system, profile, rexHostname }:
         home-manager.lib.homeManagerConfiguration {
           pkgs = import nixpkgs {
             inherit system;
             overlays = [ dotfilesOverlay ];
           };
           modules = [
+            rex.homeManagerModules.default
             {
               home.file.".config/host-profile".text = "${profile}\n";
               # Both Debian profiles keep Bash as the account shell and hand
               # only an interactive SSH terminal to the pinned Nushell.
               home.file.".bash_login".source = ./config/server-ssh-login.bash;
+
+              # Run the pinned Rex server as the personal service and expose
+              # it through its own Tailscale node, not SSH. The Mac and other
+              # clients connect to https://<rexHostname>.<tailnet>.ts.net.
+              # sshGuard is off because ~/.ssh/config is not managed here.
+              programs.rex = {
+                enable = true;
+                sshGuard = false;
+              };
+              services.rex = {
+                enable = true;
+                tailscale = {
+                  enable = true;
+                  hostname = rexHostname;
+                };
+              };
             }
             ./home/server-minimal.nix
           ];
@@ -314,10 +331,12 @@
         "juan@leno" = mkMinimalServerHome {
           system = "x86_64-linux";
           profile = "juan@leno";
+          rexHostname = "lenovo-lola-rex";
         };
         "juan@acer" = mkMinimalServerHome {
           system = "x86_64-linux";
           profile = "juan@acer";
+          rexHostname = "acer-rex";
         };
       };
 
