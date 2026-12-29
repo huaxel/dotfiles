@@ -84,4 +84,4 @@ End with:
 
 Separate measured facts from estimates. A passing suite does not establish safety; a mutation score covers only the mutated code, operators, and test selection, and only as far as equivalence classification is sound. Passing generated property cases is evidence over sampled inputs, not proof over the domain. State the proof boundary. If the user asked only for an audit, stop at the report. If asked to implement, start with the cheapest verified win, run the project's gate, and report what remains unverified.
 
-For reproducible-evidence standards beyond tests, or deterministic enforcement outside testing, see the separate `prove-it` and `agent-defaults` skills.
+To prove a specific claim, including a benchmark number or a formal model, see [evidence design](references/evidence.md). For deterministic enforcement outside testing, use `agent-defaults`.

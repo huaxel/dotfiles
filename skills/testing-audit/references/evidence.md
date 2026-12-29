@@ -40,4 +40,4 @@ Before trusting a number, check that the work happened (requests reached the tar
 
 Use the least elaborate evidence record that preserves the claim, exact check, observed result, and limitations. Scale the method to the consequence of being wrong.
 
-Model correspondence, broken-variant checks, and rerunnable verification are informed by pstack; see [source notes](../UPSTREAM.md).
+Model correspondence, broken-variant checks, and rerunnable verification are informed by pstack; see [source notes](evidence-upstream.md).

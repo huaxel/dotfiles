@@ -1,0 +1,4 @@
+schema_version: "1.1"
+name: fixed-question-not-reframed
+expected_outcome: |
+  Keeps an already settled research question instead of proposing a larger goal, proposes a test that separates the two candidate causes, and does not claim to know the cause.

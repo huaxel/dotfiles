@@ -21,14 +21,14 @@ Rift snapshot workspaces are an experimental, opt-in alternative for a Rift-init
 
 ## Launch or hand off in Rex
 
-Use the `rex` skill. Both CLIs must act on the same host's filesystem. Launch with the argument vector after `--` (`rex window new … -c "$checkout" -- PROGRAM ARG` or `rex split …`) instead of typing into a shell, record the returned block ID, and confirm startup with `rex capture`. If Rex is unavailable, report the checkout path.
+Use the `rex` skill for its current launch syntax and capture workflow. Both CLIs must act on the same host's filesystem. Launch in the checkout by passing `-c "$checkout"` to the Rex command; if Rex is unavailable, report the checkout path.
 
 - **Agent for the user:** start the requested CLI interactively and hand it over; don't send a task unless asked.
 - **Delegated task:** only when the harness permits. Give a bounded brief (directory, files, checks, handoff), forbid further delegation, and end with a finish contract: the worker may commit and push its own branch only, and stops in exactly one state on its last line: `ready` (committed, pushed, gate green), `blocked: <question>` (work so far pushed), or `abandoned`. Verify its result and Git status yourself.
 
 ## Preserve work and clean up
 
-After landing on the default branch, run `git-sweep -C "$repo"` (dry run) and report its `retire` rows; `--apply` only when branch deletion is authorized. Leave dirty or unreviewed checkouts alone, and don't close an agent with work or a question pending. Closing a pane does not remove a worktree, and vice versa.
+After landing on the default branch, hand branch-ref cleanup to `branch-and-release`. Leave dirty or unreviewed checkouts alone, and don't close an agent with work or a question pending. Closing a pane does not remove a worktree, and vice versa.
 
 Remove a checkout only after the user authorizes it and you have rechecked its path, branch, and `HEAD` and confirmed no process needs it: `wt -C "$repo" remove --no-hooks --no-delete-branch --foreground --format=json -- "$checkout"`, then confirm it is gone. Never force removal or use broad pruning; report a refusal instead.
 

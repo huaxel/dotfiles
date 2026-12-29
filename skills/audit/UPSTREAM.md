@@ -1,6 +1,6 @@
 # Origin and source notes
 
-This file covers the state machines lens (formerly `state-machine-audit`). The other lenses are locally written.
+This file covers the state machines lens (formerly `state-machine-audit`). The engineering lens and plan workflow are adapted from shadcn's `improve` skill (MIT, local version 2.0.0). The other lenses are locally written.
 
 The starting prompt came from the user: “find all of the implicit state machines in my app.”
 

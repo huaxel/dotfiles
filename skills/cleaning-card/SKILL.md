@@ -65,7 +65,7 @@ retired after a few cycles.
 | docs-drift | cheap | 14d | Check README/AGENTS/docs commands, paths, and claims against what actually exists; report mismatches with line refs. |
 | dead-code | normal | 30d | Run the repo's dead-code tooling (vulture/ts-prune/etc.) or grep; triage hits into real vs. entry-point/serialization false positives; propose a minimal diff for the confirmed ones. |
 | dependencies | cheap | 30d | Stale or vulnerable deps, unused deps, lockfile confusion; rank by risk. Read-only. |
-| tests | normal | 21d | Find flaky/tautological tests or missing invariants; fix root causes, not retries. Root-cause only. |
+| tests | normal | 21d | Use `testing-audit` to find flaky/tautological tests or missing invariants; fix root causes, not retries. |
 | memory-vs-disk | cheap | 30d | Check memory/wiki/ledger entries that cite paths, commands, or repos that no longer exist; report stale links. |
 | security | normal | 60d | Re-read SECURITY/AGENTS threat model against the current surface: secrets, permissions, injected config. Flag drift. |
 | perf | deep | 45d | Pick one measurable target (CI p90, bundle size, page load); profile, change, and verify against the target. |
@@ -73,12 +73,9 @@ retired after a few cycles.
 
 Notes:
 
-- `docs-drift` and other deterministic guards may already run unattended (e.g.
-  bf-tax-automation's in-repo `make doctor`, which covers the 13 drift guards
-  plus ty/complexity/dead-code measurements). If a routine is covered by such a
-  check, record it as such rather than redoing it by hand.
-- For bf-tax, a card row picks up `make doctor`'s work order rather than
-  re-running the scan. (Its former machine-local launchd route was retired
-  2026-12-24.)
+- `docs-drift` and other deterministic guards may already run unattended as
+  part of a repository's own check command. If a routine is covered by such a
+  check, record it as such rather than redoing it by hand, and follow that
+  repository's documented work order.
 - A routine that has returned `clean` three times in a row is a candidate to
   retire; say so when it is picked.

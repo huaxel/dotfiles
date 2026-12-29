@@ -1,5 +1,7 @@
 # Origin and source notes
 
+This covers [evidence design](evidence.md), formerly part of the `prove-it` skill.
+
 The starting prompt came from the user: “Give me irrefutable proof that this works.”
 
 The local workflow and supporting guidance incorporate selected practices from Lauren Tan’s pstack, version 0.15.36 at commit `ae5650febf4320793844c12c4adaa937f417f8da`:
@@ -8,7 +10,7 @@ The local workflow and supporting guidance incorporate selected practices from L
 - [create-formal-verification-skill](https://github.com/cursor/plugins/blob/ae5650febf4320793844c12c4adaa937f417f8da/pstack/skills/create-formal-verification-skill/SKILL.md)
 - [statechart](https://github.com/cursor/plugins/blob/ae5650febf4320793844c12c4adaa937f417f8da/pstack/skills/statechart/SKILL.md)
 
-Attribution: copyright (c) 2026 Lauren Tan for pstack-derived material. MIT; the source license is retained in [LICENSE](LICENSE). Local additions retain the same license.
+Attribution: copyright (c) 2026 Lauren Tan for pstack-derived material. MIT; the source license is retained in [pstack-MIT.txt](../licenses/pstack-MIT.txt). Local additions retain the same license.
 
 This is a locally maintained synthesis, not the upstream pstack skill or plugin. It preserves code/model correspondence, counterexample discipline, and rerunnable evidence, without automatic PRs, prescribed models, mandatory fan-out, destructive checkout cleanup, or implicit tool installation. No pstack executable helper, hook, agent definition, or companion plugin is installed or required.
 

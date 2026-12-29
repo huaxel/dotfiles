@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """Check qlix wiring statically: offline gates keep the local Qlik check out,
-the standalone recipe survives, install stays a PyPI tool install, and the
-skill documents the no-argument invocation. Nothing here runs Qlik, uv, or the
-network."""
+the standalone recipe survives, and install stays a PyPI tool install.
+Nothing here runs Qlik, uv, or the network. The project-scoped Qlik skill lives
+in bf-tax-automation rather than this catalog."""
 import os
 import shutil
 import subprocess
@@ -12,7 +12,6 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 JUSTFILE = ROOT / "justfile"
-SKILL = ROOT / "skills/qlik/SKILL.md"
 JUST = shutil.which("just")
 LOCAL_CHECK = "check-qlik"
 INSTALL_RECIPE = "install-qlix"
@@ -79,18 +78,6 @@ class QlixWiringTests(unittest.TestCase):
         self.assertIn(INSTALL_COMMAND, result.stdout + result.stderr)
         self.assertFalse(marker.exists(), "dry run executed uv")
 
-    def test_skill_documents_no_argument_invocation(self):
-        text = SKILL.read_text()
-        self.assertIn("`just install-qlix`", text)
-        for legacy in ("just install-qlix ", ".whl", "SHA256", "/absolute/path"):
-            with self.subTest(legacy=legacy):
-                self.assertNotIn(legacy, text)
-        self.assertIn("PyPI", text)
-        self.assertIn("`just check-qlik`", text)
-        # Chromium setup and the SSO/broker rules survive the install rewrite.
-        self.assertIn("install chromium", text)
-        self.assertIn("QLIK_CONNECTION=work", text)
-        self.assertIn("session-limit", text)
 
 
 if __name__ == "__main__":

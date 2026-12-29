@@ -1,52 +1,47 @@
 ---
 name: be-ambitious
-description: Discover a more valuable goal beyond the current framing of a project, idea, conversation, or everyday activity. Use for “be ambitious,” “think bigger,” “what could this become,” or requests for a step change in direction. No repository or concrete task required. Unlike deepen-task, which strengthens the current task, this skill reconsiders what to pursue. Not for routine execution or simply doing a task more rigorously.
+description: Find a more valuable goal than the current framing, or push one idea past the edge of what is known. Use for “be ambitious,” “think bigger,” “what could this become,” and for open-ended research, investigations, and experiment loops. No repository required. Not for routine execution or strengthening a task whose goal is fixed (use improve).
 ---
 
 # Be Ambitious
 
-Find a better destination, not just a better way to reach the current one. Ambition means greater value, not necessarily a larger system.
+Aim at something more valuable, then go deep enough to get there. Ambition means greater value, not a larger system or more directions.
 
-Inspired by Felix Rieseberg’s [“How to be more ambitious”](references/felix-rieseberg-article.md). Read the supplied article for background only when useful.
+Start where the request is. If the goal is open, find the destination first. If the user already has a research question, keep it and start at “Commit to one idea.”
 
-## Find the opening
+## Find the destination
 
-Ground the discussion in what the user cares about, what already exists, and what new capabilities or connections make possible. Distinguish observed assets from assumptions.
+Ground it in what the user cares about, what exists, and what is newly possible. Separate observed assets from assumptions. Bring a substantive possibility; don't ask the user to supply it. Useful lenses:
 
-Look beyond the immediate ticket: if this succeeds, what becomes possible next? What important problem remains? Is the current artifact the right destination? Bring a substantive possibility rather than asking the user to supply the ambitious idea.
+- **Altitude:** What decision, capability, experience, or discovery lies beyond this artifact?
+- **Depth:** What would primary evidence, expert instruments, or a radically stronger target allow?
+- **Range:** Describe the activity in verbs; borrow a specific method from another field, not its persona.
+- **Speed:** What becomes worthwhile if this were dramatically cheaper or faster?
 
-## Change the frame
+Consider a few distinct directions and recommend the strongest. Say who benefits, why it is plausible now, and what is missing.
 
-Use whichever lenses reveal an opportunity:
+## Commit to one idea
 
-- **Altitude:** From artifact to outcome, then beyond. What new decision, capability, experience, or discovery could this enable?
-- **Depth:** What becomes possible with primary evidence, expert instruments, or a radically stronger target? Test apparent limits rather than accepting them.
-- **Range:** Describe the activity with verbs; borrow a specific method from another field. Apply its reasoning, not its persona.
-- **Speed:** If the work became dramatically cheaper or faster, what previously impractical goal would become worthwhile?
+1. State it in one sentence. If you can't, you haven't picked yet.
+2. Name the edge: the strongest known result, and what nobody has shown.
+3. Name the assumption that would make or break it, the smallest experiment that tests it, and what result means continue, stop, or change direction.
 
-Consider a few distinct directions and recommend the strongest. Seek a genuine step change, not a feature backlog or incremental cleanup. More scale, tools, agents, or novelty are not inherently more valuable.
+For brainstorming, stop here with a recommendation. When action was requested, run the experiment and continue as evidence warrants.
 
-## Make the leap credible
+## Push it
 
-Connect the recommendation to:
+- Go one layer deeper before going wider; each step sharpens the same question.
+- Establish the baseline before building on it.
+- Read to find where the closest work stops, not to survey the field.
+- Let a negative result falsify the idea; don't rationalize it.
+- Park tangents in a short list for the end.
 
-- **Value:** What new goal is worth pursuing, and for whom?
-- **Leverage:** Why is it plausible now? What exists, and what is missing?
-- **Uncertainty:** Which assumption would make or break it?
-- **First proof:** What small experiment tests that assumption? What observable result would justify continuing, stopping, or changing direction?
+## Report
 
-Keep the larger destination visible; the first proof tests the ambition rather than replacing it. Adapt the response to the conversation—these are thinking prompts, not mandatory headings or a demand for a formal project plan.
+Lead with what is now known, or the direction you recommend, and why. Cut option lists and related-work tours. If you didn't reach the edge, say how far you got and what blocks the next layer. Label what is speculative, and never invent data or validation.
 
-## Follow through appropriately
+## Boundaries
 
-For exploration, discuss and recommend. For authorized execution, carry out the first proof and continue as evidence warrants. Do not turn brainstorming into implementation or stop at a plan when action was requested.
+Broaden the solution space, not the permission boundary: no implicit publication, spending, deployment, or upstream contact. Respect access, privacy, and redistribution limits.
 
-Broaden the solution space, not the permission boundary: no implicit publication, spending, deployment, or upstream contact. Document unresolved redistribution rights during private experiments; respect access, privacy, and confidentiality constraints.
-
-Treat stretch targets as hypotheses, not promises. Validate claims with measurements, tests, held-out evidence, or independent judgment; never invent data, results, or validation. State what remains speculative.
-
-## Examples
-
-- **Football stats → player-value research:** Go beyond dashboards. Distinguish sporting contribution from transfer price; check data coverage and labels before proposing a baseline with temporal validation.
-- **Reading-group schedules → shared inquiry:** Reconsider the group’s purpose or experience, not just meeting frequency. An app or business is not the default destination.
-- **Behavior-preserving parser refactor:** Use deepen-task to strengthen methods within the assignment; do not substitute a product vision.
+Background, only when useful: Felix Rieseberg’s [“How to be more ambitious”](references/felix-rieseberg-article.md) and Matt Might’s [illustrated guide to a Ph.D.](https://matt.might.net/articles/phd-school-in-pictures/).

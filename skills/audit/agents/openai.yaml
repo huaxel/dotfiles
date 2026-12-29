@@ -1,5 +1,5 @@
 interface:
   display_name: "Audit"
-  short_description: "Audit a codebase or product through five lenses in one report"
+  short_description: "Audit a codebase or product through six lenses in one report"
 policy:
   allow_implicit_invocation: false
