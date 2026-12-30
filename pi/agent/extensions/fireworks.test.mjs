@@ -23,7 +23,6 @@ try {
   fs.mkdirSync(bin, { recursive: true });
   const launcher = join(bin, "nexus");
   fs.writeFileSync(launcher, "#!/bin/sh\nexit 0\n", { mode: 0o755 });
-
   assert.equal(fireworks.nexusLauncher(tmp), launcher);
   assert.equal(
     fireworks.nexusKeyCommand(tmp),
@@ -97,7 +96,8 @@ try {
       },
     });
     assert.equal(registered.id, "fireworks");
-    assert.deepEqual(registered.config, { apiKey: fireworks.nexusKeyCommand(tmp) });
+    assert.equal(registered.config.apiKey, fireworks.nexusKeyCommand(tmp));
+    assert.equal(typeof registered.config.refreshModels, "function", "trims the catalog");
 
     const notifications = [];
     const ctx = { ui: { notify: (message, level) => notifications.push({ message, level }) } };
@@ -112,6 +112,55 @@ try {
   } finally {
     process.env.HOME = previousHome;
   }
+
+  // --- catalog filtering --------------------------------------------------
+  const catalog = {
+    models: [
+      { id: "accounts/fireworks/models/glm-5p3", shortId: "glm-5p3", serverlessMode: "standard" },
+      { id: "accounts/fireworks/routers/glm-latest", shortId: "glm-latest" },
+      { id: "accounts/fireworks/routers/glm-5p3-spot", shortId: "glm-5p3-spot", serverlessMode: "spot" },
+      { id: "accounts/fireworks/routers/glm-5p3-flex-spot", pricing: { tier: "flex-spot" } },
+    ],
+  };
+  const offered = fireworks.catalogIds(catalog);
+  assert(offered instanceof Set);
+  assert.equal(offered.size, 4, "two ids per offered row");
+  assert(offered.has("accounts/fireworks/models/glm-5p3"));
+  assert(offered.has("glm-latest"));
+  assert(!offered.has("accounts/fireworks/routers/glm-5p3-spot"), "spot rows are never offered");
+  assert(!offered.has("accounts/fireworks/routers/glm-5p3-flex-spot"), "flex-spot rows are never offered");
+  assert.equal(fireworks.catalogIds({ models: [] }), undefined, "empty catalog is not a filter");
+  assert.equal(fireworks.catalogIds({}), undefined, "garbage catalog is not a filter");
+
+  const stored = [
+    { id: "accounts/fireworks/models/glm-5p3", name: "GLM 5.3", reasoning: true, contextWindow: 1 },
+    { id: "accounts/fireworks/routers/glm-latest", name: "GLM Latest", reasoning: true, contextWindow: 2 },
+    { id: "accounts/fireworks/routers/glm-5p3-spot", name: "GLM 5.3 Spot", reasoning: true, contextWindow: 3 },
+  ];
+  const kept = fireworks.keepOfferedModels(stored, offered);
+  assert.deepEqual(kept.map((m) => m.id), [
+    "accounts/fireworks/models/glm-5p3",
+    "accounts/fireworks/routers/glm-latest",
+  ]);
+  assert.deepEqual(kept[0], stored[0], "metadata passes through untouched");
+
+  // --- reading the catalog from the CLI -----------------------------------
+  fireworks.resetCatalogCache();
+  const shimDir = join(tmp, "shim");
+  const shimBin = join(shimDir, ".local", "bin");
+  fs.mkdirSync(shimBin, { recursive: true });
+  const shim = join(shimBin, "nexus");
+  fs.writeFileSync(shim, `#!/bin/sh\necho '${JSON.stringify(catalog)}'\n`, { mode: 0o755 });
+  const viaShim = fireworks.nexusCatalogIds(shimDir);
+  assert(viaShim?.has("glm-latest"), "reads `nexus model list --json`");
+  assert(!viaShim?.has("accounts/fireworks/routers/glm-5p3-spot"));
+
+  fireworks.resetCatalogCache();
+  fs.writeFileSync(shim, "#!/bin/sh\nexit 1\n", { mode: 0o755 });
+  assert.equal(fireworks.nexusCatalogIds(shimDir), undefined, "a failing CLI leaves the catalog alone");
+
+  fireworks.resetCatalogCache();
+  assert.equal(fireworks.nexusCatalogIds(join(tmp, "nowhere")), undefined, "no launcher, no catalog");
 } finally {
   fs.rmSync(tmp, { recursive: true, force: true });
 }
