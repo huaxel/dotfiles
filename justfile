@@ -385,6 +385,7 @@ test-pi-extensions:
     node pi/agent/extensions/dl.test.mjs
     node pi/agent/extensions/harness.test.mjs
     node pi/agent/extensions/answer.test.mjs
+    node pi/agent/extensions/fireworks.test.mjs
     node pi/agent/extensions/tarka.test.mjs
     node pi/agent/extensions/routerplus.test.mjs
     node pi/agent/extensions/routerplus-usage.test.mjs
