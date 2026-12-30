@@ -211,6 +211,23 @@ in
     "${config.home.homeDirectory}/.local/bin"
   ];
 
+  # Home Manager exports sessionPath through hm-session-vars.sh. Bash reads it
+  # from /etc/static/bashrc, Nushell mirrors it in env.nu, but zsh reads
+  # neither, so a `zsh -l` had no ~/.local/bin and pi, nexus and qmd did not
+  # resolve there. zsh login shells read ~/.zprofile, which nothing else owns.
+  # The script guards itself with __HM_SESS_VARS_SOURCED.
+  home.file.".zprofile".text = ''
+    for session_vars in \
+      "$HOME/.nix-profile/etc/profile.d/hm-session-vars.sh" \
+      "/etc/profiles/per-user/$USER/etc/profile.d/hm-session-vars.sh"
+    do
+      if [ -r "$session_vars" ]; then
+        . "$session_vars"
+        break
+      fi
+    done
+  '';
+
   home.sessionVariables = {
     PI_CODING_AGENT_DIR = "${config.home.homeDirectory}/dotfiles/pi/agent";
     PI_CODING_AGENT_SESSION_DIR = "${config.home.homeDirectory}/dotfiles/pi/agent/sessions";
