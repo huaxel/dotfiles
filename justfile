@@ -567,6 +567,7 @@ ci-secrets:
 check-secrets-structure:
     python3 scripts/tests/check-secrets-recipients.test.py
     python3 scripts/check-secrets-recipients.py --labels .sops.yaml secrets/*.enc
+    bash scripts/tests/deploy-secrets.test.sh
 
 # Verify encrypted secrets are consistent with current sops config
 check-secrets:

@@ -6,7 +6,7 @@ root=$(cd "$(dirname "$0")/../.." && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 export HOME="$work/home" XDG_CONFIG_HOME="$work/home/.config" SOPS_AGE_KEY_FILE="$work/age-key" GIT_CONFIG_NOSYSTEM=1
-unset SOPS_AGE_KEY SOPS_AGE_KEY_CMD GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_CONFIG_GLOBAL
+unset SOPS_AGE_KEY SOPS_AGE_KEY_CMD GIT_INDEX_FILE GIT_DIR GIT_WORK_TREE GIT_CONFIG_GLOBAL PI_CODING_AGENT_DIR
 mkdir -p "$HOME/.config/environment.d" "$HOME/.config/llama.cpp" "$HOME/dotfiles/pi/agent" "$work/repo/"{.githooks,secrets,scripts}
 cd "$work/repo"
 cp "$root/.githooks/pre-commit" .githooks/
@@ -70,13 +70,14 @@ test "$(git hash-object "$file")" = "$new_blob"
 mv "$work/config.yaml" .sops.yaml
 update --allow-key-drop environment.d
 sops --decrypt "$file" | cmp - "${live[0]}"
-for i in 1 2; do update "${names[i]}"; sops --decrypt "secrets/${names[i]}.enc" | cmp - "${live[i]}"; done
 # PI_CODING_AGENT_DIR moves the deployed pi agent dir; the source must follow it.
 agentdir="$work/agent"
 mkdir -p "$agentdir"
 printf '{"fixture":"override"}\n' >"$agentdir/quota-sessions.json"
 PI_CODING_AGENT_DIR="$agentdir" update pi-quota-sessions.json
 sops --decrypt secrets/pi-quota-sessions.json.enc | cmp - "$agentdir/quota-sessions.json"
+git checkout -- secrets/pi-quota-sessions.json.enc
+for i in 1 2; do update "${names[i]}"; sops --decrypt "secrets/${names[i]}.enc" | cmp - "${live[i]}"; done
 refuse ../other
 refuse environment.d pi-quota-sessions.json
 git diff --cached --exit-code
