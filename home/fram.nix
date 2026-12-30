@@ -110,47 +110,6 @@ in
 
   home.file.".config/llama.cpp/models-laptop.ini".source = ../config/llama.cpp/models-laptop.ini;
 
-  # Pi Roam: the shared tailnet-host plugin lets every Pi on this host answer
-  # on the existing tailnet Serve address; the dev Pi mirrors the TUI models.
-  home.file.".config/pi/plugins/tailnet-host".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/tailnet-host";
-  # Local model-provider plugins wrapping the CLI subscription agents.
-  home.file.".config/pi/plugins/claude-code".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/claude-code";
-  home.file.".config/pi/plugins/vibe".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/vibe";
-  home.file.".config/pi/plugins/antigravity".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/antigravity";
-  home.file.".config/pi/plugins/todos".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/todos";
-  home.file.".config/pi/plugins/memory".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/memory";
-  home.file.".config/pi/plugins/web".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/web";
-  home.file.".config/pi/plugins/git-guard".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/git-guard";
-  home.file.".config/pi/plugins/context-extras".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/context-extras";
-  home.file.".config/pi/plugins/graphs".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/graphs";
-  home.file.".config/pi/plugins/llama-servers".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/llama-servers";
-  home.file.".config/pi/plugins/blended-providers".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/blended-providers";
-  home.file.".config/pi/plugins/opendesign".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/opendesign";
-  home.file.".config/pi/plugins/usage".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/usage";
-  home.file.".config/pi/plugins/append-system".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/append-system";
-  home.file.".config/pi/plugins/go-on".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/plugins/go-on";
-  # TUI pi-agy package ships an agy skill; expose it to Pi Roam's home skill root.
-  home.file.".config/pi/skills/agy".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.pi/agent/npm/node_modules/@juanbenjumea/pi-agy/skills/agy";
-  home.file.".config/pi/server/dev/models.json".source =
-    config.lib.file.mkOutOfStoreSymlink "${home}/dotfiles/pi/agent/models.json";
-
   # Keep the personal Rex server reachable from the Mac over Tailscale, as
   # framearch-rex. Without these flags the server
   # listens only on the Unix socket and the tsnet node falls back to the

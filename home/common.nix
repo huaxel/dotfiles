@@ -57,7 +57,7 @@ in
   # 27.05, after which the check compares equal again.
   home.enableNixpkgsReleaseCheck = false;
 
-  imports = [ ./nix-rust.nix ./shell-base.nix ];
+  imports = [ ./nix-rust.nix ./shell-base.nix ./pi-roam.nix ];
 
   home.packages = with pkgs; [
     age
@@ -434,19 +434,6 @@ in
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/AGENTS.md";
   home.file.".pi/agent/APPEND_SYSTEM.md".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/pi/agent/APPEND_SYSTEM.md";
-  # Pi Roam reads its agents' files and machine configuration from ~/.config/pi;
-  # mirror the TUI's shared instructions, model overrides and mcp.json there.
-  # Pi Roam expands neither ~ nor variables in mcp.json command paths, so render
-  # absolute paths from the single tracked TUI mcp.json.
-  home.file.".config/pi/AGENTS.md".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/AGENTS.md";
-  home.file.".config/pi/server/default/models.json".source =
-    config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/pi/agent/models.json";
-  home.file.".config/pi/mcp.json".text =
-    builtins.replaceStrings
-      [ "~/.local/bin/" ]
-      [ "${config.home.homeDirectory}/.local/bin/" ]
-      (builtins.readFile ../pi/agent/mcp.json);
   # Preserve launcher collisions via the normal nix-switch backup workflow.
   home.file.".local/bin/pi".source =
     config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/bin/pi";

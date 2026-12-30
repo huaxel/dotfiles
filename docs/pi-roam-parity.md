@@ -8,12 +8,17 @@ under `pi/agent/`.
 ## Runtime layout
 
 - Roam config: `~/.config/pi`
-- Roam shared plugins: `~/.config/pi/plugins/` (symlinks or Home Manager links
-  to `~/dotfiles/config/pi/plugins/`)
-- Roam default Pi data: `~/.local/share/pi/pis/default`
+- Roam shared plugins: `~/.config/pi/plugins/` — Home Manager links every
+  directory under `~/dotfiles/config/pi/plugins/` out of the checkout
+- Roam default Pi data: `~/Library/Application Support/Pi/pis/default` on
+  macOS, `~/.local/share/pi/pis/default` on Linux
 - The default Pi's model/MCP config lives under `~/.config/pi/server/default/`
-  and `~/.config/pi/mcp.json`
-- The worker environment has `PI_CODING_AGENT_DIR=/home/juan/dotfiles/pi/agent`
+  and `~/.config/pi/mcp.json`; the dev Pi mirrors the TUI models under
+  `~/.config/pi/server/dev/models.json`
+- `~/.local/bin/pi-roam` is the tracked CLI launcher (`bin/pi-roam`): on macOS
+  it runs the Pi Roam app's bundled runtime, elsewhere it hands off to another
+  `pi-roam` on PATH
+- The worker environment has `PI_CODING_AGENT_DIR=~/dotfiles/pi/agent`
 
 ## Local plugins
 
@@ -35,16 +40,23 @@ under `pi/agent/`.
 | `local.usage` | `config/pi/plugins/usage` | `provider_usage` quota tool backed by the vendored 0.9.0 usage fetcher (OpenDesign, Vercel, Vibe/Mistral, Antigravity, Fireworks, RouterPlus and the existing providers); `Usage` app page with provider cards and refresh, plus a chat composer footer showing the current provider's quota windows |
 | `local.vibe` | `config/pi/plugins/vibe` | Mistral Vibe ACP provider |
 | `local.web` | `config/pi/plugins/web` | `web_search` (including `includeContent`), `fetch_content` (HTML, raw, PDF text, images, answer, Firecrawl fallback, GitHub repo clone, GitHub issue/PR, YouTube transcripts), `get_search_content`, and `source_check` tools |
+| `local.worksheets` | `projects/pi-extensions/pi-roam-worksheets` | Markdown worksheets in the repository whose saved revisions steer the session's agent |
 
 ## Shared config
+
+Home Manager declares the shared Roam config in `home/common.nix` for every
+host, matching the TUI's tracked `pi/agent/` setup:
 
 - `~/.config/pi/AGENTS.md` mirrors `~/dotfiles/AGENTS.md`
 - `~/.config/pi/mcp.json` is generated from `pi/agent/mcp.json` with absolute
   command paths (Roam does not expand `~` or environment variables)
 - `~/.config/pi/skills/agy` exposes the `pi-agy` package's `agy-delegate`
   skill to Pi Roam (the TUI package loads it through its package resources)
-- `~/.config/pi/server/default/models.json` holds Roam's provider overrides;
-  framearch models come from `local.llama-servers`
+- `~/.config/pi/server/default/models.json` and
+  `~/.config/pi/server/dev/models.json` mirror `pi/agent/models.json`
+- `~/.config/pi/plugins/<name>` links each tracked plugin from
+  `config/pi/plugins/<name>` out of the checkout; the external
+  `pi-roam-worksheets` repo is linked as `worksheets` when present
 - `pi/agent/llama-servers.json` configures local and Tailnet llama.cpp routers
 - `pi/agent/blended-providers.json` configures blended pools
 
@@ -95,9 +107,10 @@ under `pi/agent/`.
   Home Manager must be committed or staged (`git add`), not merely left
   untracked; `git add -N` makes `git stash` / rebase autostash fail with
   `Entry ... not uptodate. Cannot merge.`. Stage new files normally instead.
-- `home/framearch.nix` declares the Roam plugin links. `home/common.nix`
-  declares the shared Roam instructions/models/mcp config and prompt templates.
+- `home/common.nix` declares the Roam plugin links and shared
+  instructions/models/mcp/skills config for every host; host modules add only
+  machine-specific config.
 - Verify after changes:
   - `pi-roam plugin list`
   - `pi-roam config check`
-  - `nix build --no-link .#homeConfigurations."juan@framearch".activationPackage`
+  - `nix build --no-link .#homeConfigurations."juan@maca".activationPackage`

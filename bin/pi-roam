@@ -1,0 +1,44 @@
+#!/bin/sh
+# Home Manager owns this entrypoint. On macOS the Pi Roam app carries its own
+# runtime and installs no CLI on PATH; use that runtime when present, else
+# hand off to another pi-roam on PATH.
+
+case "$0" in
+  */*) self="$0" ;;
+  *) self=$(command -v "$0") || exit 127 ;;
+esac
+
+# The app bundle is the installed release on macOS. PI_ROAM_APP overrides the
+# location for a release unpacked somewhere else.
+for app in \
+  "${PI_ROAM_APP:-}" \
+  "/Applications/Pi Roam.app" \
+  "$HOME/Applications/Pi Roam.app" \
+  "$HOME/Applications/Home Manager Apps/Pi Roam.app"; do
+  [ -n "$app" ] || continue
+  runtime="$app/Contents/Resources/runtime"
+  node="$runtime/node/bin/node"
+  cli="$runtime/pi-roam/node_modules/@earendil-works/pi-roam/dist/pi-roam.js"
+  if [ -x "$node" ] && [ -f "$cli" ]; then
+    exec "$node" "$cli" "$@"
+  fi
+done
+
+# Fall back to another pi-roam on PATH, skipping this launcher and symlinks to
+# it. `-ef` compares resolved files, so a second link to this script cannot loop.
+ifs=$IFS
+IFS=:
+for dir in $PATH; do
+  [ -n "$dir" ] || continue
+  candidate="$dir/pi-roam"
+  [ -f "$candidate" ] && [ -x "$candidate" ] || continue
+  if [ "$candidate" -ef "$self" ]; then
+    continue
+  fi
+  IFS=$ifs
+  exec "$candidate" "$@"
+done
+IFS=$ifs
+
+printf 'pi-roam: no Pi Roam app runtime found and no other pi-roam on PATH.\n' >&2
+exit 127
