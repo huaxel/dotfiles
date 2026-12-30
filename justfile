@@ -116,7 +116,7 @@ ci-public: ci-core
 
 [private]
 [parallel]
-ci-core: check-agents check-pi-settings check-pi-health check-pi-sessions check-qmd check-eventlog check-skills check-memory check-mpl check-plugin-copies check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-nu check-env-parity check-nix check-nix-contract
+ci-core: check-agents check-pi-settings check-pi-health check-pi-sessions check-pi-image-offload check-qmd check-eventlog check-skills check-memory check-mpl check-plugin-copies check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-nu check-env-parity check-nix check-nix-contract
 
 # Alias: `just check` = `just ci`
 check: ci
@@ -292,6 +292,10 @@ check-pi-health:
 # Exercise Pi session sync and legacy link behavior against temp fixtures.
 check-pi-sessions:
     python3 scripts/tests/pi-sessions.test.py
+
+# Exercise Pi session image offload against isolated temp fixtures.
+check-pi-image-offload:
+    python3 scripts/tests/pi-image-offload.test.py
 
 # Merge Pi sessions with the canonical hub over SSH (append-only; try --dry-run first).
 pi-sessions-sync *ARGS:
