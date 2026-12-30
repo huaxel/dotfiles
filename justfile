@@ -391,6 +391,7 @@ test-pi-extensions:
 check-recovery:
     bash scripts/tests/recovery-scripts.test.sh
     bash scripts/tests/framearch-mirror.test.sh
+    python3 scripts/tests/atuin-prune.test.py
     python3 scripts/tests/codex-rex.test.py
 
 # Verify branch retirement keeps checked-out branches and moved tips.

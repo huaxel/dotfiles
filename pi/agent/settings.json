@@ -20,7 +20,9 @@
     "google/gemini-4-carbon",
     "fireworks/accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex",
     "fireworks/accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast",
-    "routerplus/deepseek/deepseek-v4.1-flash-1214"
+    "tarka/deepseek-v4.1-flash",
+    "routerplus/deepseek/deepseek-v4.1-flash-1214",
+    "fireworks/**"
   ],
   "lastChangelogVersion": "0.0.0",
   "theme": "high-contrast",
