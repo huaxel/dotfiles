@@ -1,6 +1,7 @@
 import { authCredential, resolveAuthValue } from "../auth/auth.js";
 import { clampPercent, formatResetTime, safeError } from "../shared/format.js";
 import { fetchJson } from "../shared/http.js";
+import { kindForWindowMinutes } from "../shared/windows.js";
 const CLINE_BASE_URL = "https://api.cline.bot";
 const CLINE_PAGE_LIMIT = 100;
 const CLINE_MAX_PAGES = 100;
@@ -33,7 +34,16 @@ function clineWindow(now, label, durationMs, limitUnits, items) {
     }
     const usedPercent = limitUnits > 0 ? clampPercent((usedUnits / limitUnits) * 100) : 0;
     const resetAt = oldest === undefined ? undefined : new Date(oldest + durationMs);
-    return { label, usedPercent, resetsIn: resetAt ? formatResetTime(resetAt) : undefined };
+    const windowMinutes = durationMs / 60_000;
+    const kind = kindForWindowMinutes(windowMinutes);
+    return {
+        label,
+        usedPercent,
+        windowMinutes,
+        ...(kind ? { kind } : {}),
+        resetsIn: resetAt ? formatResetTime(resetAt) : undefined,
+        ...(resetAt ? { resetsAt: resetAt.toISOString() } : {}),
+    };
 }
 export async function fetchClineUsage(apiKeyOrOptions, maybeOptions) {
     const options = typeof apiKeyOrOptions === "object" && apiKeyOrOptions !== null

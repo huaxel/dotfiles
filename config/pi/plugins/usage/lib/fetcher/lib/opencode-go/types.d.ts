@@ -1,3 +1,4 @@
+import type { QuotaErrorCode } from "../shared/quota-types.ts";
 export interface OpenCodeGoWindow {
     usagePercent: number;
     resetInSec: number;
@@ -15,7 +16,7 @@ export interface OpenCodeGoUsageResult {
     weekly: OpenCodeGoWindow | null;
     monthly: OpenCodeGoWindow | null;
     /** Short error label; "auth-expired" when the workspace URL check failed. */
-    error?: string;
+    error?: QuotaErrorCode;
 }
 /** Raw shape of the official usage API response. */
 export interface OpenCodeGoApiWindow {

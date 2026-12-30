@@ -1,3 +1,12 @@
+// Official OpenCode Go usage API (GET https://opencode.ai/zen/go/v1/usage).
+//
+// Announced 2026-08-11 (opencode.ai/zen/go/v1/usage): the Go subscription
+// exposes rolling (5h), weekly, and monthly windows as JSON using the same
+// API key used for chat completions — no workspace dashboard cookies, no HTML
+// scraping. This module is the API-first source of usage data; the dashboard
+// parser (lib/dashboard.ts) remains only as a legacy fallback for configs
+// that predate the API.
+import { safeError } from "../shared/format.js";
 export const USAGE_API_URL = "https://opencode.ai/zen/go/v1/usage";
 const MAX_RESPONSE_BYTES = 64 * 1024;
 async function responseJsonLimited(response) {
@@ -102,8 +111,8 @@ export async function fetchUsageApi(apiKey, options = {}) {
         return parsed;
     }
     catch (error) {
-        const message = error instanceof Error ? error.message : String(error ?? "unknown");
-        return { rolling: null, weekly: null, monthly: null, error: message };
+        const code = controller.signal.aborted ? "timeout" : safeError(error);
+        return { rolling: null, weekly: null, monthly: null, error: code };
     }
     finally {
         clearTimeout(timer);

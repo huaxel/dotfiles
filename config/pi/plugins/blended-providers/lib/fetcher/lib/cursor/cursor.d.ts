@@ -1,4 +1,4 @@
-import type { CursorLabelStyle, QuotaSnapshot, QuotaWindow } from "../shared/quota-types.ts";
+import type { CursorLabelStyle, QuotaFetchOptions, QuotaSnapshot, QuotaWindow } from "../shared/quota-types.ts";
 interface CursorUsageSummary {
     billingCycleEnd?: string;
     individualUsage?: {
@@ -31,7 +31,12 @@ interface CursorUsageSummary {
     billingCycleStart?: string;
 }
 export declare function parseCursorUsageSummary(summary: CursorUsageSummary, labelStyle?: CursorLabelStyle): QuotaWindow[];
-export interface FetchCursorUsageOptions {
+export interface FetchCursorUsageOptions extends QuotaFetchOptions {
+    /**
+     * @deprecated Display labels belong to the consumer. Windows always carry a
+     * stable `slot` (`primary`/`secondary`/`tertiary`) so callers can map their
+     * own labels instead of selecting a UI vocabulary here.
+     */
     labelStyle?: CursorLabelStyle;
 }
 export declare function fetchCursorUsage(options?: FetchCursorUsageOptions): Promise<QuotaSnapshot>;

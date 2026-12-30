@@ -1,4 +1,9 @@
+import { existsSync, readFileSync } from "node:fs";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { clampPercent, formatResetTime, safeError } from "../shared/format.js";
+import { kindForWindowMinutes } from "../shared/windows.js";
+import { numericValue, parseDateString } from "../shared/parse.js";
 import { authProviderBlock, loadAuthJson, resolveAuthValue } from "../auth/auth.js";
 import { codexBarProviderCookie, envCookie } from "../auth/codexbar-config.js";
 import { quotaSessionCookie } from "../auth/web-sessions.js";
@@ -19,30 +24,14 @@ const COMMAND_CODE_PLANS = {
     "individual-max": 150,
     "individual-ultra": 300,
 };
-function toNumber(value) {
-    if (typeof value === "number" && Number.isFinite(value))
-        return value;
-    if (typeof value === "string") {
-        const trimmed = value.trim();
-        if (!trimmed)
-            return undefined;
-        const parsed = Number(trimmed);
-        return Number.isFinite(parsed) ? parsed : undefined;
-    }
-    return undefined;
-}
 function parseDate(value) {
-    const numeric = toNumber(value);
+    const numeric = numericValue(value);
     if (numeric !== undefined && numeric > 0) {
         const seconds = numeric > 10_000_000_000 ? numeric / 1000 : numeric;
         const date = new Date(seconds * 1000);
         return Number.isFinite(date.getTime()) ? date : undefined;
     }
-    if (typeof value === "string" && value.trim()) {
-        const date = new Date(value);
-        return Number.isFinite(date.getTime()) ? date : undefined;
-    }
-    return undefined;
+    return parseDateString(value);
 }
 function extractSessionCookie(raw) {
     const trimmed = raw.trim();
@@ -74,6 +63,9 @@ export function resolveCommandCodeCookieHeader() {
     const session = quotaSessionCookie("commandcode");
     if (session)
         return extractSessionCookie(session);
+    const env = envCookie("COMMANDCODE_COOKIE");
+    if (env)
+        return extractSessionCookie(env);
     const auth = loadAuthJson();
     const entry = authProviderBlock(auth, "commandcode");
     if (entry) {
@@ -81,26 +73,67 @@ export function resolveCommandCodeCookieHeader() {
         if (cookie)
             return extractSessionCookie(cookie);
     }
-    const env = envCookie("COMMANDCODE_COOKIE");
-    if (env)
-        return extractSessionCookie(env);
     const codexBar = codexBarProviderCookie("commandcode");
     if (codexBar)
         return extractSessionCookie(codexBar);
     return undefined;
 }
-function rateWindowFromLimit(limit, label) {
+export function resolveCommandCodeBearerToken(explicit) {
+    const explicitToken = explicit?.trim();
+    if (explicitToken)
+        return explicitToken;
+    for (const envName of ["COMMAND_CODE_API_KEY", "COMMANDCODE_API_KEY"]) {
+        const fromEnv = process.env[envName]?.trim();
+        if (fromEnv)
+            return fromEnv;
+    }
+    const auth = loadAuthJson();
+    for (const providerId of ["commandcode", "command-code"]) {
+        const entry = auth[providerId];
+        if (typeof entry === "string") {
+            const value = resolveAuthValue(entry);
+            if (value)
+                return value;
+            continue;
+        }
+        const block = authProviderBlock(auth, providerId);
+        if (!block)
+            continue;
+        for (const field of ["access", "key", "token"]) {
+            const value = resolveAuthValue(block[field]);
+            if (value)
+                return value;
+        }
+    }
+    try {
+        const path = join(homedir(), ".commandcode", "auth.json");
+        if (existsSync(path)) {
+            const parsed = JSON.parse(readFileSync(path, "utf-8"));
+            const apiKey = parsed.apiKey;
+            if (typeof apiKey === "string" && apiKey.trim())
+                return apiKey.trim();
+        }
+    }
+    catch {
+        // Missing or malformed file: fall through to the cookie path.
+    }
+    return undefined;
+}
+function rateWindowFromLimit(limit, label, windowMinutes) {
     if (!limit)
         return undefined;
-    const cap = toNumber(limit.cap);
+    const cap = numericValue(limit.cap);
     if (cap === undefined || cap <= 0)
         return undefined;
-    const used = toNumber(limit.used) ?? 0;
+    const used = numericValue(limit.used) ?? 0;
     const resetAt = parseDate(limit.resetAt);
     const resetsAt = resetAt ? resetAt.toISOString() : null;
+    const kind = kindForWindowMinutes(windowMinutes);
     return {
         label,
         usedPercent: clampPercent((used / cap) * 100),
+        windowMinutes,
+        ...(kind ? { kind } : {}),
         resetsIn: resetAt ? formatResetTime(resetAt) : undefined,
         resetsAt,
         resetDescription: resetAt ? formatResetTime(resetAt) : undefined,
@@ -110,9 +143,9 @@ export function parseCommandCodeCredits(data) {
     const credits = data?.credits ?? {};
     const windowLimits = data?.windowLimits ?? credits?.windowLimits;
     return {
-        monthlyRemaining: toNumber(credits.monthlyCredits) ?? 0,
-        fiveHour: rateWindowFromLimit(windowLimits?.fiveHour, "5h"),
-        weekly: rateWindowFromLimit(windowLimits?.weekly, "Week"),
+        monthlyRemaining: numericValue(credits.monthlyCredits) ?? 0,
+        fiveHour: rateWindowFromLimit(windowLimits?.fiveHour, "5h", 5 * 60),
+        weekly: rateWindowFromLimit(windowLimits?.weekly, "Week", 7 * 24 * 60),
     };
 }
 export function parseCommandCodeSubscription(data) {
@@ -144,21 +177,22 @@ export function buildCommandCodeWindows(credits, subscription) {
         windows.push({
             label: "Month",
             usedPercent: clampPercent((used / monthlyTotal) * 100),
+            windowMinutes: 30 * 24 * 60,
+            kind: "monthly",
             resetsIn,
             resetsAt,
             resetDescription,
         });
     }
-    else if (credits.monthlyRemaining > 0) {
-        windows.push({ label: "Month", usedPercent: 0, resetsIn, resetsAt, resetDescription });
-    }
+    // Unknown plan total: remaining credits do not imply 0% used, so no Month window.
     return windows;
 }
-async function fetchCommandCodeJson(path, cookieHeader) {
+async function fetchCommandCodeJson(path, cookieHeader, options = {}) {
+    const { timeoutMs = 10_000, fetchImpl = fetch } = options;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10_000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-        const response = await fetch(`${COMMAND_CODE_API}${path}`, {
+        const response = await fetchImpl(`${COMMAND_CODE_API}${path}`, {
             headers: {
                 Accept: "application/json, text/plain, */*",
                 Cookie: cookieHeader,
@@ -180,17 +214,104 @@ async function fetchCommandCodeJson(path, cookieHeader) {
         clearTimeout(timer);
     }
 }
-export async function fetchCommandCodeUsage() {
+async function fetchCommandCodeAlphaJson(path, token, options = {}) {
+    const { timeoutMs = 10_000, fetchImpl = fetch } = options;
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
+    try {
+        const response = await fetchImpl(`${COMMAND_CODE_API}${path}`, {
+            headers: {
+                Accept: "application/json, text/plain, */*",
+                Authorization: `Bearer ${token}`,
+                "User-Agent": "pi-provider-usage",
+            },
+            redirect: "error",
+            signal: controller.signal,
+        });
+        if (!response.ok)
+            throw new Error(`HTTP ${response.status}`);
+        return await response.json();
+    }
+    finally {
+        clearTimeout(timer);
+    }
+}
+async function fetchCommandCodeUsageWithBearer(token, options = {}) {
+    let orgId = "";
+    try {
+        const whoami = await fetchCommandCodeAlphaJson("/alpha/whoami", token, options);
+        if (typeof whoami?.org?.id === "string")
+            orgId = whoami.org.id;
+    }
+    catch {
+        // Personal accounts return org: null; credits still work without orgId.
+    }
+    const qs = orgId ? `?orgId=${encodeURIComponent(orgId)}` : "";
+    const creditsData = await fetchCommandCodeAlphaJson(`/alpha/billing/credits${qs}`, token, options);
+    const credits = parseCommandCodeCredits(creditsData);
+    const windows = buildCommandCodeWindows(credits, {}).filter((w) => w.label !== "Month");
+    let spent = 0;
+    try {
+        const summary = await fetchCommandCodeAlphaJson(`/alpha/usage/summary${qs}`, token, options);
+        spent = numericValue(summary?.totalCost) ?? 0;
+    }
+    catch {
+        // Monthly percent is optional; 5h/weekly windows still render.
+    }
+    const rawCredits = creditsData?.credits ?? {};
+    const remaining = (numericValue(rawCredits.monthlyCredits) ?? 0) +
+        (numericValue(rawCredits.purchasedCredits) ?? 0) +
+        (numericValue(rawCredits.freeCredits) ?? 0);
+    const total = remaining + spent;
+    if (total > 0 && spent >= 0) {
+        const monthlyResetAt = parseDate(rawCredits.monthlyResetAt);
+        windows.push({
+            label: "Month",
+            usedPercent: clampPercent((spent / total) * 100),
+            windowMinutes: 30 * 24 * 60,
+            kind: "monthly",
+            resetsIn: monthlyResetAt ? formatResetTime(monthlyResetAt) : undefined,
+            resetsAt: monthlyResetAt ? monthlyResetAt.toISOString() : null,
+            resetDescription: monthlyResetAt ? formatResetTime(monthlyResetAt) : undefined,
+        });
+    }
+    return { provider: "CommandCode", windows, fetchedAt: Date.now() };
+}
+export async function fetchCommandCodeUsage(options = {}) {
+    const bearerToken = resolveCommandCodeBearerToken(options.apiKey);
+    let bearerError;
+    let bearerEmpty = false;
+    if (bearerToken) {
+        try {
+            const snapshot = await fetchCommandCodeUsageWithBearer(bearerToken, options);
+            if (snapshot.windows.length > 0)
+                return snapshot;
+            // The call succeeded but exposed no windows; do not call that an auth failure.
+            bearerEmpty = true;
+        }
+        catch (error) {
+            bearerError = error;
+        }
+    }
     const cookieHeader = resolveCommandCodeCookieHeader();
     if (!cookieHeader) {
-        return { provider: "CommandCode", windows: [], error: "no-auth", fetchedAt: Date.now() };
+        return {
+            provider: "CommandCode",
+            windows: [],
+            error: bearerEmpty
+                ? "invalid-response"
+                : bearerToken
+                    ? safeError(bearerError)
+                    : "no-auth",
+            fetchedAt: Date.now(),
+        };
     }
     try {
-        const creditsData = await fetchCommandCodeJson("/internal/billing/credits", cookieHeader);
+        const creditsData = await fetchCommandCodeJson("/internal/billing/credits", cookieHeader, options);
         const credits = parseCommandCodeCredits(creditsData);
         let subscription = {};
         try {
-            const subscriptionData = await fetchCommandCodeJson("/internal/billing/subscriptions", cookieHeader);
+            const subscriptionData = await fetchCommandCodeJson("/internal/billing/subscriptions", cookieHeader, options);
             subscription = parseCommandCodeSubscription(subscriptionData);
         }
         catch {

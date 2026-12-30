@@ -6,9 +6,6 @@
  * usage source keeps the policy and routing provider-agnostic.
  */
 import { fetchProviderUsage } from "./fetcher/index.js";
-import { fetchVibeMistralQuota } from "./mistral-quota.ts";
-import { fetchOpendesignQuota } from "./opendesign-quota.ts";
-import { fetchVercelQuota } from "./vercel-quota.ts";
 import { normalizeQuotaSnapshot, type QuotaSnapshot } from "./windows.ts";
 
 export type { QuotaSnapshot, QuotaWindow } from "./windows.ts";
@@ -24,31 +21,10 @@ function quotaErrorSnapshot(provider: string, error: string): QuotaSnapshot {
 	return { provider, windows: [], error, fetchedAt: Date.now() };
 }
 
-/** Default adapter: the shared usage fetcher plus adapters for meters it lacks. */
+/** Default adapter: the vendored usage fetcher covers every supported meter. */
 export const usageFetcherQuotaSource: QuotaSource = {
 	async fetch(provider) {
-		const key = provider.trim().toLowerCase();
 		try {
-			if (key === "vercel-ai-gateway" || key === "vercel") {
-				const snapshot = await fetchVercelQuota();
-				return snapshot
-					? normalizeQuotaSnapshot(snapshot)
-					: quotaErrorSnapshot(provider, "Vercel Token Pass unavailable or key rejected");
-			}
-			if (key === "opendesign") {
-				const snapshot = await fetchOpendesignQuota();
-				return snapshot
-					? normalizeQuotaSnapshot(snapshot)
-					: quotaErrorSnapshot(provider, "OpenDesign dashboard cookie required or request failed");
-			}
-			if (key === "vibe") {
-				const snapshot = await fetchVibeMistralQuota();
-				if (snapshot) return normalizeQuotaSnapshot(snapshot);
-				const fallback = await fetchProviderUsage("mistral", { timeoutMs: DEFAULT_QUOTA_TIMEOUT_MS });
-				return fallback
-					? normalizeQuotaSnapshot(fallback)
-					: quotaErrorSnapshot(provider, "no Vibe or Mistral quota credential");
-			}
 			const snapshot = await fetchProviderUsage(provider, { timeoutMs: DEFAULT_QUOTA_TIMEOUT_MS });
 			return snapshot
 				? normalizeQuotaSnapshot(snapshot)

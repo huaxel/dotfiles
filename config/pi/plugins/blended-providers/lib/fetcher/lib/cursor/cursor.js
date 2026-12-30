@@ -38,9 +38,11 @@ export function parseCursorUsageSummary(summary, labelStyle = "footer") {
     const overallLimit = summary.individualUsage?.overall?.limit;
     const pooledUsed = summary.teamUsage?.pooled?.used;
     const pooledLimit = summary.teamUsage?.pooled?.limit;
+    // Absence is not zero: omit the plan window when no percent or ratio can be
+    // derived, rather than reporting a full quota at 0% used.
     let planPercent;
     if (plan?.totalPercentUsed !== undefined) {
-        planPercent = cursorPercent(plan.totalPercentUsed) ?? 0;
+        planPercent = cursorPercent(plan.totalPercentUsed);
     }
     else if (autoPercent !== undefined && apiPercent !== undefined) {
         planPercent = clampPercent((autoPercent + apiPercent) / 2);
@@ -60,22 +62,25 @@ export function parseCursorUsageSummary(summary, labelStyle = "footer") {
     else if (pooledLimit && pooledLimit > 0 && pooledUsed !== undefined) {
         planPercent = clampPercent((pooledUsed / pooledLimit) * 100);
     }
-    else {
-        planPercent = 0;
-    }
-    const windows = [{
-            ...(labelStyle === "agentq" ? { slot: "primary" } : {}),
+    const cycle = { windowMinutes: 30 * 24 * 60, kind: "monthly" };
+    const windows = [];
+    if (planPercent !== undefined) {
+        windows.push({
+            slot: "primary",
             label: labels.plan,
             usedPercent: planPercent,
+            ...cycle,
             resetsIn,
             resetsAt,
             resetDescription,
-        }];
+        });
+    }
     if (autoPercent !== undefined) {
         windows.push({
-            ...(labelStyle === "agentq" ? { slot: "secondary" } : {}),
+            slot: "secondary",
             label: labels.auto,
             usedPercent: autoPercent,
+            ...cycle,
             resetsIn,
             resetsAt,
             resetDescription,
@@ -83,9 +88,10 @@ export function parseCursorUsageSummary(summary, labelStyle = "footer") {
     }
     if (apiPercent !== undefined) {
         windows.push({
-            ...(labelStyle === "agentq" ? { slot: "tertiary" } : {}),
+            slot: "tertiary",
             label: labels.api,
             usedPercent: apiPercent,
+            ...cycle,
             resetsIn,
             resetsAt,
             resetDescription,
@@ -98,6 +104,7 @@ export function parseCursorUsageSummary(summary, labelStyle = "footer") {
             usedPercent: onDemand.used != null && onDemand.limit
                 ? clampPercent((onDemand.used / onDemand.limit) * 100)
                 : 0,
+            ...cycle,
             resetsIn,
             resetsAt,
             resetDescription: onDemand.remaining != null
@@ -107,11 +114,12 @@ export function parseCursorUsageSummary(summary, labelStyle = "footer") {
     }
     return windows;
 }
-async function fetchJsonWithCookie(url, cookieHeader) {
+async function fetchJsonWithCookie(url, cookieHeader, options = {}) {
+    const { timeoutMs = 10_000, fetchImpl = fetch } = options;
     const controller = new AbortController();
-    const timer = setTimeout(() => controller.abort(), 10_000);
+    const timer = setTimeout(() => controller.abort(), timeoutMs);
     try {
-        const response = await fetch(url, {
+        const response = await fetchImpl(url, {
             headers: {
                 Accept: "application/json",
                 Cookie: cookieHeader,
@@ -132,12 +140,12 @@ async function fetchJsonWithCookie(url, cookieHeader) {
     }
 }
 export async function fetchCursorUsage(options = {}) {
-    const cookieHeader = resolveCursorCookieHeader();
+    const cookieHeader = await resolveCursorCookieHeader();
     if (!cookieHeader) {
         return { provider: "Cursor", windows: [], error: "no-auth", fetchedAt: Date.now() };
     }
     try {
-        const data = await fetchJsonWithCookie("https://cursor.com/api/usage-summary", cookieHeader);
+        const data = await fetchJsonWithCookie("https://cursor.com/api/usage-summary", cookieHeader, options);
         const windows = parseCursorUsageSummary(data, options.labelStyle);
         return { provider: "Cursor", windows, fetchedAt: Date.now() };
     }

@@ -4,15 +4,32 @@ import { join } from "node:path";
 import { authCredential, loadAuthJson } from "../auth/auth.js";
 import { clampPercent, formatResetSeconds, formatResetTime, safeError } from "../shared/format.js";
 import { fetchJson } from "../shared/http.js";
+import { kindForWindowMinutes, labelForWindowMinutes } from "../shared/windows.js";
 export async function fetchCodexUsage(options = {}) {
-    let token = options.apiKey || authCredential("openai-codex");
-    let accountId = loadAuthJson()["openai-codex"]?.accountId;
+    // Resolve the token and its account id from the same credential source: a
+    // mismatched pair would send another account's ChatGPT-Account-Id header.
+    let token;
+    let accountId;
+    if (options.apiKey) {
+        token = options.apiKey;
+    }
+    else {
+        token = authCredential("openai-codex");
+        if (token) {
+            const block = loadAuthJson()["openai-codex"];
+            if (typeof block?.accountId === "string" && block.accountId.trim()) {
+                accountId = block.accountId.trim();
+            }
+        }
+    }
     if (!token) {
         const codexPath = join(process.env.CODEX_HOME || join(homedir(), ".codex"), "auth.json");
         try {
             const data = JSON.parse(readFileSync(codexPath, "utf-8"));
             token = data.OPENAI_API_KEY || data.tokens?.access_token;
-            accountId ||= data.tokens?.account_id;
+            const fromFile = data.tokens?.account_id;
+            if (typeof fromFile === "string" && fromFile.trim())
+                accountId = fromFile.trim();
         }
         catch {
             // No Codex credential.
@@ -42,10 +59,19 @@ export async function fetchCodexUsage(options = {}) {
             const usedPercent = Number(window.used_percent);
             if (!Number.isFinite(usedPercent))
                 continue;
+            // Time remaining is not the window duration. Do not round away seconds.
+            const seconds = window.limit_window_seconds;
+            const windowMinutes = typeof seconds === "number" && Number.isFinite(seconds) && seconds > 0
+                ? seconds / 60 : undefined;
+            const kind = kindForWindowMinutes(windowMinutes);
+            const validReset = resetAt && Number.isFinite(resetAt.getTime()) ? resetAt : undefined;
             windows.push({
-                label,
+                label: labelForWindowMinutes(windowMinutes, label),
                 usedPercent: clampPercent(usedPercent),
-                resetsIn: resetAt ? formatResetTime(resetAt) : formatResetSeconds(Number(window.reset_after_seconds)),
+                ...(windowMinutes !== undefined ? { windowMinutes } : {}),
+                ...(kind ? { kind } : {}),
+                ...(validReset ? { resetsAt: validReset.toISOString() } : {}),
+                resetsIn: validReset ? formatResetTime(validReset) : formatResetSeconds(Number(window.reset_after_seconds)),
             });
         }
         return { provider: "Codex", windows, fetchedAt: Date.now() };

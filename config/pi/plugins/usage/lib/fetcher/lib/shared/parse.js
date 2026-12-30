@@ -1,0 +1,26 @@
+/** Shared shape and value helpers for provider responses. */
+export function asObject(value) {
+    return value && typeof value === "object" && !Array.isArray(value)
+        ? value
+        : undefined;
+}
+/** A finite number already typed as a number. */
+export function finiteNumber(value) {
+    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
+}
+/** A finite number given as a number or a non-empty numeric string. */
+export function numericValue(value) {
+    if (typeof value === "number")
+        return Number.isFinite(value) ? value : undefined;
+    if (typeof value !== "string" || !value.trim())
+        return undefined;
+    const parsed = Number(value);
+    return Number.isFinite(parsed) ? parsed : undefined;
+}
+/** Parse a non-empty string into a valid Date. */
+export function parseDateString(value) {
+    if (typeof value !== "string" || !value.trim())
+        return undefined;
+    const date = new Date(value);
+    return Number.isFinite(date.getTime()) ? date : undefined;
+}

@@ -1,6 +1,7 @@
 import { authCredential, resolveAuthValue } from "../auth/auth.js";
 import { clampPercent, formatResetTime, safeError } from "../shared/format.js";
 import { fetchJson } from "../shared/http.js";
+import { kindForWindowMinutes } from "../shared/windows.js";
 export async function fetchKimiUsage(apiKeyOrOptions, maybeOptions) {
     const options = typeof apiKeyOrOptions === "object" && apiKeyOrOptions !== null
         ? apiKeyOrOptions
@@ -23,14 +24,20 @@ export async function fetchKimiUsage(apiKeyOrOptions, maybeOptions) {
             if (Number.isFinite(windowLimit) && windowLimit > 0 && Number.isFinite(windowRemaining)) {
                 const used = windowLimit - windowRemaining;
                 const usedPercent = clampPercent((used / windowLimit) * 100);
-                const resetDate = limit.detail?.resetTime ? new Date(limit.detail.resetTime) : undefined;
-                const label = limit.window?.duration && limit.window?.timeUnit === "TIME_UNIT_MINUTE"
-                    ? `${Math.round(limit.window.duration / 60)}h`
-                    : "Window";
+                const parsedReset = limit.detail?.resetTime ? new Date(limit.detail.resetTime) : undefined;
+                const resetDate = parsedReset && Number.isFinite(parsedReset.getTime()) ? parsedReset : undefined;
+                const windowMinutes = typeof limit.window?.duration === "number" && limit.window?.timeUnit === "TIME_UNIT_MINUTE"
+                    ? limit.window.duration
+                    : undefined;
+                const label = windowMinutes !== undefined ? `${Math.round(windowMinutes / 60)}h` : "Window";
+                const kind = kindForWindowMinutes(windowMinutes);
                 windows.push({
                     label,
                     usedPercent,
+                    ...(windowMinutes !== undefined ? { windowMinutes } : {}),
+                    ...(kind ? { kind } : {}),
                     resetsIn: resetDate ? formatResetTime(resetDate) : undefined,
+                    ...(resetDate ? { resetsAt: resetDate.toISOString() } : {}),
                 });
             }
         }
@@ -40,10 +47,15 @@ export async function fetchKimiUsage(apiKeyOrOptions, maybeOptions) {
         if (Number.isFinite(weeklyLimit) && weeklyLimit > 0 && Number.isFinite(weeklyRemaining)) {
             const used = weeklyLimit - weeklyRemaining;
             const usedPercent = clampPercent((used / weeklyLimit) * 100);
+            const parsedWeeklyReset = weeklyResetTime ? new Date(weeklyResetTime) : undefined;
+            const weeklyReset = parsedWeeklyReset && Number.isFinite(parsedWeeklyReset.getTime()) ? parsedWeeklyReset : undefined;
             windows.push({
                 label: "Week",
                 usedPercent,
-                resetsIn: weeklyResetTime ? formatResetTime(new Date(weeklyResetTime)) : undefined,
+                windowMinutes: 7 * 24 * 60,
+                kind: "weekly",
+                resetsIn: weeklyReset ? formatResetTime(weeklyReset) : undefined,
+                ...(weeklyReset ? { resetsAt: weeklyReset.toISOString() } : {}),
             });
         }
         return { provider: "Kimi Coding", windows, fetchedAt: Date.now() };

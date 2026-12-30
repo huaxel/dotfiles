@@ -1,6 +1,7 @@
 import { authCredential, resolveAuthValue } from "../auth/auth.js";
 import { clampPercent, formatResetTime, safeError } from "../shared/format.js";
 import { fetchJson } from "../shared/http.js";
+import { kindForWindowMinutes } from "../shared/windows.js";
 const BASE_URLS = {
     global: "https://api.z.ai",
     "bigmodel-cn": "https://open.bigmodel.cn",
@@ -29,9 +30,21 @@ export function parseZaiUsage(input) {
         }
         const minutes = limit.type === "TIME_LIMIT" ? 30 * 24 * 60 : (limit.number && unitMinutes[limit.unit ?? -1] ? limit.number * unitMinutes[limit.unit] : 0);
         const resetAt = Number.isInteger(limit.nextResetTime) ? new Date(limit.nextResetTime) : undefined;
-        const resetsIn = resetAt && Number.isFinite(resetAt.getTime()) ? formatResetTime(resetAt) : undefined;
+        const validReset = resetAt && Number.isFinite(resetAt.getTime()) ? resetAt : undefined;
+        const resetsIn = validReset ? formatResetTime(validReset) : undefined;
         const label = limit.type === "TIME_LIMIT" ? "MCP" : minutes === 300 ? "5h" : minutes === 10080 ? "Week" : minutes === 43200 ? "Month" : minutes >= 60 && minutes % 60 === 0 ? `${minutes / 60}h` : minutes ? `${minutes}m` : "Quota";
-        return [{ window: { label, usedPercent: clampPercent(percent), ...(resetsIn ? { resetsIn } : {}) }, minutes }];
+        const window = {
+            label,
+            usedPercent: clampPercent(percent),
+            ...(resetsIn ? { resetsIn } : {}),
+            ...(validReset ? { resetsAt: validReset.toISOString() } : {}),
+        };
+        if (minutes)
+            window.windowMinutes = minutes;
+        const kind = limit.type === "TIME_LIMIT" ? "other" : kindForWindowMinutes(minutes);
+        if (kind)
+            window.kind = kind;
+        return [{ window, minutes }];
     });
     return parsed.sort((a, b) => a.minutes - b.minutes).map((entry) => entry.window);
 }

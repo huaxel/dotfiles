@@ -28,21 +28,26 @@ export async function fetchClaudeUsage(options = {}) {
             },
         }, options.timeoutMs ?? 10_000, options.fetchImpl ?? fetch);
         const windows = [];
-        const addWindow = (source, label) => {
+        const addWindow = (source, label, kind, windowMinutes) => {
             const utilization = Number(source?.utilization);
             if (!Number.isFinite(utilization))
                 return;
+            const resetAt = source?.resets_at ? new Date(source.resets_at) : undefined;
             windows.push({
                 label,
                 usedPercent: normalizePercent(utilization),
-                resetsIn: source.resets_at ? formatResetTime(new Date(source.resets_at)) : undefined,
+                kind,
+                windowMinutes,
+                ...(resetAt && Number.isFinite(resetAt.getTime())
+                    ? { resetsIn: formatResetTime(resetAt), resetsAt: resetAt.toISOString() }
+                    : {}),
             });
         };
-        addWindow(data.five_hour, "5h");
-        addWindow(data.seven_day, "Week");
+        addWindow(data.five_hour, "5h", "session", 5 * 60);
+        addWindow(data.seven_day, "Week", "weekly", 7 * 24 * 60);
         // Some subscription variants expose a monthly bucket; do not synthesize
         // one when the endpoint omits it.
-        addWindow(data.monthly ?? data.thirty_day ?? data.thirty_day_window, "Month");
+        addWindow(data.monthly ?? data.thirty_day ?? data.thirty_day_window, "Month", "monthly", 30 * 24 * 60);
         return { provider: "Claude", windows, fetchedAt: Date.now() };
     }
     catch (error) {

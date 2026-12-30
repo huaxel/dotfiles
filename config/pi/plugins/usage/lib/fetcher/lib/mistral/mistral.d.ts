@@ -1,4 +1,5 @@
 import type { QuotaFetchOptions, QuotaSnapshot, QuotaWindow } from "../shared/quota-types.ts";
+export { readVibeEnvFileApiKey, readVibeKeyringApiKey } from "./vibe-secrets.ts";
 export declare const MISTRAL_API_ORIGIN = "https://api.mistral.ai";
 export declare const MISTRAL_BUDGET_PATH = "/v1/billing/budget";
 export declare const MISTRAL_ADMIN_ORIGIN = "https://admin.mistral.ai";
@@ -36,10 +37,13 @@ export declare function buildMistralWindows(budgets: MistralBudgets): QuotaWindo
  * Monthly Mistral allowances.
  *
  * The API key reads `/v1/billing/budget`, which reports both the API and Vibe
- * Code allowances as percentages with their reset date. Without an API key the
- * fetcher falls back to the admin subscription page, which embeds the same
- * budgets and needs the browser session cookie from `quota-sessions.json`
- * (`mistral.cookie`). No allowance means no percentage: an account whose plan
- * exposes neither reports `allowance-not-exposed` rather than a fake 0%.
+ * Code allowances as percentages with their reset date. Keys are tried in
+ * order (explicit, `MISTRAL_API_KEY`, `auth.json`, Vibe's `$VIBE_HOME/.env`,
+ * then the Vibe CLI's OS keyring credential) so a stale pi key cannot hide
+ * the account Vibe uses. A Vibe OIDC session is tried next, then the admin
+ * subscription page with the browser session cookie from
+ * `quota-sessions.json` (`mistral.cookie`). No allowance means no percentage:
+ * an account whose plan exposes neither reports `allowance-not-exposed`
+ * rather than a fake 0%.
  */
 export declare function fetchMistralUsage(options?: QuotaFetchOptions): Promise<QuotaSnapshot>;

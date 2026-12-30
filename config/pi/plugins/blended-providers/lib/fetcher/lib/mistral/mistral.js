@@ -2,6 +2,10 @@ import { authCredential } from "../auth/auth.js";
 import { quotaSessionCookie } from "../auth/web-sessions.js";
 import { clampPercent, formatResetTime, safeError } from "../shared/format.js";
 import { fetchJson, readTextLimited } from "../shared/http.js";
+import { asObject, numericValue, parseDateString } from "../shared/parse.js";
+import { readVibeEnvFileApiKey, readVibeKeyringApiKey, } from "./vibe-secrets.js";
+import { resolveVibeOidcHeaders } from "./vibe-oidc.js";
+export { readVibeEnvFileApiKey, readVibeKeyringApiKey } from "./vibe-secrets.js";
 export const MISTRAL_API_ORIGIN = "https://api.mistral.ai";
 export const MISTRAL_BUDGET_PATH = "/v1/billing/budget";
 export const MISTRAL_ADMIN_ORIGIN = "https://admin.mistral.ai";
@@ -20,26 +24,6 @@ const MAX_JSON_DEPTH = 64;
  */
 const BROWSER_USER_AGENT = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/131.0.0.0 Safari/537.36";
 const CURRENCY_SYMBOLS = { EUR: "\u20ac", USD: "$", GBP: "\u00a3" };
-function asRecord(value) {
-    return value && typeof value === "object" && !Array.isArray(value)
-        ? value
-        : undefined;
-}
-function finiteNumber(value) {
-    if (typeof value === "number" && Number.isFinite(value))
-        return value;
-    if (typeof value === "string" && value.trim()) {
-        const parsed = Number(value.trim());
-        return Number.isFinite(parsed) ? parsed : undefined;
-    }
-    return undefined;
-}
-function parseDate(value) {
-    if (typeof value !== "string" || !value.trim())
-        return undefined;
-    const date = new Date(value);
-    return Number.isFinite(date.getTime()) ? date : undefined;
-}
 /** End index (exclusive) of the JSON container starting at `start`, or -1. */
 function matchJson(text, start) {
     const open = text[start];
@@ -113,11 +97,11 @@ function flightText(html) {
     return chunks.join("");
 }
 function parseBudgetEntry(value) {
-    const record = asRecord(value);
+    const record = asObject(value);
     if (!record)
         return undefined;
-    const usagePercentage = finiteNumber(record.usage_percentage);
-    const initialBudget = finiteNumber(record.initial_budget);
+    const usagePercentage = numericValue(record.usage_percentage);
+    const initialBudget = numericValue(record.initial_budget);
     const currency = typeof record.currency === "string" ? record.currency.trim().toUpperCase() : "";
     if (usagePercentage === undefined || usagePercentage < 0)
         return undefined;
@@ -125,7 +109,7 @@ function parseBudgetEntry(value) {
         return undefined;
     if (!currency)
         return undefined;
-    return { usagePercentage, initialBudget, currency, resetAt: parseDate(record.reset_at) };
+    return { usagePercentage, initialBudget, currency, resetAt: parseDateString(record.reset_at) };
 }
 /**
  * `/v1/billing/budget` reports the monthly allowances: `api_budget` for the
@@ -134,7 +118,7 @@ function parseBudgetEntry(value) {
  * omits the nested key.
  */
 export function parseMistralBudgets(data) {
-    const root = asRecord(data);
+    const root = asObject(data);
     if (!root)
         return {};
     return collectBudgets(root, true);
@@ -175,7 +159,7 @@ function findBudgetObject(text) {
         catch {
             throw new Error("invalid-response");
         }
-        const record = asRecord(parsed);
+        const record = asObject(parsed);
         if (record)
             return record;
     }
@@ -211,6 +195,8 @@ function budgetWindow(label, budget) {
     return {
         label,
         usedPercent: clampPercent(budget.usagePercentage),
+        windowMinutes: 30 * 24 * 60,
+        kind: "monthly",
         ...(resetDate
             ? { resetsAt: resetDate.toISOString(), resetsIn: formatResetTime(resetDate) }
             : {}),
@@ -234,14 +220,44 @@ function safeMistralError(error) {
         return "invalid-response";
     return safeError(error);
 }
-function mistralApiKey(options) {
-    const explicit = options.apiKey?.trim();
-    if (explicit)
-        return explicit;
-    const env = process.env.MISTRAL_API_KEY?.trim();
-    if (env)
-        return env;
-    return authCredential("mistral")?.trim() || undefined;
+function mistralApiKeys(options) {
+    const keys = [];
+    const add = (value) => {
+        const trimmed = value?.trim();
+        if (trimmed && !keys.includes(trimmed))
+            keys.push(trimmed);
+    };
+    add(options.apiKey);
+    add(process.env.MISTRAL_API_KEY);
+    add(authCredential("mistral"));
+    add(readVibeEnvFileApiKey());
+    return keys;
+}
+async function vibeKeyringApiKey(options) {
+    try {
+        const value = options.vibeKeyringApiKey
+            ? await options.vibeKeyringApiKey()
+            : await readVibeKeyringApiKey();
+        return value?.trim() || undefined;
+    }
+    catch {
+        return undefined;
+    }
+}
+async function fetchMistralBudgetWindows(headers, timeoutMs, fetchImpl) {
+    try {
+        const { data } = await fetchJson(`${MISTRAL_API_ORIGIN}${MISTRAL_BUDGET_PATH}`, { headers: { Accept: "application/json", ...headers } }, timeoutMs, fetchImpl);
+        const windows = buildMistralWindows(parseMistralBudgets(data));
+        if (windows.length > 0)
+            return { windows };
+        return { error: "allowance-not-exposed" };
+    }
+    catch (error) {
+        return { error: safeMistralError(error) };
+    }
+}
+function apiKeyHeaders(apiKey) {
+    return { Authorization: `Bearer ${apiKey}` };
 }
 async function fetchAdminSubscriptionPage(cookieHeader, timeoutMs, fetchImpl) {
     const controller = new AbortController();
@@ -274,32 +290,43 @@ async function fetchAdminSubscriptionPage(cookieHeader, timeoutMs, fetchImpl) {
  * Monthly Mistral allowances.
  *
  * The API key reads `/v1/billing/budget`, which reports both the API and Vibe
- * Code allowances as percentages with their reset date. Without an API key the
- * fetcher falls back to the admin subscription page, which embeds the same
- * budgets and needs the browser session cookie from `quota-sessions.json`
- * (`mistral.cookie`). No allowance means no percentage: an account whose plan
- * exposes neither reports `allowance-not-exposed` rather than a fake 0%.
+ * Code allowances as percentages with their reset date. Keys are tried in
+ * order (explicit, `MISTRAL_API_KEY`, `auth.json`, Vibe's `$VIBE_HOME/.env`,
+ * then the Vibe CLI's OS keyring credential) so a stale pi key cannot hide
+ * the account Vibe uses. A Vibe OIDC session is tried next, then the admin
+ * subscription page with the browser session cookie from
+ * `quota-sessions.json` (`mistral.cookie`). No allowance means no percentage:
+ * an account whose plan exposes neither reports `allowance-not-exposed`
+ * rather than a fake 0%.
  */
 export async function fetchMistralUsage(options = {}) {
-    const apiKey = mistralApiKey(options);
-    const cookieHeader = quotaSessionCookie("mistral");
-    if (!apiKey && !cookieHeader) {
-        return { provider: "Mistral", windows: [], error: "no-auth", fetchedAt: Date.now() };
-    }
     const timeoutMs = options.timeoutMs ?? 10_000;
     const fetchImpl = options.fetchImpl ?? fetch;
+    const apiKeys = mistralApiKeys(options);
+    const cookieHeader = quotaSessionCookie("mistral");
     let failure;
-    if (apiKey) {
-        try {
-            const { data } = await fetchJson(`${MISTRAL_API_ORIGIN}${MISTRAL_BUDGET_PATH}`, { headers: { Accept: "application/json", Authorization: `Bearer ${apiKey}` } }, timeoutMs, fetchImpl);
-            const windows = buildMistralWindows(parseMistralBudgets(data));
-            if (windows.length > 0)
-                return { provider: "Mistral", windows, fetchedAt: Date.now() };
-            failure = "allowance-not-exposed";
-        }
-        catch (error) {
-            failure = safeMistralError(error);
-        }
+    for (const apiKey of apiKeys) {
+        const attempt = await fetchMistralBudgetWindows(apiKeyHeaders(apiKey), timeoutMs, fetchImpl);
+        if (attempt.windows)
+            return { provider: "Mistral", windows: attempt.windows, fetchedAt: Date.now() };
+        failure = attempt.error;
+    }
+    const keyringKey = await vibeKeyringApiKey(options);
+    if (keyringKey && !apiKeys.includes(keyringKey)) {
+        const attempt = await fetchMistralBudgetWindows(apiKeyHeaders(keyringKey), timeoutMs, fetchImpl);
+        if (attempt.windows)
+            return { provider: "Mistral", windows: attempt.windows, fetchedAt: Date.now() };
+        failure = attempt.error;
+    }
+    const oidcHeaders = await resolveVibeOidcHeaders(options);
+    if (oidcHeaders) {
+        const attempt = await fetchMistralBudgetWindows(oidcHeaders, timeoutMs, fetchImpl);
+        if (attempt.windows)
+            return { provider: "Mistral", windows: attempt.windows, fetchedAt: Date.now() };
+        failure = attempt.error;
+    }
+    if (apiKeys.length === 0 && !keyringKey && !oidcHeaders && !cookieHeader) {
+        return { provider: "Mistral", windows: [], error: "no-auth", fetchedAt: Date.now() };
     }
     if (cookieHeader) {
         try {

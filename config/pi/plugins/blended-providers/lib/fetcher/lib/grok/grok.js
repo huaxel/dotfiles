@@ -4,6 +4,8 @@ import { join, resolve } from "node:path";
 import { authCredential, resolveAuthValue } from "../auth/auth.js";
 import { clampPercent, formatResetTime, safeError } from "../shared/format.js";
 import { fetchJson } from "../shared/http.js";
+import { finiteNumber, parseDateString } from "../shared/parse.js";
+import { kindForWindowMinutes } from "../shared/windows.js";
 export const GROK_CREDITS_ENDPOINT = "https://cli-chat-proxy.grok.com/v1/billing?format=credits";
 const OIDC_SCOPE_PREFIX = "https://auth.x.ai::";
 const LEGACY_SCOPE = "https://accounts.x.ai/sign-in";
@@ -64,15 +66,6 @@ function grokToken(apiKey) {
         normalizeBearer(authCredential("grok", "supergrok")) ||
         grokCliToken());
 }
-function finiteNumber(value) {
-    return typeof value === "number" && Number.isFinite(value) ? value : undefined;
-}
-function parseDate(value) {
-    if (typeof value !== "string")
-        return undefined;
-    const date = new Date(value);
-    return Number.isFinite(date.getTime()) ? date : undefined;
-}
 function windowLabel(start, end) {
     if (!start || !end || end <= start)
         return "Credits";
@@ -106,17 +99,23 @@ export async function fetchGrokUsage(options = {}) {
         if (usedPercent === undefined)
             throw new Error("invalid-response");
         const period = config.currentPeriod;
-        const currentPeriodEnd = parseDate(period?.end);
-        const end = currentPeriodEnd ?? parseDate(config.billingPeriodEnd);
+        const currentPeriodEnd = parseDateString(period?.end);
+        const end = currentPeriodEnd ?? parseDateString(config.billingPeriodEnd);
         // Do not combine a start from the current-period object with a fallback end
         // from another period; duration is used only to label the quota window.
         const start = currentPeriodEnd
-            ? parseDate(period?.start)
-            : parseDate(config.billingPeriodStart);
+            ? parseDateString(period?.start)
+            : parseDateString(config.billingPeriodStart);
         const resetDate = end && end.getTime() > Date.now() ? end : undefined;
+        const windowMinutes = start && end && end > start
+            ? (end.getTime() - start.getTime()) / 60_000
+            : undefined;
+        const kind = kindForWindowMinutes(windowMinutes);
         const window = {
             label: windowLabel(start, end),
             usedPercent: clampPercent(usedPercent),
+            ...(windowMinutes !== undefined ? { windowMinutes } : {}),
+            ...(kind ? { kind } : {}),
             ...(resetDate
                 ? { resetsAt: resetDate.toISOString(), resetsIn: formatResetTime(resetDate) }
                 : {}),
