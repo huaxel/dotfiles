@@ -75,10 +75,12 @@ in
     # store smaller across generations and costs one background pass.
     auto-optimise-store = true;
   };
+  # Frequent rebuilds create many generations per day, so a 14-day cutoff
+  # never reclaimed anything; keep only the current generation plus a few days.
   nix.gc = {
     automatic = true;
     dates = "weekly";
-    options = "--delete-older-than 14d";
+    options = "--delete-older-than 3d";
   };
   nix.optimise.automatic = true;
 

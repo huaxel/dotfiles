@@ -951,6 +951,18 @@ nixos-switch host="":
         echo "System generation unchanged."
     fi
 
+    # Reclaim disk in the same pass. The weekly root nix-gc timer keeps system
+    # generations for 14 days and never touches Home Manager generations, so
+    # drop the old user generations now and collect every unreferenced path.
+    echo
+    echo "── Garbage collection ──"
+    if gc_output=$(nix-collect-garbage -d 2>&1); then
+        printf '%s' "$gc_output" | tail -n 3
+    else
+        printf '%s' "$gc_output" >&2
+        echo "⚠️  nix-collect-garbage failed; store left untouched." >&2
+    fi
+
 # Build the maca nix-darwin system without activating it.
 darwin-build:
     #!/usr/bin/env bash
