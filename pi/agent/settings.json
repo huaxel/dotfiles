@@ -2,7 +2,7 @@
   "enabledModels": [
     "opencode-go/deepseek-v4.1-flash",
     "antigravity/gemini-4-neon",
-    "antigravity/gemini-4-helium",
+    "antigravity/gemini-helium",
     "antigravity/claude-opus-5-5",
     "antigravity/claude-sonnet-5-5",
     "vibe/zai-glm-5-3",
