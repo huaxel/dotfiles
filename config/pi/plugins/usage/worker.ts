@@ -2,7 +2,6 @@ import { bool, contribute, defineFacet, obj, opt, str } from "@earendil-works/pi
 import { defineExtension } from "@earendil-works/pi-roam/v1/worker";
 import { defineTool, HarnessPlugins } from "@earendil-works/pi-roam/v1/worker/harness";
 import * as fetcherModule from "./lib/fetcher/index.js";
-import { usageFetcherQuotaSource, type QuotaSnapshot } from "./lib/quota.ts";
 import { usagePlugin } from "./plugin.ts";
 
 interface UsageWindow {
@@ -34,25 +33,13 @@ function loadUsage(): Promise<UsageModule> {
 	return usageModulePromise;
 }
 
-const EXTRA_PROVIDERS = ["opendesign", "vercel-ai-gateway", "vibe"] as const;
-const EXTRA_ALIASES: Readonly<Record<string, string>> = {
-	vercel: "vercel-ai-gateway",
-	"vercel-ai-gateway": "vercel-ai-gateway",
-	opendesign: "opendesign",
-	vibe: "vibe",
-};
+const EXTRA_PROVIDERS = ["vibe"] as const;
 
 function canonicalProviders(map: Readonly<Record<string, string>>): string[] {
 	return [...new Set([...Object.values(map), ...EXTRA_PROVIDERS])].sort();
 }
 
 async function fetchUsage(usage: UsageModule, requested: string): Promise<UsageSnapshot | null | undefined> {
-	const normalized = requested.trim().toLowerCase();
-	const extra = EXTRA_ALIASES[normalized];
-	if (extra !== undefined) {
-		const snapshot = await usageFetcherQuotaSource.fetch(extra);
-		return snapshot as QuotaSnapshot | null;
-	}
 	const provider = usage.detectProvider ? usage.detectProvider(requested) : requested;
 	return usage.fetchProviderUsage(provider, {});
 }
@@ -94,7 +81,8 @@ function usageTool() {
 		description:
 			"Read current quota/usage windows for an AI provider. Accepted provider names include " +
 			"opencode-go, claude, codex, copilot, gemini, kimi, synthetic, zai, grok, mistral, cursor, " +
-			"commandcode, openference, cline-pass, umans, opendesign, vercel-ai-gateway and vibe " +
+			"commandcode, openference, cline-pass, umans, opendesign, vercel-ai-gateway, vibe, " +
+			"antigravity, fireworks, routerplus and dl " +
 			"(aliases like anthropic, opencode, vercel and supergrok work). " +
 			"Omit provider to list the accepted canonical names. Pass raw=true for the raw snapshot JSON.",
 		parameters: obj({

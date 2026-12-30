@@ -2,7 +2,7 @@ import { PROVIDER_MAP } from "./fetcher/index.js";
 import { usageFetcherQuotaSource, type QuotaSnapshot } from "./quota.ts";
 import type { UsageProviderRow } from "../contract.ts";
 
-const EXTRA_PROVIDERS = ["opendesign", "vercel-ai-gateway", "vibe"] as const;
+const EXTRA_PROVIDERS = ["vibe"] as const;
 const CACHE_TTL_MS = 5 * 60 * 1000;
 
 const LABELS: Readonly<Record<string, string>> = {
@@ -24,6 +24,10 @@ const LABELS: Readonly<Record<string, string>> = {
 	opendesign: "OpenDesign",
 	"vercel-ai-gateway": "Vercel AI Gateway",
 	vibe: "Vibe",
+	antigravity: "Antigravity",
+	fireworks: "Fireworks",
+	routerplus: "RouterPlus",
+	dl: "dl",
 };
 
 const cache = new Map<string, { at: number; snapshot: QuotaSnapshot }>();

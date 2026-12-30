@@ -2,8 +2,8 @@
 
 Pi Roam shares the TUI's instructions, skills, credentials and some model files,
 but it cannot load TUI extension packages directly. The parity layer is split
-between local Roam plugins under `config/pi/plugins/`, shared prompt templates
-under `pi/agent/prompts/`, and shared config files under `pi/agent/`.
+between local Roam plugins under `config/pi/plugins/` and shared config files
+under `pi/agent/`.
 
 ## Runtime layout
 
@@ -32,11 +32,11 @@ under `pi/agent/prompts/`, and shared config files under `pi/agent/`.
 | `local.opendesign` | `config/pi/plugins/opendesign` | OpenDesign Router provider with live catalog discovery |
 | `local.tailnet-host` | `config/pi/plugins/tailnet-host` | Tailnet Serve host plugin for Pi Roam |
 | `local.todos` | `config/pi/plugins/todos` | Shared project todo tools (local filesystem, plus remote session ExecutionEnv storage) |
-| `local.usage` | `config/pi/plugins/usage` | `provider_usage` quota tool with vendored usage fetcher plus Vercel, OpenDesign and Vibe quota adapters; `Usage` app page with provider cards and refresh, plus a chat composer footer showing the current provider's quota windows |
+| `local.usage` | `config/pi/plugins/usage` | `provider_usage` quota tool backed by the vendored 0.9.0 usage fetcher (OpenDesign, Vercel, Vibe/Mistral, Antigravity, Fireworks, RouterPlus and the existing providers); `Usage` app page with provider cards and refresh, plus a chat composer footer showing the current provider's quota windows |
 | `local.vibe` | `config/pi/plugins/vibe` | Mistral Vibe ACP provider |
 | `local.web` | `config/pi/plugins/web` | `web_search` (including `includeContent`), `fetch_content` (HTML, raw, PDF text, images, answer, Firecrawl fallback, GitHub repo clone, GitHub issue/PR, YouTube transcripts), `get_search_content`, and `source_check` tools |
 
-## Shared config and prompt templates
+## Shared config
 
 - `~/.config/pi/AGENTS.md` mirrors `~/dotfiles/AGENTS.md`
 - `~/.config/pi/mcp.json` is generated from `pi/agent/mcp.json` with absolute
@@ -47,22 +47,6 @@ under `pi/agent/prompts/`, and shared config files under `pi/agent/`.
   framearch models come from `local.llama-servers`
 - `pi/agent/llama-servers.json` configures local and Tailnet llama.cpp routers
 - `pi/agent/blended-providers.json` configures blended pools
-- `pi/agent/prompts/go-on.md` provides `/go-on` using the exact `pi-go-on`
-  continuation prompt
-- `pi/agent/prompts/go-on-mode.md` provides `/go-on-mode [on|off]`, backed by
-  `local.go-on`
-- `pi/agent/prompts/blended.md` provides `/blended [refresh]`, which asks the
-  agent to call `blended_status`
-- `pi/agent/prompts/context.md` provides `/context` to call `projection_state`
-  and `/context gauge on|off` to toggle the optional request gauge
-- `pi/agent/prompts/context-gauge.md` provides `/context-gauge on|off` as a
-  composer-menu alias for the gauge command
-- `pi/agent/prompts/memory-summary.md` provides `/memory-summary`, a manual
-  summary-into-daily-log equivalent of the TUI exit summary
-- `pi/agent/prompts/handoff.md` provides `/handoff [goal]`, mapping the TUI
-  restart handoff flow to Pi Roam's native context handoff tool
-- `pi/agent/prompts/usage.md` provides `/usage [provider]`, which asks the agent
-  to call `provider_usage`
 
 ## Known differences from the TUI
 

@@ -6,6 +6,7 @@
  * usage source keeps the policy and routing provider-agnostic.
  */
 import { fetchProviderUsage } from "./fetcher/index.js";
+import { fetchVibeMistralQuota } from "./mistral-quota.ts";
 import { normalizeQuotaSnapshot, type QuotaSnapshot } from "./windows.ts";
 
 export type { QuotaSnapshot, QuotaWindow } from "./windows.ts";
@@ -25,6 +26,10 @@ function quotaErrorSnapshot(provider: string, error: string): QuotaSnapshot {
 export const usageFetcherQuotaSource: QuotaSource = {
 	async fetch(provider) {
 		try {
+			if (provider.trim().toLowerCase() === "vibe") {
+				const vibe = await fetchVibeMistralQuota({ timeoutMs: DEFAULT_QUOTA_TIMEOUT_MS });
+				if (vibe) return normalizeQuotaSnapshot(vibe);
+			}
 			const snapshot = await fetchProviderUsage(provider, { timeoutMs: DEFAULT_QUOTA_TIMEOUT_MS });
 			return snapshot
 				? normalizeQuotaSnapshot(snapshot)
