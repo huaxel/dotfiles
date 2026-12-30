@@ -27,7 +27,11 @@ $env.PRIME_AGENT_CODING_AGENT_DIR = ($env.HOME | path join "prime-agent/agent")
 $env.BUN_INSTALL = ($env.HOME | path join ".bun")
 # Nushell does not source POSIX session-variable scripts, and uv-managed Python
 # (e.g. google-colab-cli) cannot verify HTTPS on NixOS without a CA bundle file.
-if $nu.os-info.name != "windows" and ("/etc/ssl/certs/ca-certificates.crt" | path exists) {
+# macOS is excluded: Apple's /usr/bin/curl switches to its LibreSSL backend when
+# SSL_CERT_FILE is set, and the nix-darwin bundle duplicates every plain cert as
+# a TRUSTED CERTIFICATE block, so LibreSSL aborts with "cert already in hash
+# table". Apple tools use the keychain; Nix tools get NIX_SSL_CERT_FILE below.
+if $nu.os-info.name not-in ["windows" "macos"] and ("/etc/ssl/certs/ca-certificates.crt" | path exists) {
     $env.SSL_CERT_FILE = ($env.SSL_CERT_FILE? | default "/etc/ssl/certs/ca-certificates.crt")
 }
 
@@ -66,6 +70,11 @@ if $nu.os-info.name == "macos" {
     # fall back to a CA store that fails on macOS with
     # UNABLE_TO_GET_ISSUER_CERT_LOCALLY. Match nix-darwin's path here.
     $env.NIX_SSL_CERT_FILE = ($env.NIX_SSL_CERT_FILE? | default "/etc/ssl/certs/ca-certificates.crt")
+    # Drop the bundle if an older session inherited it; see the SSL_CERT_FILE
+    # block above for why macOS curl rejects this file.
+    if ($env.SSL_CERT_FILE? == "/etc/ssl/certs/ca-certificates.crt") {
+        $env.SSL_CERT_FILE = null
+    }
     let hm_bin = ($env.HOME | path join ".nix-profile" "bin")
     let system_bin = "/run/current-system/sw/bin"
     let legacy_nix = "/nix/var/nix/profiles/default/bin"

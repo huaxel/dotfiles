@@ -16,8 +16,10 @@ ignored (use pi-sessions-link-legacy.py on each host), and the session file
 currently named by PI_SESSION_FILE is never read or overwritten.
 
 A real run holds a lock file inside the hub directory so two machines cannot
-merge into it at once. A lock left behind by a killed run is broken once it is
-older than --lock-timeout, and --break-lock breaks it immediately.
+merge into it at once. The holder refreshes the lock while it runs, so a merge
+longer than --lock-timeout is not stolen; a lock left behind by a killed run is
+broken once it is older than --lock-timeout, and --break-lock breaks it
+immediately.
 
 Example:
     scripts/pi-sessions-sync.py --hub fram:/home/juan/dotfiles/pi/agent/sessions --dry-run
@@ -38,6 +40,7 @@ import signal
 import socket
 import subprocess
 import sys
+import threading
 import time
 
 DEFAULT_HUB = "fram:/home/juan/dotfiles/pi/agent/sessions"
@@ -218,20 +221,54 @@ elif REQUEST["op"] == "lock":
             aside = lock.with_name(f"{lock.name}.stale-{os.getpid()}-{time.time_ns()}")
             try:
                 os.rename(lock, aside)
-                taken_age = time.time() - aside.stat().st_mtime
-                if taken_age <= REQUEST["stale_seconds"] and not REQUEST["force"]:
-                    os.rename(aside, lock)
-                    raise FileExistsError
-                os.unlink(aside)
-                fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
             except OSError:
                 RESULT = {"acquired": False, "holder": "another run took the stale lock",
                           "age": age}
             else:
-                os.write(fd, info.encode())
-                os.close(fd)
-                RESULT = {"acquired": True,
-                          "stale": age > REQUEST["stale_seconds"] and not REQUEST["force"]}
+                try:
+                    taken_age = time.time() - aside.stat().st_mtime
+                except OSError:
+                    taken_age = 0
+                if taken_age <= REQUEST["stale_seconds"] and not REQUEST["force"]:
+                    # The moved file was a fresh lock another run wrote after
+                    # the age check. Restore it; exclusive create means a third
+                    # racer at the path is never clobbered.
+                    try:
+                        content = aside.read_bytes()
+                    except OSError:
+                        content = b""
+                    try:
+                        fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+                    except OSError:
+                        pass
+                    else:
+                        try:
+                            os.write(fd, content)
+                        finally:
+                            os.close(fd)
+                    try:
+                        os.unlink(aside)
+                    except OSError:
+                        pass
+                    RESULT = {"acquired": False, "holder": "another run took the stale lock",
+                              "age": age}
+                else:
+                    try:
+                        os.unlink(aside)
+                    except OSError:
+                        pass
+                    try:
+                        fd = os.open(str(lock), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+                    except OSError:
+                        RESULT = {"acquired": False,
+                                  "holder": "another run took the stale lock", "age": age}
+                    else:
+                        try:
+                            os.write(fd, info.encode())
+                        finally:
+                            os.close(fd)
+                        RESULT = {"acquired": True,
+                                  "stale": age > REQUEST["stale_seconds"] and not REQUEST["force"]}
         else:
             try:
                 holder = lock.read_text(encoding="utf-8", errors="replace").strip()
@@ -242,6 +279,24 @@ elif REQUEST["op"] == "lock":
         os.write(fd, info.encode())
         os.close(fd)
         RESULT = {"acquired": True, "stale": False}
+elif REQUEST["op"] == "lock_refresh":
+    lock = Path(REQUEST["path"])
+    info = REQUEST["info"]
+    try:
+        holder = lock.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        RESULT = {"refreshed": False, "reason": "missing"}
+    else:
+        if info not in holder:
+            RESULT = {"refreshed": False, "reason": "held by another run",
+                      "holder": holder.strip()}
+        else:
+            try:
+                os.utime(lock, None)
+            except OSError:
+                RESULT = {"refreshed": False, "reason": "missing"}
+            else:
+                RESULT = {"refreshed": True}
 elif REQUEST["op"] == "unlock":
     lock = Path(REQUEST["path"])
     info = REQUEST["info"]
@@ -304,6 +359,32 @@ def local_lock_status(path: Path) -> dict:
     return {"held": True, "holder": holder, "age": age}
 
 
+def restore_aside(path: Path, aside: Path) -> None:
+    """Put a fresh lock back after taking it aside by mistake.
+
+    A third racer may have created a new lock at the path since the rename, so
+    restoring uses an exclusive create: it fills an empty path but never
+    clobbers the new holder's lock.
+    """
+    try:
+        content = aside.read_bytes()
+    except OSError:
+        content = b""
+    try:
+        fd = os.open(str(path), os.O_CREAT | os.O_EXCL | os.O_WRONLY, 0o644)
+    except OSError:
+        pass
+    else:
+        try:
+            os.write(fd, content)
+        finally:
+            os.close(fd)
+    try:
+        os.unlink(aside)
+    except OSError:
+        pass
+
+
 def steal_lock(path: Path, info: str, stale_seconds: int, force: bool = False) -> bool:
     """Take an expired lock, so that only one run of many can win.
 
@@ -327,10 +408,7 @@ def steal_lock(path: Path, info: str, stale_seconds: int, force: bool = False) -
         except OSError:
             taken_age = 0
         if taken_age <= stale_seconds:
-            try:
-                os.rename(aside, path)
-            except OSError:
-                pass
+            restore_aside(path, aside)
             return False
     try:
         os.unlink(aside)
@@ -359,6 +437,20 @@ def local_lock_acquire(path: Path, info: str, stale_seconds: int, force: bool) -
     os.write(fd, info.encode())
     os.close(fd)
     return {"acquired": True, "stale": False}
+
+
+def local_lock_refresh(path: Path, info: str) -> dict:
+    try:
+        holder = path.read_text(encoding="utf-8", errors="replace")
+    except OSError:
+        return {"refreshed": False, "reason": "missing"}
+    if info not in holder:
+        return {"refreshed": False, "reason": "held by another run", "holder": holder.strip()}
+    try:
+        os.utime(path, None)
+    except OSError:
+        return {"refreshed": False, "reason": "missing"}
+    return {"refreshed": True}
 
 
 def local_lock_release(path: Path, info: str, force: bool) -> dict:
@@ -532,23 +624,54 @@ def main(argv: list[str]) -> int:
     # and the manifest skips it by name.
     lock_path = f"{hub_path.rstrip('/')}/{LOCK_NAME}"
     info = lock_info(host_label)
-    lock_state = {"held": False}
+    lock_state = {"held": False, "stop_heartbeat": None}
 
     def dispatch_lock(op: str, force: bool) -> dict:
-        request = {"op": op, "root": hub_path, "path": lock_path, "info": info,
+        request = {"op": "lock_refresh" if op == "refresh" else op,
+                   "root": hub_path, "path": lock_path, "info": info,
                    "stale_seconds": args.lock_timeout, "force": force}
         if remote:
             return remote_request(hub_host, request)
         if op == "lock":
             return local_lock_acquire(Path(lock_path), info, args.lock_timeout, force)
+        if op == "refresh":
+            return local_lock_refresh(Path(lock_path), info)
         if op == "unlock":
             return local_lock_release(Path(lock_path), info, force)
         return local_lock_status(Path(lock_path))
+
+    def start_heartbeat() -> None:
+        if args.lock_timeout <= 0:
+            return
+        stopper = threading.Event()
+        interval = max(1, min(60, args.lock_timeout // 3))
+
+        def beat() -> None:
+            while not stopper.wait(interval):
+                try:
+                    refreshed = dispatch_lock("refresh", False)
+                except SystemExit as exc:
+                    print(f"warning: hub lock refresh failed: {exc}", file=sys.stderr)
+                    return
+                except OSError as exc:
+                    print(f"warning: hub lock refresh failed: {exc}", file=sys.stderr)
+                    return
+                if not refreshed.get("refreshed"):
+                    print("warning: hub lock is no longer held by this run: "
+                          f"{refreshed.get('reason', 'unknown')}", file=sys.stderr)
+                    return
+
+        threading.Thread(target=beat, name="hub-lock-heartbeat", daemon=True).start()
+        lock_state["stop_heartbeat"] = stopper
 
     def release_lock() -> None:
         if not lock_state["held"]:
             return
         lock_state["held"] = False
+        stopper = lock_state["stop_heartbeat"]
+        if stopper is not None:
+            stopper.set()
+            lock_state["stop_heartbeat"] = None
         try:
             released = dispatch_lock("unlock", False)
         except SystemExit as exc:
@@ -578,6 +701,7 @@ def main(argv: list[str]) -> int:
         lock_state["held"] = True
         atexit.register(release_lock)
         install_termination_handlers(release_lock)
+        start_heartbeat()
 
     if remote:
         remote_manifest = remote_request(hub_host, {"op": "manifest", "root": hub_path})["files"]

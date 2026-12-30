@@ -71,6 +71,12 @@ mv "$work/config.yaml" .sops.yaml
 update --allow-key-drop environment.d
 sops --decrypt "$file" | cmp - "${live[0]}"
 for i in 1 2; do update "${names[i]}"; sops --decrypt "secrets/${names[i]}.enc" | cmp - "${live[i]}"; done
+# PI_CODING_AGENT_DIR moves the deployed pi agent dir; the source must follow it.
+agentdir="$work/agent"
+mkdir -p "$agentdir"
+printf '{"fixture":"override"}\n' >"$agentdir/quota-sessions.json"
+PI_CODING_AGENT_DIR="$agentdir" update pi-quota-sessions.json
+sops --decrypt secrets/pi-quota-sessions.json.enc | cmp - "$agentdir/quota-sessions.json"
 refuse ../other
 refuse environment.d pi-quota-sessions.json
 git diff --cached --exit-code

@@ -44,6 +44,14 @@ def check_env_change(old, new, allow_drop):
         raise SystemExit("Refusing fleet key removal or deactivation. Use --allow-key-drop if intentional.")
 
 
+def source_path(name: str) -> Path:
+    if name == "pi-quota-sessions.json":
+        agent_dir = os.environ.get("PI_CODING_AGENT_DIR", "").strip()
+        if agent_dir:
+            return Path(agent_dir) / "quota-sessions.json"
+    return home() / SOURCES[name]
+
+
 def home() -> Path:
     """Resolve the home directory the way the shell does.
 
@@ -69,7 +77,7 @@ def main():
         os.environ.setdefault("SOPS_AGE_KEY_FILE", str(key_file))
     original = dest.read_bytes()
     old = subprocess.check_output(["sops", "--decrypt", "--input-type", "binary", str(dest)])
-    new = (home() / SOURCES[args.name]).read_bytes()
+    new = source_path(args.name).read_bytes()
     if old == new:
         print(f"Unchanged: {dest}")
         return

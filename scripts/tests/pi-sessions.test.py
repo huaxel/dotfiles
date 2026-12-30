@@ -667,6 +667,26 @@ class StagedMergeTests(unittest.TestCase):
         self.assertIn("diverged", summary)
         self.assertIn("lineage", summary)
 
+    def test_failed_push_back_never_copies_the_hub_over_the_replica(self):
+        name = "2026-01-02T00-00-00-000Z_01a0e97b-301d-76da-8285-7929e713dacb.jsonl"
+        write(self.remote / name, b"replica bytes that hold more")
+        write(self.hub / name, b"short")
+
+        def fail_manifest(*_args, **_kwargs):
+            raise SystemExit("rex server version mismatch")
+
+        calls = []
+        self.module.rex_manifest = fail_manifest
+        self.module.rex = lambda *args, **kwargs: calls.append(args)
+        host = {"name": "fake-rex", "kind": "rex", "target": "https://fake",
+                "path": str(self.remote)}
+
+        summary = self.module.push_back_to(host, str(self.hub), 0)
+
+        self.assertEqual(calls, [])
+        self.assertEqual((self.remote / name).read_bytes(), b"replica bytes that hold more")
+        self.assertIn("untouched", summary)
+
     def test_push_back_is_skipped_unless_asked_for(self):
         name = "2026-01-02T00-00-00-000Z_01a0e97b-301d-76da-8285-7929e713dacb.jsonl"
         body = b'{"type":"session","version":3,"id":"01a0e97b-301d-76da-8285-7929e713dacb"}\n'
@@ -733,6 +753,33 @@ class LockStealTests(unittest.TestCase):
 
     def test_steal_backs_off_when_another_run_already_moved_the_lock(self):
         self.assertFalse(self.module.steal_lock(self.lock, "pid=2", 60))
+        self.assertFalse(self.lock.exists())
+
+    def test_restore_does_not_clobber_a_lock_a_third_run_created_meanwhile(self):
+        self.lock.write_text("pid=1", encoding="utf-8")
+        real_rename = os.rename
+
+        def racing_rename(src, dst):
+            real_rename(src, dst)
+            self.lock.write_text("pid=third", encoding="utf-8")
+
+        with mock.patch.object(self.module.os, "rename", side_effect=racing_rename):
+            self.assertFalse(self.module.steal_lock(self.lock, "pid=2", 60))
+        self.assertEqual(self.lock.read_text(encoding="utf-8"), "pid=third")
+        self.assertEqual(sorted(p.name for p in self.lock.parent.iterdir()),
+                         [".pi-sessions-sync.lock"])
+
+    def test_refresh_touches_only_its_own_lock(self):
+        self.lock.write_text("pid=1 host=hub", encoding="utf-8")
+        self.age_lock(120)
+        self.assertTrue(self.module.local_lock_refresh(self.lock, "pid=1")["refreshed"])
+        self.assertLess(time.time() - self.lock.stat().st_mtime, 10)
+        self.age_lock(120)
+        result = self.module.local_lock_refresh(self.lock, "pid=2")
+        self.assertFalse(result["refreshed"])
+        self.assertGreater(time.time() - self.lock.stat().st_mtime, 60)
+        self.lock.unlink()
+        self.assertFalse(self.module.local_lock_refresh(self.lock, "pid=1")["refreshed"])
         self.assertFalse(self.lock.exists())
 
 

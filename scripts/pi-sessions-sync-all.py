@@ -169,11 +169,10 @@ def push_back_to(host: dict, hub_path: str, settle: int) -> str:
             note += f", {len(diverged)} diverged and left alone"
         return f"{note} ({quiet} still being written)" if quiet else note
     except SystemExit as exc:
-        print(f"  incremental push-back unavailable ({str(exc).splitlines()[0]}); copying the tree",
+        detail = str(exc).splitlines()[0] if str(exc) else "failed"
+        print(f"  incremental push-back unavailable ({detail}); replica left untouched",
               file=sys.stderr)
-        rex("-S", host["target"], "cp", "-r", hub_path, f":{Path(host['path']).parent}",
-            timeout=3600)
-        return "hub tree copied wholesale"
+        return f"push-back unavailable ({detail}); replica left untouched"
 
 
 def merge_staged(host: dict, hub: str, hub_here: bool, hub_path: str, jobs: int,

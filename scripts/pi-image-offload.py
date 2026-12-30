@@ -133,7 +133,6 @@ class Stats:
         self.images = 0
         self.before_bytes = 0
         self.after_bytes = 0
-        self.store_added: dict[str, int] = {}
         self.skipped_bad = 0
         self.skipped_files: list[str] = []
 
@@ -146,9 +145,7 @@ def transform_content(content: list, store: Path, stats: Stats, apply: bool, see
             ref = ref_for(block["data"], block.get("mimeType"))
             if ref is not None:
                 sha, raw, mime = ref
-                if sha not in seen:
-                    seen[sha] = len(raw)
-                    stats.store_added[sha] = len(raw)
+                seen.setdefault(sha, len(raw))
                 if apply:
                     ensure_blob(store, sha, raw, mime)
                 out.append({"type": "text", "text": marker_for(sha, mime, len(raw))})
@@ -350,11 +347,12 @@ def main(argv: list[str] | None = None) -> int:
 
     mode = "applied" if args.apply else "dry-run"
     saved = stats.before_bytes - stats.after_bytes
-    store_bytes = sum(stats.store_added.values())
+    store_bytes = sum(seen.values())
+    store_label = "image store" if args.apply else "would store"
     print(f"{mode}: scanned {stats.files} session files, rewrote {stats.files_changed}")
     print(f"  images replaced: {stats.images} (unparsed image blocks left in place: {stats.skipped_bad})")
     print(f"  session bytes: {stats.before_bytes} -> {stats.after_bytes} (saved {saved})")
-    print(f"  image store: {len(stats.store_added)} unique blobs, {store_bytes} bytes ({store})")
+    print(f"  {store_label}: {len(seen)} unique blobs, {store_bytes} bytes ({store})")
     if stats.skipped_files:
         print(f"  skipped (active, recent or --skip): {len(stats.skipped_files)}")
     return 0
