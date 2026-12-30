@@ -2,10 +2,9 @@
   "enabledModels": [
     "opencode-go/deepseek-v4.1-flash",
     "antigravity/gemini-4-neon",
-    "antigravity/gemini-4-hydrogen",
+    "antigravity/gemini-4-helium",
     "antigravity/claude-opus-5-5",
     "antigravity/claude-sonnet-5-5",
-    "antigravity/gemini-4-carbon",
     "vibe/zai-glm-5-3",
     "vibe/mistral-large-4-0",
     "vibe/zai-glm-5-3-flash",
@@ -15,12 +14,13 @@
     "vercel-ai-gateway/deepseek/deepseek-v4.1-flash",
     "vercel-ai-gateway/deepseek/deepseek-v4.1-flash-1214",
     "opendesign/deepseek-v4.1-flash-1214",
-    "fireworks/accounts/fireworks/routers/deepseek-flash-latest",
     "claude-code/claude-opus-5-6",
-    "dl/tencent/hy4-flash",
     "dl/deepseek/deepseek-v4.1-flash-1214",
     "dl/moonshotai/kimi-k3.1-pro",
-    "google/gemini-4-carbon"
+    "google/gemini-4-carbon",
+    "fireworks/accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex",
+    "fireworks/accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast",
+    "routerplus/deepseek/deepseek-v4.1-flash-1214"
   ],
   "lastChangelogVersion": "0.0.0",
   "theme": "high-contrast",

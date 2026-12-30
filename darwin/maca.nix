@@ -17,6 +17,13 @@ let
   userHome = config.users.users.${primaryUser}.home;
 in
 {
+  # Keep the same 3-day rollback window as NixOS (nixos/fram/default.nix).
+  # darwin-switch also collects old user generations after each switch.
+  nix.gc = {
+    automatic = true;
+    options = "--delete-older-than 3d";
+  };
+
   homebrew = {
     enable = true;
     taps = [

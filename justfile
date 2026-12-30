@@ -504,6 +504,7 @@ check-windows:
 # Test host selection without running any privileged command.
 check-nixos-switch:
     bash scripts/tests/nixos-switch-target.test.sh
+    bash scripts/tests/nix-switch-finish.test.sh
     python3 scripts/tests/flake-lock-diff.test.py
 
 # Check mounted destination, encryption, keys, capacity, and session size.
@@ -929,38 +930,16 @@ nixos-switch host="":
     profile=/nix/var/nix/profiles/system
     previous=$(readlink -f "$profile" 2>/dev/null || true)
     previous_link=$(readlink "$profile" 2>/dev/null || true)
-    sudo nixos-rebuild switch --flake "{{dotfiles-dir}}#$host"
-    current=$(readlink -f "$profile" 2>/dev/null || true)
-    current_link=$(readlink "$profile" 2>/dev/null || true)
-    if [[ -n "$previous" && -n "$current" && "$previous" != "$current" ]]; then
-        echo
-        echo "── System generation: $previous_link -> $current_link ──"
-        if changes=$(nix store diff-closures "$previous" "$current" 2>/dev/null |
-            sed -E $'s/\x1b\\[[0-9;]*m//g'); then
-            if [[ -n "$changes" ]]; then
-                printf '%s\n' "$changes"
-            else
-                echo "  no package or unit version changes (configuration-only switch)"
-            fi
-        else
-            echo "⚠️  Could not compute closure diff; compare manually:" >&2
-            echo "    nix store diff-closures $previous $current" >&2
-        fi
-    else
-        echo "System generation unchanged."
+    if ! sudo nixos-rebuild switch --flake "{{dotfiles-dir}}#$host"; then
+        echo "❌ nixos-rebuild failed." >&2
+        echo "   If activation was interrupted, roll back with:" >&2
+        echo "   sudo nixos-rebuild switch --rollback" >&2
+        exit 1
     fi
-
-    # Reclaim disk in the same pass. The weekly root nix-gc timer keeps system
-    # generations for 14 days and never touches Home Manager generations, so
-    # drop the old user generations now and collect every unreferenced path.
-    echo
-    echo "── Garbage collection ──"
-    if gc_output=$(nix-collect-garbage -d 2>&1); then
-        printf '%s' "$gc_output" | tail -n 3
-    else
-        printf '%s' "$gc_output" >&2
-        echo "⚠️  nix-collect-garbage failed; store left untouched." >&2
-    fi
+    # The weekly root nix-gc timer handles system generations; this also drops
+    # old user generations older than 3d and collects unreferenced paths.
+    bash "{{dotfiles-dir}}/scripts/nix-switch-finish.sh" \
+        "$profile" "$previous" "$previous_link"
 
 # Build the maca nix-darwin system without activating it.
 darwin-build:
@@ -982,11 +961,24 @@ darwin-switch:
         echo "⚠️  Uncommitted changes: nix-darwin uses working-tree contents of Git-selected files." >&2
     fi
     just --justfile "{{justfile()}}" sync-omniwm-pin
+    # Record the active generation so the upgrade list survives the switch.
+    profile=/nix/var/nix/profiles/system
+    previous=$(readlink -f "$profile" 2>/dev/null || true)
+    previous_link=$(readlink "$profile" 2>/dev/null || true)
     # sudo starts a root shell where nix-command/flakes are disabled by default;
     # NIX_CONFIG propagates them to the darwin-rebuild child as well. -H avoids
     # Nix's "$HOME is not owned by you" warning when sudo preserves the caller's HOME.
-    exec sudo -H env NIX_CONFIG="experimental-features = nix-command flakes" \
-      nix run "{{dotfiles-dir}}#darwin-rebuild" -- switch --flake "{{dotfiles-dir}}#maca"
+    if ! sudo -H env NIX_CONFIG="experimental-features = nix-command flakes" \
+        nix run "{{dotfiles-dir}}#darwin-rebuild" -- switch --flake "{{dotfiles-dir}}#maca"; then
+        echo "❌ darwin-rebuild failed." >&2
+        echo "   If activation was interrupted, roll back with:" >&2
+        echo "   sudo darwin-rebuild switch --rollback" >&2
+        exit 1
+    fi
+    # Print the generation diff and reclaim old user generations, matching
+    # nixos-switch. System generations are collected by nix.gc in darwin/maca.nix.
+    bash "{{dotfiles-dir}}/scripts/nix-switch-finish.sh" \
+        "$profile" "$previous" "$previous_link"
 
 # Stage the ephemeral runner's two artifacts and install them root-only.
 # Both are public upstream files; their pins are checked before and after the

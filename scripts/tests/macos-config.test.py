@@ -116,6 +116,18 @@ for fragment in ("system.activationScripts.homebrew.text = lib.mkForce",):
 require('critical "nix-darwin activation failed' in bootstrap,
         "failed nix-darwin activation is not reported as incomplete")
 
+justfile = read("justfile")
+darwin_switch = re.search(r"(?ms)^darwin-switch:\n(?P<body>(?:    .*\n|\n)*)", justfile)
+require(darwin_switch is not None, "justfile has no darwin-switch recipe")
+assert darwin_switch is not None
+darwin_body = darwin_switch.group("body")
+require("scripts/nix-switch-finish.sh" in darwin_body,
+        "darwin-switch does not print the generation diff or run bounded GC")
+require("darwin-rebuild switch --rollback" in darwin_body,
+        "darwin-switch does not report how to roll back a failed activation")
+require("exec sudo" not in darwin_body,
+        "darwin-switch cannot run post-switch reporting after exec sudo")
+
 # A failing `brew bundle` once aborted activation before Home Manager ran, which
 # leaves a fresh machine without shell configuration. The check is behavioural
 # because that ordering lives in the generated script, not in this tree.
