@@ -487,6 +487,33 @@ def install_termination_handlers(release) -> None:
             pass
 
 
+def start_lock_heartbeat(dispatch, state: dict, stale_seconds: int,
+                         interval: float | None = None) -> threading.Event | None:
+    """Keep a held hub lock fresh so a long merge is not stolen as stale."""
+    if stale_seconds <= 0:
+        return None
+    stopper = threading.Event()
+    if interval is None:
+        interval = max(1, min(60, stale_seconds // 3))
+
+    def beat() -> None:
+        while not stopper.wait(interval):
+            try:
+                refreshed = dispatch("refresh", False)
+            except (SystemExit, OSError) as exc:
+                print(f"warning: hub lock refresh failed: {exc}", file=sys.stderr)
+                return
+            if not refreshed.get("refreshed"):
+                if state["held"]:
+                    print("warning: hub lock is no longer held by this run: "
+                          f"{refreshed.get('reason', 'unknown')}", file=sys.stderr)
+                return
+
+    threading.Thread(target=beat, name="hub-lock-heartbeat", daemon=True).start()
+    state["stop_heartbeat"] = stopper
+    return stopper
+
+
 def unique_conflict_path(local_root: Path, rel: str, host_label: str) -> str:
     base = f"{rel}.conflict-{host_label}"
     candidate = base
@@ -640,30 +667,6 @@ def main(argv: list[str]) -> int:
             return local_lock_release(Path(lock_path), info, force)
         return local_lock_status(Path(lock_path))
 
-    def start_heartbeat() -> None:
-        if args.lock_timeout <= 0:
-            return
-        stopper = threading.Event()
-        interval = max(1, min(60, args.lock_timeout // 3))
-
-        def beat() -> None:
-            while not stopper.wait(interval):
-                try:
-                    refreshed = dispatch_lock("refresh", False)
-                except SystemExit as exc:
-                    print(f"warning: hub lock refresh failed: {exc}", file=sys.stderr)
-                    return
-                except OSError as exc:
-                    print(f"warning: hub lock refresh failed: {exc}", file=sys.stderr)
-                    return
-                if not refreshed.get("refreshed"):
-                    print("warning: hub lock is no longer held by this run: "
-                          f"{refreshed.get('reason', 'unknown')}", file=sys.stderr)
-                    return
-
-        threading.Thread(target=beat, name="hub-lock-heartbeat", daemon=True).start()
-        lock_state["stop_heartbeat"] = stopper
-
     def release_lock() -> None:
         if not lock_state["held"]:
             return
@@ -701,7 +704,7 @@ def main(argv: list[str]) -> int:
         lock_state["held"] = True
         atexit.register(release_lock)
         install_termination_handlers(release_lock)
-        start_heartbeat()
+        start_lock_heartbeat(dispatch_lock, lock_state, args.lock_timeout)
 
     if remote:
         remote_manifest = remote_request(hub_host, {"op": "manifest", "root": hub_path})["files"]

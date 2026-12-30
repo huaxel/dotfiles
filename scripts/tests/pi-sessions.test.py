@@ -769,6 +769,23 @@ class LockStealTests(unittest.TestCase):
         self.assertEqual(sorted(p.name for p in self.lock.parent.iterdir()),
                          [".pi-sessions-sync.lock"])
 
+    def test_heartbeat_refreshes_a_held_lock_until_stopped(self):
+        state = {"held": True, "stop_heartbeat": None}
+        calls = []
+
+        def dispatch(op, force):
+            calls.append((op, force))
+            return {"refreshed": True}
+
+        stopper = self.module.start_lock_heartbeat(dispatch, state, 3, interval=0.05)
+        self.assertIsNotNone(stopper)
+        deadline = time.time() + 2
+        while not calls and time.time() < deadline:
+            time.sleep(0.02)
+        stopper.set()
+        self.assertEqual(calls[0], ("refresh", False))
+        self.assertIs(state["stop_heartbeat"], stopper)
+
     def test_refresh_touches_only_its_own_lock(self):
         self.lock.write_text("pid=1 host=hub", encoding="utf-8")
         self.age_lock(120)
