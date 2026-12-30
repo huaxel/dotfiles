@@ -32,6 +32,11 @@ in
     # absolute paths from the single tracked TUI mcp.json.
     ".config/pi/AGENTS.md".source =
       config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/AGENTS.md";
+    # Declarative Pi config: the rcarmo plugin source and the plugins enabled on
+    # every host. A running Pi writes nothing here; pi.json's plugins.sources and
+    # plugins.on apply live when this file changes.
+    ".config/pi/server/default/pi.json".source =
+      config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/config/pi/server/default/pi.json";
     ".config/pi/server/default/models.json".source =
       config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/pi/agent/models.json";
     ".config/pi/server/dev/models.json".source =

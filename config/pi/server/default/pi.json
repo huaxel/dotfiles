@@ -1,0 +1,41 @@
+{
+  "plugins": {
+    "sources": [
+      "git:github.com/rcarmo/pi-roam-plugins"
+    ],
+    "on": [
+      "rcarmo.crm",
+      "rcarmo.daisy",
+      "rcarmo.drawio",
+      "rcarmo.dream",
+      "rcarmo.editor",
+      "rcarmo.flint",
+      "rcarmo.gitea",
+      "rcarmo.github",
+      "rcarmo.goals",
+      "rcarmo.hydra",
+      "rcarmo.images",
+      "rcarmo.kanban",
+      "rcarmo.mindmap",
+      "rcarmo.notify",
+      "rcarmo.office",
+      "rcarmo.plan",
+      "rcarmo.portainer",
+      "rcarmo.powertoys",
+      "rcarmo.proxmox",
+      "rcarmo.restic",
+      "rcarmo.scheduler",
+      "rcarmo.steward",
+      "rcarmo.subscriptions",
+      "rcarmo.syncthing",
+      "rcarmo.systemmap",
+      "rcarmo.telemetry",
+      "rcarmo.themes",
+      "rcarmo.turnstile",
+      "rcarmo.usage",
+      "rcarmo.viewer",
+      "rcarmo.webhooks",
+      "rcarmo.webterm"
+    ]
+  }
+}

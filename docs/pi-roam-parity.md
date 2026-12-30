@@ -54,6 +54,11 @@ host, matching the TUI's tracked `pi/agent/` setup:
   skill to Pi Roam (the TUI package loads it through its package resources)
 - `~/.config/pi/server/default/models.json` and
   `~/.config/pi/server/dev/models.json` mirror `pi/agent/models.json`
+- `~/.config/pi/server/default/pi.json` is tracked at
+  `config/pi/server/default/pi.json`. It declares the
+  `git:github.com/rcarmo/pi-roam-plugins` source and enables 32
+  `rcarmo.*` plugins (all except the `rcarmo.sample` demo); the file
+  applies live and the list is identical on every host
 - `~/.config/pi/plugins/<name>` links each tracked plugin from
   `config/pi/plugins/<name>` out of the checkout; the external
   `pi-roam-worksheets` repo is linked as `worksheets` when present
