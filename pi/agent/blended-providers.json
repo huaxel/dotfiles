@@ -11,7 +11,12 @@
         { "provider": "opencode-go", "model": "deepseek-v4.1-flash" },
         { "provider": "opendesign", "model": "deepseek-v4.1-flash" },
         { "provider": "vercel-ai-gateway", "model": "deepseek/deepseek-v4.1-flash-1214" },
-        { "provider": "vibe", "model": "deepseek-v4-1-flash-1017", "quotaWindows": ["Vibe"] }
+        { "provider": "mistral", "model": "deepseek-v4-1-flash-1017", "quotaWindows": ["Month"] },
+        { "provider": "vibe", "model": "deepseek-v4-1-flash-1017", "quotaProvider": "mistral", "quotaWindows": ["Vibe"] },
+        { "provider": "dl", "model": "deepseek/deepseek-v4.1-flash-1214" },
+        { "provider": "routerplus", "model": "deepseek/deepseek-v4.1-flash-1214" },
+        { "provider": "fireworks", "model": "deepseek-v4p1-flash-1214-flex" },
+        { "provider": "tarka", "model": "deepseek-v4.1-flash" }
       ]
     }
   ]

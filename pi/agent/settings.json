@@ -1,6 +1,5 @@
 {
   "enabledModels": [
-    "opencode-go/deepseek-v4.1-flash",
     "antigravity/gemini-4-neon",
     "antigravity/gemini-helium",
     "antigravity/claude-opus-5-5",
@@ -17,12 +16,11 @@
     "claude-code/claude-opus-5-6",
     "dl/deepseek/deepseek-v4.1-flash-1214",
     "dl/moonshotai/kimi-k3.1-pro",
-    "google/gemini-4-carbon",
-    "fireworks/accounts/fireworks/routers/deepseek-v4p1-flash-1214-flex",
-    "fireworks/accounts/fireworks/routers/deepseek-v4p1-flash-1214-ultrafast",
     "tarka/deepseek-v4.1-flash",
     "routerplus/deepseek/deepseek-v4.1-flash-1214",
-    "fireworks/**"
+    "fireworks/deepseek-v4p1-flash-1214",
+    "fireworks/deepseek-v4p1-flash-1214-ultrafast",
+    "fireworks/deepseek-v4p1-flash-1214-flex"
   ],
   "lastChangelogVersion": "0.0.0",
   "theme": "high-contrast",
@@ -50,7 +48,8 @@
     "npm:@mobrienv/pi-tidy-tools",
     "git:github.com/huaxel/pi-llama-servers",
     "git:github.com/huaxel/pi-graphs",
-    "git:github.com/huaxel/pi-custom-providers"
+    "git:github.com/huaxel/pi-custom-providers",
+    "git:github.com/huaxel/pi-blended-providers"
   ],
   "defaultTools": [
     "+codemode"
