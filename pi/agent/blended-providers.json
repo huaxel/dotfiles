@@ -8,15 +8,13 @@
       "contextWindow": 1048576,
       "maxTokens": 128000,
       "candidates": [
-        { "provider": "opencode-go", "model": "deepseek-v4.1-flash" },
-        { "provider": "opendesign", "model": "deepseek-v4.1-flash" },
-        { "provider": "vercel-ai-gateway", "model": "deepseek/deepseek-v4.1-flash-1214" },
-        { "provider": "mistral", "model": "deepseek-v4-1-flash-1017", "quotaWindows": ["Month"] },
-        { "provider": "vibe", "model": "deepseek-v4-1-flash-1017", "quotaProvider": "mistral", "quotaWindows": ["Vibe"] },
-        { "provider": "dl", "model": "deepseek/deepseek-v4.1-flash-1214" },
-        { "provider": "routerplus", "model": "deepseek/deepseek-v4.1-flash-1214" },
-        { "provider": "fireworks", "model": "deepseek-v4p1-flash-1214-flex" },
-        { "provider": "tarka", "model": "deepseek-v4.1-flash" }
+        {"provider": "opencode-go", "model": "deepseek-v4.1-flash", "quotaCapacity": 100},
+        {"provider": "opendesign", "model": "deepseek-v4.1-flash", "quotaCapacity": 140},
+        {"provider": "vercel-ai-gateway", "model": "deepseek/deepseek-v4.1-flash-1214", "quotaCapacity": 50},
+        {"provider": "mistral", "model": "deepseek-v4-1-flash-1017", "quotaWindows": ["Month"], "quotaCapacity": 25.5},
+        {"provider": "vibe", "model": "deepseek-v4-1-flash-1017", "quotaProvider": "mistral", "quotaWindows": ["Vibe"], "quotaCapacity": 255},
+        {"provider": "routerplus", "model": "deepseek/deepseek-v4.1-flash-1214", "quotaCapacity": 312},
+        {"provider": "fireworks", "model": "deepseek-v4p1-flash-1214-flex", "quotaCapacity": 40}
       ]
     }
   ]

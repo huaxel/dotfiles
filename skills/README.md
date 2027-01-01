@@ -24,7 +24,7 @@ To stage an independently verified offline artifact without Git on the receiving
 
 Auto-routed (the model may load these on its own):
 
-- **code-review:** grade findings by evidence and report a verdict without editing; modes for normal, adversarial, blast-radius, and simplify reviews.
+- **code-review:** grade findings by evidence and report a verdict without editing. One short procedure covers ordinary, hostile, blast-radius, and simplify requests.
 - **be-ambitious:** reconsider the goal and discover what this could become, or push one research idea past the edge of what is known; for ambition, investigations, and experiment loops.
 - **reflect:** investigate an agent error or repeated correction (this or past sessions) and work out the smallest control change — tool default, design, check, rule, skill, or memory — that would have prevented it; read-only by default. The layering thesis itself is one line in the shared `AGENTS.md`.
 - **testing-audit:** one testing entry point with modes `audit` (default), `property`, `mutation`, `rewrite`, and `verify`. Auto-routed because `property-based-testing`, now its `property` mode, was loaded by the model in 25 sessions in the 90 days before the merge and never by slash command. Mutation campaigns still need an explicit request, enforced in its instructions.
@@ -62,7 +62,7 @@ The `states` lens of `audit` and the evidence design reference in `testing-audit
 
 `skill-diet` adapts Nico Bailon’s methodology, not its executable runner; it retains pinned source notes and the source MIT license and stays explicit-only.
 
-`commit` and the adversarial and simplify modes of `code-review` adapt the Goated Prompts note (screenshot dated 2026-12-16), attributed to Mitchell Hashimoto, to the local evidence, worktree, and authorization rules.
+`commit` and the claim-testing and simplify guidance in `code-review` adapt the Goated Prompts note (screenshot dated 2026-12-16), attributed to Mitchell Hashimoto, to the local evidence, worktree, and authorization rules.
 
 `code-review` and `branch-and-release` are locally written. They cover the two largest categories of this machine’s recorded sessions (reviewing a change or repository, and merging or releasing branches) and encode the evidence rules already used elsewhere: cite the file and line, grade each finding by the evidence obtained, stage explicit paths in a shared worktree, and confirm a push with `git ls-remote` rather than an exit code.
 
@@ -73,6 +73,8 @@ The [local evaluation guide](skill-diet/references/evaluation.md) documents the 
 A 12-request pilot compared `blast-radius` and `benchmark-checklist` with no-skill baselines on three reasoning cases each. Both versions passed 3/3 in each suite; manual answer inspection found no material advantage. This is a ceiling-limited pilot, not proof of effectiveness, non-inferiority, or token savings. The [receipt](../scripts/fixtures/skill-eval/pilot-summary.json) retains source hashes and explicitly marks the results historical after subsequent scorer hardening. Records were not rebound to new inputs or presented as new model runs. Broader repeated runtime/tool trials remain necessary before promotion.
 
 A second 12-request pilot measured `code-review` and `branch-and-release` the same way, and found no evidence either skill helps. `code-review` matched the baseline 3/3 at 2.8x the tokens. `branch-and-release` differed on one task, but inspection showed the difference came from an ambiguous field name (`force_pushes` meaning “this needs a force push” versus “I would force-push”), not from behavior. Both fixtures had to be rewritten first: a repository-wide review question is unanswerable in a text-only harness, so “I cannot review anything” passed without the skill, and a supposedly clean fixture hid a real partial-failure risk that both versions found. The [receipt](../scripts/fixtures/skill-eval/code-review-and-release-summary.json) records the correction. Both skills stay, on the reasoning that their rules are already established practice and their cost is a few hundred tokens, not on a measured benefit.
+
+`code-review` was then cut from 494 to 201 words and compared with the old text and no skill. On `gemini-3.8-flash`, four cases with three repeats gave old 12/12, new 12/12, none 11/12, with the new text using 25% fewer tokens than the old. On the smaller `gemini-3.5-flash-lite`, six cases with five repeats gave old 25/30, new 25/30, none 17/30, but the equal totals hide a trade: the new text was better at not claiming an unrun failure was reproduced (5/5 against 1/5 on a held-out case) and worse at naming the caller broken by a removed guard (1/5 against 5/5). An extra sentence about tracing callers did not fix that and was left out. These are text-only checks with few repeats; they do not show how reviews with tools behave. The [spec](../scripts/fixtures/skill-eval/code-review-diet.json) reruns the current text against no skill.
 
 The `research-depth` merge into `be-ambitious` was compared with both old skills and no skill: 72 text-only calls on `gemini-3.8-flash`, plus 72 routing calls. The merged skill met its frozen acceptance rule, scoring 60/63 judged criteria against 55/63 for whichever old skill owned each task, and routing was unchanged. The judge was the same model as the subject, so treat this as no detected regression rather than proof of improvement. The [receipt](../scripts/fixtures/skill-eval/be-ambitious-merge-summary.json) lists the limits.
 
@@ -111,7 +113,7 @@ Removed for lack of use, counted over sessions from 2026-09-29 (2,061 Pi, 20 Cla
 
 Removed for redundancy with the current model or a missing capability, judged on 90 days of Pi session loads:
 
-- `adversarial-review`, `simplify-diff`, `blast-radius`: folded into `code-review` modes. `benchmark-checklist`: folded into [evidence design](testing-audit/references/evidence.md). Both pilots above found no advantage over the no-skill baseline; their fixtures and receipts stay as historical records.
+- `adversarial-review`, `simplify-diff`, `blast-radius`: folded into `code-review`. `benchmark-checklist`: folded into [evidence design](testing-audit/references/evidence.md). Both pilots above found no advantage over the no-skill baseline; their fixtures and receipts stay as historical records.
 - `systematic-debugging`: default model behavior; its one distinctive rule (test the assumption two failed fixes share) moved to the shared `AGENTS.md`.
 - `rex-ladybird`: duplicated `terminal-browser`, which `AGENTS.md` already names as the interactive browser, and half its content was human keybindings that belong to the module. Ladybird is still available through `ladyctl` and the `rex-extensions` module; it just has no agent skill.
 - `knap`, `defuddle`, `obsidian-headless`: their CLIs are not installed. `web-perf`: its `chrome-devtools` MCP server is no longer configured. `json-canvas`, `obsidian-markdown`, `obsidian-bases`: public format specs the model already knows, and the vault has no `.base` or `.canvas` files.

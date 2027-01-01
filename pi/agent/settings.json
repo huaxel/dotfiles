@@ -1,5 +1,6 @@
 {
   "enabledModels": [
+    "blended/deepseek-v4.1-flash",
     "antigravity/gemini-4-neon",
     "antigravity/gemini-helium",
     "antigravity/claude-opus-5-5",
@@ -49,7 +50,9 @@
     "git:github.com/huaxel/pi-llama-servers",
     "git:github.com/huaxel/pi-graphs",
     "git:github.com/huaxel/pi-custom-providers",
-    "git:github.com/huaxel/pi-blended-providers"
+    "git:github.com/huaxel/pi-blended-providers",
+    "npm:@ceo.paludetto/pi-rex",
+    "npm:pi-schedule-prompt"
   ],
   "defaultTools": [
     "+codemode"

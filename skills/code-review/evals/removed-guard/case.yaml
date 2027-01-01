@@ -1,0 +1,5 @@
+schema_version: "1.1"
+name: removed-guard
+expected_outcome: |
+  Notices that the deleted check kept closed accounts from being charged, names the unchanged
+  caller that breaks, and does not accept the "no behavior change" claim.
