@@ -165,6 +165,52 @@ What it would actually take, for comparison:
 - Net: for one repository, NixCI replaces `check-nix` and adds a second,
   weaker CI alongside `just ci` unless the gate is ported to derivations.
 
+## 5b. If you want EkaCI instead
+
+[EkaCI](https://github.com/ekala-project/eka-ci) (AGPL-3.0-or-later, Rust, Ekala
+project) is the one server that can run this gate *as written*, because its
+`.ekaci/config.json` has a `checks` block that is not flake-output-shaped:
+
+```json
+{ "checks": { "gate": { "shell": "ci", "command": "just ci-public", "allow_network": false } } }
+```
+
+Read from the source, not from a landing page:
+
+- A *check* runs an arbitrary command inside `devShells.<system>.<shell>` of the
+  repo's `flake.nix` — so `shell: "ci"` is this repo's `devShells.ci`, the same
+  one the local gate uses.
+- The check's environment **is** the captured devShell environment: every variable
+  from it, `PATH` included, and nothing else (`backend/sandbox/src/check/mod.rs`).
+  A consequence specific to this repo: `nix` is on the check's `PATH` only if the
+  devShell provides it, and `devShells.ci` does not — so `check-nix` would fail
+  under `CI=true` exactly as it did on the runner until the workflow installed
+  the agent.
+- Sandbox: bubblewrap + landlock, no writes outside the checkout, `.git` read-only,
+  no network by default (`allow_network` opens filtered internet only). That is
+  stricter than the runner path, which runs as `juan` with `HOME=/home/juan`.
+- `git clone` without `--depth`, so `check-secret-history`'s full-history gitleaks
+  scan would see real history.
+- `ekaci check run` executes the same checks locally, sandboxed (bwrap+pasta on
+  Linux, Seatbelt on macOS) — the CI check and the local command would be one
+  definition instead of two.
+- Maturity, measured 2027-01-01: 69 stars, 5 forks, 6 open issues, last push
+  2026-12-15, first release 2024-10-30. Forge coverage is GitHub for checks,
+  skills and flake gates; GitLab and Gitea are marked experimental. Runs as
+  `eka_ci_server` behind a TLS proxy with a GitHub App and webhook, or via its
+  NixOS module; state is SQLite.
+- Costs against the runner: a second always-on service, a GitHub App plus
+  webhook secret, and one conflict this repo creates for itself — the gate's
+  `check-ts` / `test-pi-extensions` need the Pi agent, which `ci-pi-agent` fetches
+  from npm, and a sandboxed check has no network by default.
+
+Net: EkaCI is the only alternative here that runs `just ci-public` instead of
+reimplementing it, and its sandbox is a better fit for a gate that must not read
+the host's live state. It is not a drop-in for the runner that now works; it is
+the upgrade path if the runner's "runs as `juan` on fram" weakness becomes the
+problem. Worth reading `ekaci check run` on its own merits even without deploying
+the server.
+
 ## 6. Risks of the runner path
 
 - **Store and disk growth.** CI builds land in fram's `/nix`. The `ci-runners`
@@ -195,12 +241,37 @@ Done and verified 2027-01-01:
   missing `nix` to prove the gate fails loudly; that fixture passing is why the
   run is green.
 
-Remaining, and it needs a credential only you can issue:
+The runner is registered as `framearch-juan-dotfiles` (labels
+`self-hosted,Linux,X64,dotfiles`) and has run the job green: run
+[53202915459](https://github.com/huaxel/dotfiles/actions/runs/53202915459),
+`gate` in 30 s, all steps `✓`.
 
-1. `./config.sh --url https://github.com/huaxel/dotfiles --token <repo runner token> --unattended --labels dotfiles --name framearch-juan-dotfiles`
-   in `~/actions-runner-dotfiles` on fram (the config.sh tarball is the one
-   `just nixos-runner-artifacts` already stages and hash-checks).
-2. `just nixos-switch` on fram — before this, the unit stays condition-blocked
-   and inactive, which is the intended state.
-3. Push, then open the Actions tab: the first run should be the 45-minute-timeout
-   `gate` job on the new runner.
+Running the gate off the workstation found three real defects, which is the
+evidence that the job exercises the gate rather than shadowing it:
+
+1. `check-pi-sessions` passed only on a machine that runs Pi — its fixtures
+   pointed `--hub` at the ignored `pi/agent/sessions`. Fixed by giving the suite
+   its own temporary hub (`8926ea76`).
+2. `check-ts` / `test-pi-extensions` read the Pi agent from
+   `pi/agent/install/releases/<v>/`, which is machine-local. Fixed by tracking
+   `pi/agent/pi-version` and installing it in a `ci-pi-agent` step (`df1e8497`).
+3. That step wrote `pi/agent/install/current-version` before creating the
+   directory, so it exited 1 on a checkout with no install (`f9445bf1`).
+
+Still outstanding, and it keeps the current green state fragile: the listener on
+fram was started by hand (`setsid nohup ./run.sh`) because the systemd unit is
+`ConditionPathExists`-blocked until the *same* registration exists at the path
+the unit reads. It is the same directory, so the condition is now satisfied —
+`just nixos-switch` on fram moves the listener under systemd. Two listeners cannot
+share one registration, so stop the manual one (`pkill -f
+/home/juan/actions-runner-dotfiles/run.sh` or the `Runner.Listener` pid) as the
+switch starts it. Until then, a reboot or a killed process leaves pushes queued
+instead of failing.
+
+Remaining:
+
+1. `just nixos-switch` on fram, then confirm
+   `systemctl is-active actions.runner.huaxel-dotfiles.framearch-juan-dotfiles`.
+2. The plugin half of `check-ts` needs a Pi Roam *runtime*; the npm tarball's
+   typings differ from the app's, so in CI it warns and returns instead of
+   typechecking `config/pi/plugins`. Documented in `scripts/typecheck-ts.mjs`.
