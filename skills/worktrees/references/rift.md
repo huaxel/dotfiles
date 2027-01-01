@@ -57,7 +57,7 @@ worktree. Use Rift only in a repository the user has explicitly initialized with
   `home.packages`, so it is on PATH on macbook, framearch and nixos-wsl. That
   derivation maps darwin-arm64, darwin-x64 and linux-x64; the tarball also
   carries a Windows prebuild this repository does not use. Profiles on other
-  systems (liedelpi, aarch64-linux) do not get it rather than failing to
+  systems (rasp, aarch64-linux) do not get it rather than failing to
   evaluate. Do not install it with `bun install -g` alongside the package: two
   copies on PATH is how a stale `rift` gets invoked.
 - **macOS (APFS)** works. **Linux needs btrfs, or a filesystem with working

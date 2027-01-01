@@ -979,7 +979,7 @@ sudo /path/to/aanbestedingen-runner-controller check-config --require-credential
 | Arch | Here |
 |---|---|
 | `ufw.service` | `firewall.service`, same ports declared |
-| `systemd-resolved` | `resolvconf` + tailscaled; MagicDNS works (`getent hosts liedelpi` → `100.127.61.2 liedelpi.bonobo-fort.ts.net`) |
+| `systemd-resolved` | `resolvconf` + tailscaled; MagicDNS works (`getent hosts rasp` → `100.127.61.2 rasp.bonobo-fort.ts.net`) |
 | `port-forward-llama` | `llama-http-forward` |
 | `smb.service` | `samba-smbd` |
 | `cups.path` | `cups.socket` |

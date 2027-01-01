@@ -132,7 +132,7 @@ sudo pacman -S --needed nix
 sudo systemctl enable --now nix-daemon.socket
 ```
 
-On Debian (liedelpi), the official multi-user installer is used instead:
+On Debian (rasp), the official multi-user installer is used instead:
 
 ```bash
 sh <(curl -L https://nixos.org/nix/install) --daemon

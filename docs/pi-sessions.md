@@ -12,7 +12,7 @@ the fleet.
 | Host | Role | Transport |
 |---|---|---|
 | framearch | hub: canonical copy | local |
-| acerpepe, liedelpi | replicas | ssh |
+| acerpepe, rasp | replicas | ssh |
 | mac-juan | replica | ssh (when awake); Rex on 7297 works too |
 | nixos-wsl | replica | Rex only: inside WSL, MagicDNS names do not resolve and its key is not in the hub's `authorized_keys`, so the hub drives it (fetch and send both work) |
 | bf-win | contributor | Rex only: no rsync, so it sends sessions but cannot receive the archive |
@@ -238,7 +238,7 @@ framearch restic set covers `~/dotfiles`. Because the tree is large and
 append-only, watch repository growth after each prune.
 
 The nightly `framearch-restic` user unit writes to
-`sftp:liedelpi:/home/juan/backups/framearch-restic` and then rsyncs that
+`sftp:rasp:/home/juan/backups/framearch-restic` and then rsyncs that
 repository to acerpepe, so one dead machine does not take the backups with it.
 Retention is `--keep-daily 7 --keep-weekly 4 --keep-monthly 6` with a weekly
 prune. A measured full pass: 1,068,065 files and 306 GiB processed in 1m02s,
@@ -264,7 +264,7 @@ client version cannot drift from the repository format:
 R=$(systemctl --user show framearch-restic.service -p ExecStart --value \
       | grep -o '/nix/store/[^ ]*/bin/restic' | head -1)
 export RESTIC_PASSWORD_FILE=$HOME/.config/restic/framearch-restic.password
-$R -r sftp:liedelpi:/home/juan/backups/framearch-restic snapshots --compact
+$R -r sftp:rasp:/home/juan/backups/framearch-restic snapshots --compact
 ```
 
 `systemctl --user start framearch-restic.service` blocks for the whole run
@@ -272,7 +272,7 @@ $R -r sftp:liedelpi:/home/juan/backups/framearch-restic snapshots --compact
 short command timeout.
 
 Both copies were proven to restore rather than merely to exist. On 2026-12-21,
-with liedelpi offline, the second copy alone produced a byte-identical prefix of
+with rasp offline, the second copy alone produced a byte-identical prefix of
 a live session:
 
 ```bash
@@ -294,24 +294,24 @@ run the mirror had roughly a week of headroom, so removing that staging tree,
 rather than pruning snapshots, is what keeps the second copy alive.
 
 The mirror cannot shrink the backup. It used to be a one-liner —
-`ssh liedelpi rsync -a --delete <dir>/ acerpepe:<dir>/` — and that `--delete`
+`ssh rasp rsync -a --delete <dir>/ acerpepe:<dir>/` — and that `--delete`
 removes whatever the destination has and the source lacks, so a source restored
 by hand, or coming back partial after a crash, would replace the complete copy
 with a copy of the damage. It is now `scripts/framearch-mirror.sh`, which refuses
-(exit 3) when liedelpi does not answer, when the source repository does not open,
+(exit 3) when rasp does not answer, when the source repository does not open,
 or when the source holds fewer snapshot files than the destination, and says
 `nothing was deleted` when it refuses. A refusal is the guard working, not a
 fault: check both sides before doing anything else.
 
 ```bash
 # Snapshot count per copy; --json because the table has a header, so wc -l lies.
-$R -r sftp:liedelpi:/home/juan/backups/framearch-restic snapshots --json \
+$R -r sftp:rasp:/home/juan/backups/framearch-restic snapshots --json \
   | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'
 $R -r sftp:acerpepe:/data/backups/framearch-restic snapshots --json \
   | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'
 ```
 
-While liedelpi was off the wire on 2026-12-21 the nightly run could not reach its
+While rasp was off the wire on 2026-12-21 the nightly run could not reach its
 repository at all, so no snapshot was taken: the last one was 13:57 that day and
 the acerpepe copy was current to it. Writing to the acerpepe copy during the
 outage was deliberately avoided — it would fork the repository, and the guard
