@@ -1,0 +1,54 @@
+name: ci
+
+# The gate is `just ci-public`: 29 recipes, all satisfied by `devShells.ci`.
+# `nix flake check` (`check-nix`) inside it covers what a Nix-only CI such as
+# NixCI would build from this flake's outputs; the other 28 recipes are the
+# reason to run the real gate instead of a reimplementation.
+#
+# This workflow is inert until a runner carrying the `dotfiles` label is
+# registered (see docs/dotfiles-ci-runner.md).
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  gate:
+    # The repository is public, so a self-hosted runner must never execute a
+    # fork's pull request: `pull_request_target` and fork checkouts are how
+    # self-hosted capacity gets used without review. Same-repo PRs are fine.
+    if: >-
+      github.event_name != 'pull_request' ||
+      github.event.pull_request.head.repo.full_name == github.repository
+    # `dotfiles` is the label set by `./config.sh --labels dotfiles` at
+    # registration. The three other runners on this host keep the default
+    # self-hosted/linux/x64 set and are registered to other repositories, so
+    # they cannot receive this job.
+    runs-on: [self-hosted, dotfiles]
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          # `check-secret-history` runs gitleaks over `--branches --tags HEAD`
+          # and `check-gitignore` uses `git ls-files -ci`; a shallow clone makes
+          # the first scan history-free and quietly weaker.
+          fetch-depth: 0
+
+      # No cache action: the runner shares this host's store and daemon, so
+      # `nix flake check` mostly hits paths the workstation already built, and
+      # cache.nixos.org covers the toolchain. `nix develop` inherits `nix` from
+      # PATH (it is not part of devShells.ci); `CI=true` turns a missing tool
+      # into a failure instead of the local "skipping" path.
+      - name: Gate
+        env:
+          CI: "true"
+        run: nix develop .#ci -c just ci-public

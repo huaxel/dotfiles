@@ -180,5 +180,29 @@ in
       agent = "framearch-juan-nursultan";
       dir = "/home/${user}/actions-runner-nursultan";
     };
+
+    # This repository's own gate (`.github/workflows/ci.yml`, `just ci-public`).
+    # Unlike the units above, its registration does not exist yet, so it carries
+    # the belpolsim unit's ConditionPathExists: an unregistered directory parks
+    # the unit as inactive instead of burning mkRunner's 5-in-300s start limit
+    # and then sitting in `failed` until someone starts it by hand. Register
+    # first, then switch — see docs/dotfiles-ci-runner.md.
+    "actions.runner.huaxel-dotfiles.framearch-juan-dotfiles" = let
+      dir = "/home/${user}/actions-runner-dotfiles";
+    in
+    lib.mkMerge [
+      (mkRunner {
+        repo = "huaxel/dotfiles";
+        agent = "framearch-juan-dotfiles";
+        inherit dir;
+      })
+      {
+        unitConfig.ConditionPathExists = map (name: "${dir}/${name}") [
+          ".runner"
+          ".credentials"
+          ".credentials_rsaparams"
+        ];
+      }
+    ];
   };
 }

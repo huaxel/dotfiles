@@ -1,0 +1,5 @@
+# Custom self-hosted labels used by this repository's workflows, so `actionlint`
+# can check `runs-on` instead of reporting them as typos.
+self-hosted-runner:
+  labels:
+    - dotfiles
