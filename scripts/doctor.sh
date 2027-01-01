@@ -18,6 +18,30 @@ warn()  { echo "  ⚠️  $*"; warnings=$((warnings + 1)); }
 fail()  { echo "  ❌ $*"; failures=$((failures + 1)); }
 section() { echo ""; echo "=== $* ==="; }
 
+# Every Home Manager profile writes ~/.config/host-profile on activation
+# (flake.nix), and `just nix-switch` refuses a marker naming another host.
+# Use it instead of guessing from OS/arch: acer and leno are both
+# x86_64-linux minimal server profiles, and fram can run either standalone
+# Home Manager or the NixOS system layer.
+host_key=""
+host_marker="$HOME/.config/host-profile"
+if [[ -r "$host_marker" ]]; then
+    candidate=$(tr -d '[:space:]' < "$host_marker")
+    case "$candidate" in
+        juan@acer|juan@leno|juan@fram|juan@winx|juan@maca|juan@rasp) host_key=$candidate ;;
+    esac
+fi
+short_host=$(hostname -s 2>/dev/null || hostname)
+if [[ -z $host_key ]]; then
+    case "$(uname -s):$short_host" in
+        Linux:acer)  host_key="juan@acer" ;;
+        Linux:leno)  host_key="juan@leno" ;;
+        Linux:fram)  host_key="juan@fram" ;;
+        Linux:rasp*) host_key="juan@rasp" ;;
+        Darwin:maca) host_key="juan@maca" ;;
+    esac
+fi
+
 # ── 1. Repo ──────────────────────────────────────────────────────────
 section "Repo"
 if ! git rev-parse --git-dir >/dev/null 2>&1; then
@@ -69,20 +93,25 @@ else
         esac
     done
     system=$(nix eval --impure --raw --expr 'builtins.currentSystem' 2>/dev/null || echo unknown)
-    case "$system" in
-        aarch64-darwin) suggest_cmd="just darwin-switch" ;;
-        x86_64-linux)
-            case "$(hostname -s 2>/dev/null)" in
-                rasp*) suggest_cmd="just nix-switch juan@rasp" ;;
-                *) suggest_cmd="just nix-switch juan@fram" ;;
-            esac ;;
-        aarch64-linux) suggest_cmd="just nix-switch juan@rasp" ;;
-        *) suggest_cmd="" ;;
-    esac
-    if [ -n "$suggest_cmd" ]; then
-        echo "  system $system → activation command: $suggest_cmd"
+    if [[ -z $host_key ]]; then
+        warn "no recognised ~/.config/host-profile marker on '$short_host' — pick a profile from flake.nix manually"
     else
-        warn "unknown system '$system' — pick a profile from flake.nix manually"
+        case "$host_key:$short_host" in
+            juan@acer:acer|juan@leno:leno) ;;
+            juan@acer:*|juan@leno:*)
+                warn "host-profile marker '$host_key' disagrees with hostname '$short_host' — nix-switch will refuse" ;;
+        esac
+        case "$host_key" in
+            juan@acer|juan@leno|juan@rasp) suggest_cmd="just nix-switch $host_key" ;;
+            juan@fram|juan@winx)
+                if [[ -e "${NIX_SWITCH_NIXOS_MARKER:-/run/current-system}" ]]; then
+                    suggest_cmd="just nixos-switch"
+                else
+                    suggest_cmd="just nix-switch $host_key"
+                fi ;;
+            juan@maca) suggest_cmd="just darwin-switch" ;;
+        esac
+        echo "  system $system, profile $host_key → activation command: $suggest_cmd"
     fi
 fi
 
@@ -184,6 +213,10 @@ for name in sorted(local_names):
     if os.path.islink(entry) and os.readlink(entry).startswith("/nix/store/"):
         continue
     real = os.path.realpath(entry)
+    # A link into ~/.nix-profile/bin resolves to the Nix store too; Home
+    # Manager owns it, so it is not a hand-installed shadow.
+    if real.startswith("/nix/store/"):
+        continue
     allow = APP_MANAGED.get(name)
     if allow and real.startswith(allow):
         continue

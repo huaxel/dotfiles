@@ -43,6 +43,14 @@ require("darwin/maca.nix" in doctor, "doctor audit does not read the nix-darwin 
 require("config/Brewfile" not in doctor, "doctor still reads the removed Brewfile")
 require("no ~/.local/bin entry shadows" in doctor and "broken symlink in ~/.local/bin" in doctor,
         "doctor is missing the local-bin shadow audit")
+# Profile identity comes from the activation marker, not x86_64-linux alone:
+# acer and leno are minimal servers, not fram workstations.
+require("host-profile" in doctor and "juan@acer|juan@leno|juan@rasp)" in doctor,
+        "doctor does not derive the activation command from the host-profile marker")
+require('just nix-switch juan@fram"' not in doctor and "just nix-switch $host_key" in doctor,
+        "doctor still hardcodes the fram profile for x86_64-linux")
+require('real.startswith("/nix/store/")' in doctor,
+        "doctor flags ~/.nix-profile symlinks as local shadows")
 
 # Machine state stays out of the repository gate.
 justfile = read("justfile")
