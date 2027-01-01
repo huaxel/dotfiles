@@ -371,6 +371,7 @@ ci-pi-agent:
     # The hooks that resolve the agent for the extension tests read this marker,
     # not the releases directory; without it they fall through to a global npm
     # root and fail with ERR_MODULE_NOT_FOUND (seen on the runner 2027-01-01).
+    mkdir -p "$dir"
     printf '%s\n' "$version" > pi/agent/install/current-version
     if [ -f "$dir/node_modules/@earendil-works/pi-coding-agent/package.json" ]; then
         echo "  ✅ pi-coding-agent $version already installed"
