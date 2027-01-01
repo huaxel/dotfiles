@@ -18,17 +18,22 @@ which. See also the [repository map](repository-map.md).
 ## Minimal Debian server profiles
 
 The Debian profiles import the same `home/shell-base.nix` as the workstations:
-Nushell, `just`, `gh`, `uv`, and Nix flake support.
-They do not import workstation secrets, services, or agent tools. Use a Nerd
-Font in the **connecting terminal** for the prompt icons; no server fonts are
-required. Both profiles are build-checked by `just ci` on `x86_64-linux`;
+Nushell, `just`, `gh`, `uv`, and Nix flake support, plus the shared non-secret
+`10-dotfiles.conf`, Nushell `config.nu`/`env.nu`/`login.nu` (prompt, colors,
+aliases, history) and the CLI tools they reference (`bat`, `fzf`, `neovim`,
+`ripgrep`, `zoxide`). Run `just nushell-setup` after the first switch to
+generate the zoxide/fzf integrations. Atuin is opted out (`DOTFILES_NU_ATUIN=0`)
+because its shell integration starts a sync daemon. They do not import
+workstation secrets, services, or agent tools. Use a Nerd Font in the
+**connecting terminal** for the prompt icons; no server fonts are required.
+Both profiles are build-checked by `just ci` on `x86_64-linux`;
 their first generations were verified on 2026-12-09.
 
 Both servers keep `/bin/bash` as the account shell and install the same
 `~/.bash_login` hook. It sources the stock Debian `~/.profile` and hands only
 an interactive SSH terminal with no command to the pinned
 `~/.nix-profile/bin/nu`; SSH commands, file transfers, and local logins stay
-in Bash. `.bashrc`, `.profile`, the account shell, and `env.nu` are left to
+in Bash. `.bashrc`, `.profile`, and the account shell are left to
 the host. Use `ssh -t juan@<host> /bin/bash --noprofile -i` for an interactive
 Bash session instead.
 

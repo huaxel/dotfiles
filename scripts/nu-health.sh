@@ -80,6 +80,12 @@ fi
 
 # 3. Load the checked-out config, not merely the deployed config. macOS does
 # not ship GNU timeout, so use it when available and otherwise run directly.
+# Without Atuin installed, opt out explicitly so config.nu does not print a
+# misleading "run just nushell-setup" warning during the health probe.
+if ! command -v atuin >/dev/null 2>&1; then
+    export DOTFILES_NU_ATUIN=0
+fi
+
 run_nu() {
     if command -v timeout >/dev/null 2>&1; then
         timeout 20 nu "$@"

@@ -3,11 +3,17 @@
 {
   imports = [ ./shell-base.nix ];
 
-  # Server operations use these; keep them declarative instead of extending
-  # the imperative nix profile.
+  # Server operations plus the CLI tools referenced by the shared Nushell
+  # config (aliases, MANPAGER, fzf/zoxide integrations). Keep them declarative
+  # instead of extending the imperative nix profile.
   home.packages = with pkgs; [
+    bat
+    fzf
     gh
+    neovim
+    ripgrep
     uv
+    zoxide
   ];
 
   home.username = "juan";
@@ -21,14 +27,17 @@
 
   programs.home-manager.enable = true;
 
-  # Do not take over .bashrc, the account shell, or env.nu.
+  # Do not take over .bashrc or the account shell; the shared interactive
+  # Nushell config, prompt, env and non-secret defaults apply here too.
+  home.file.".config/environment.d/10-dotfiles.conf".source =
+    ../config/environment.d/10-dotfiles.conf;
+  home.file.".config/nushell/env.nu".source = ../config/nushell/env.nu;
+  home.file.".config/nushell/login.nu".source = ../config/nushell/login.nu;
+  # Atuin's shell integration starts the sync daemon on the first shell, so
+  # opt out here rather than importing workstation services. Everything else
+  # (prompt, colors, aliases, history path) comes from the shared config.
   home.file.".config/nushell/config.nu".text = ''
-    $env.config.show_banner = false
-    $env.config.edit_mode = "vi"
-    $env.config.history.file_format = "sqlite"
-    $env.PATH = ($env.PATH | prepend ([
-      ($nu.home-dir | path join ".nix-profile" "bin")
-      "/nix/var/nix/profiles/default/bin"
-    ] | where {|p| $p | path exists }) | uniq)
+    $env.DOTFILES_NU_ATUIN = '0'
+    source ${../config/nushell/config.nu}
   '';
 }

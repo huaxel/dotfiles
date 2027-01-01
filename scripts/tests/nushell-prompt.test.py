@@ -226,10 +226,18 @@ class PromptAndAtuinTests(unittest.TestCase):
         )
 
     def test_inline_nushell_configs_do_not_use_starship(self):
-        for relative in ("home/server-minimal.nix", "nixos/winx/workstation-baseline.nix"):
-            text = (ROOT / relative).read_text(encoding="utf-8")
-            self.assertIn('$env.config.edit_mode = "vi"', text, relative)
-            self.assertNotIn("starship", text.lower(), relative)
+        winx = (ROOT / "nixos/winx/workstation-baseline.nix").read_text(encoding="utf-8")
+        self.assertIn('$env.config.edit_mode = "vi"', winx)
+        self.assertNotIn("starship", winx.lower())
+
+        # The Debian minimal profiles share the full config instead of inlining
+        # a stub, opting out only of Atuin's sync daemon.
+        server = (ROOT / "home/server-minimal.nix").read_text(encoding="utf-8")
+        self.assertIn("source ${../config/nushell/config.nu}", server)
+        self.assertIn("$env.DOTFILES_NU_ATUIN = '0'", server)
+        self.assertIn('home.file.".config/nushell/env.nu".source', server)
+        self.assertIn('10-dotfiles.conf', server)
+        self.assertNotIn("starship", server.lower())
 
     def test_atuin_opt_out_skips_integration(self):
         env = dict(self.env)

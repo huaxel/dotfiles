@@ -270,8 +270,9 @@ $env.PROMPT_MULTILINE_INDICATOR = {|| '  ' }
 # recorded and `atuin output search` returns nothing, with no error anywhere.
 # fram lost output capture for weeks that way, through an init generated
 # before pty-proxy existed. Only warn in an interactive shell, so `nu -c` output
-# stays clean for scripts and hooks.
-if $nu.is-interactive {
+# stays clean for scripts and hooks, and skip it when Atuin was deliberately
+# opted out with DOTFILES_NU_ATUIN=0 (minimal server profiles).
+if $nu.is-interactive and ($env.DOTFILES_NU_ATUIN? | default '1') != '0' {
     let atuin_missing = ($atuin_source == null)
     let atuin_stale = (if $atuin_source == null { false } else {
         try { not (open $atuin_init --raw | str contains 'pty-proxy') } catch { true }
