@@ -60,7 +60,8 @@ those hosts have no managed `~/.ssh/config`:
 | rasp | `rasp-rex` | `https://rasp-rex.bonobo-fort.ts.net` |
 
 The client-side labels (`acerpepe`, `lenovo-lola`, `rasp`) are per-client Rex
-state, not tracked here. Check a fleet with `rex hosts check`, and confirm a
+state, not tracked here, and two of them predate the host names they reach
+(`acerpepe` → acer, `lenovo-lola` → leno). Check a fleet with `rex hosts check`, and confirm a
 server is answering over the tailnet rather than SSH with
 `rex -S https://<node>.bonobo-fort.ts.net whoami` (`"transport": "tailscale"`).
 SSH remains the path for administration, deploys and transfers; only Rex uses

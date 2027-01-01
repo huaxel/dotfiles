@@ -437,7 +437,7 @@ declares, so the first nightly run died with `status=203/EXEC` and sent an
 ntfy failure alert. `systemctl --user show -p ExecStart` named the bad path,
 the file is now `override.conf.disabled-20261208`, and one manual run
 completed (snapshot `b171903f`, 782,977 files, 217 GiB processed, 4.23 GiB
-added, 3m27s with the mirror to acerpepe). Any unit that kept a drop-in under
+added, 3m27s with the mirror to acer). Any unit that kept a drop-in under
 `~/.config/systemd/user` needs the same check after the first boot: systemd
 merges those into store-owned units, and the leftover wins.
 
@@ -568,7 +568,7 @@ switch. They are deliberately out of the system configuration until their
 `nixos/framearch/home-backup.nix` owns `framearch-restic`,
 `framearch-restic-prune`, and the `framearch-backup-notify@` template, with the
 live schedule (02:30 daily, Sunday 04:00 prune) and the live command, tag,
-exclude file, and acerpepe mirror. `restic` is nixpkgs' 0.20.0, the same version
+exclude file, and acer mirror. `restic` is nixpkgs' 0.20.0, the same version
 Arch packages, so no newer client migrates the repository format.
 
 The password file, the exclude file, and the notify script/URL stay unmanaged:

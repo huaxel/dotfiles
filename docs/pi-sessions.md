@@ -12,7 +12,7 @@ the fleet.
 | Host | Role | Transport |
 |---|---|---|
 | framearch | hub: canonical copy | local |
-| acerpepe, rasp | replicas | ssh |
+| acer, rasp | replicas | ssh |
 | mac-juan | replica | ssh (when awake); Rex on 7297 works too |
 | nixos-wsl | replica | Rex only: inside WSL, MagicDNS names do not resolve and its key is not in the hub's `authorized_keys`, so the hub drives it (fetch and send both work) |
 | bf-win | contributor | Rex only: no rsync, so it sends sessions but cannot receive the archive |
@@ -155,7 +155,7 @@ header id keeps the name and the other is linked as
 - Their content is gone rather than duplicated elsewhere. All 81 keep their
   session id in the filename, and none of those ids has a readable twin anywhere
   in the archive; the 80 whose bytes could be compared are byte-identical on
-  acerpepe and mac-juan as well, so every replica carries the same damage and no
+  acer and mac-juan as well, so every replica carries the same damage and no
   host holds intact bytes to restore from. The sync cannot make that worse: a
   replacement needs a byte-prefix match, so a NUL-filled copy is a divergence
   that is preserved on both sides, never an overwrite of readable bytes.
@@ -215,12 +215,12 @@ sync tooling (a plain `os.listdir` plus `json.loads` of each first line):
 | host | entries | listed | unreadable |
 |---|---|---|---|
 | framearch (hub) | 6,551 | 6,508 | 43 |
-| acerpepe | 6,551 | 6,508 | 43 |
+| acer | 6,551 | 6,508 | 43 |
 | mac-juan | 6,551 | 6,508 | 43 |
 | nixos-wsl | 6,550 | 6,507 | 43 |
 
 The id sets carry the same content, not merely the same size: the sorted ids hash
-to one value on framearch, acerpepe and mac-juan, and WSL's set differs from it by
+to one value on framearch, acer and mac-juan, and WSL's set differs from it by
 exactly one id, the session being written at that moment. The 43 unreadable
 entries are the NUL family the audit reports, invisible on every host alike, which
 is consistency rather than a per-host defect. There are no dangling links and no
@@ -239,7 +239,7 @@ append-only, watch repository growth after each prune.
 
 The nightly `framearch-restic` user unit writes to
 `sftp:rasp:/home/juan/backups/framearch-restic` and then rsyncs that
-repository to acerpepe, so one dead machine does not take the backups with it.
+repository to acer, so one dead machine does not take the backups with it.
 Retention is `--keep-daily 7 --keep-weekly 4 --keep-monthly 6` with a weekly
 prune. A measured full pass: 1,068,065 files and 306 GiB processed in 1m02s,
 6.9 GiB added, 2.3 GiB stored after deduplication and compression.
@@ -276,7 +276,7 @@ with rasp offline, the second copy alone produced a byte-identical prefix of
 a live session:
 
 ```bash
-$R -r sftp:acerpepe:/data/backups/framearch-restic --no-lock restore latest \
+$R -r sftp:acer:/data/backups/framearch-restic --no-lock restore latest \
   --target "$tmp" --verify \
   --include /home/juan/dotfiles/pi/agent/sessions/<session>.jsonl
 ```
@@ -287,14 +287,14 @@ bytes are an exact prefix of the live file (`cmp` against `head -c` of the
 snapshot size), which is what proving an append-only backup recoverable means.
 
 Capacity is the mirror's real limit, and the archive is not what fills it. On
-2026-12-21 acerpepe's `/data` was 855 GB of 916 GB used with 16 GB free, while
+2026-12-21 acer's `/data` was 855 GB of 916 GB used with 16 GB free, while
 `/data/backups/framearch-restic` accounted for 241 GB of that:
 `/data/backups/media-staging` held 442 GB of staged series. At 2.3 GiB stored per
 run the mirror had roughly a week of headroom, so removing that staging tree,
 rather than pruning snapshots, is what keeps the second copy alive.
 
 The mirror cannot shrink the backup. It used to be a one-liner —
-`ssh rasp rsync -a --delete <dir>/ acerpepe:<dir>/` — and that `--delete`
+`ssh rasp rsync -a --delete <dir>/ acer:<dir>/` — and that `--delete`
 removes whatever the destination has and the source lacks, so a source restored
 by hand, or coming back partial after a crash, would replace the complete copy
 with a copy of the damage. It is now `scripts/framearch-mirror.sh`, which refuses
@@ -307,13 +307,13 @@ fault: check both sides before doing anything else.
 # Snapshot count per copy; --json because the table has a header, so wc -l lies.
 $R -r sftp:rasp:/home/juan/backups/framearch-restic snapshots --json \
   | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'
-$R -r sftp:acerpepe:/data/backups/framearch-restic snapshots --json \
+$R -r sftp:acer:/data/backups/framearch-restic snapshots --json \
   | python3 -c 'import json,sys; print(len(json.load(sys.stdin)))'
 ```
 
 While rasp was off the wire on 2026-12-21 the nightly run could not reach its
 repository at all, so no snapshot was taken: the last one was 13:57 that day and
-the acerpepe copy was current to it. Writing to the acerpepe copy during the
+the acer copy was current to it. Writing to the acer copy during the
 outage was deliberately avoided — it would fork the repository, and the guard
 would then correctly refuse every mirror until someone reconciled the two by
 hand. `~/datastore` kept its separate weekly Google Drive mirror throughout.
