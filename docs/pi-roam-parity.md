@@ -15,9 +15,12 @@ under `pi/agent/`.
 - The default Pi's model/MCP config lives under `~/.config/pi/server/default/`
   and `~/.config/pi/mcp.json`; the dev Pi mirrors the TUI models under
   `~/.config/pi/server/dev/models.json`
-- `~/.local/bin/pi-roam` is the tracked CLI launcher (`bin/pi-roam`): on macOS
-  it runs the Pi Roam app's bundled runtime, elsewhere it hands off to another
-  `pi-roam` on PATH
+- `~/.local/bin/pi-roam` on macOS is the tracked CLI launcher (`bin/pi-roam`):
+  it runs the Pi Roam app's bundled runtime, else hands off to another
+  `pi-roam` on PATH. On Linux the Pi Roam CLI install owns that path — a link
+  into `~/.local/share/pi/install/current` — and Home Manager does not claim
+  it, because a symlink there would collide at activation and the tracked
+  launcher would only hand off to itself
 - The worker environment has `PI_CODING_AGENT_DIR=~/dotfiles/pi/agent`
 
 ## Local plugins

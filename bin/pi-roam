@@ -1,7 +1,8 @@
 #!/bin/sh
-# Home Manager owns this entrypoint. On macOS the Pi Roam app carries its own
-# runtime and installs no CLI on PATH; use that runtime when present, else
-# hand off to another pi-roam on PATH.
+# Home Manager owns this entrypoint on macOS only (home/pi-roam.nix links it
+# there). The Pi Roam app carries its own runtime and installs no CLI on PATH;
+# use that runtime when present, else hand off to another pi-roam on PATH. On
+# Linux the Pi Roam CLI install owns ~/.local/bin/pi-roam instead.
 
 case "$0" in
   */*) self="$0" ;;
@@ -36,6 +37,7 @@ for dir in $PATH; do
     continue
   fi
   IFS=$ifs
+  # shellcheck disable=SC2093  # deliberate: this process becomes the other pi-roam
   exec "$candidate" "$@"
 done
 IFS=$ifs

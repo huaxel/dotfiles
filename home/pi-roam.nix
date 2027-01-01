@@ -1,7 +1,7 @@
 # Pi Roam's tracked config: shared instructions, model overrides, mcp.json,
-# local plugins and the CLI launcher, linked out of the checkout like the TUI's
-# pi/agent/ setup. Every host with Pi Roam gets the same set.
-{ config, lib, ... }:
+# local plugins and (on macOS) the CLI launcher, linked out of the checkout like
+# the TUI's pi/agent/ setup. Every host with Pi Roam gets the same set.
+{ config, lib, pkgs, ... }:
 
 let
   # Pi Roam loads every folder under ~/.config/pi/plugins as a plugin source.
@@ -49,8 +49,16 @@ in
     # TUI pi-agy package ships an agy skill; expose it to Pi Roam's home skill root.
     ".config/pi/skills/agy".source =
       config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/.pi/agent/npm/node_modules/@juanbenjumea/pi-agy/skills/agy";
-    # Preserve launcher collisions via the normal nix-switch backup workflow.
-    ".local/bin/pi-roam".source =
-      config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/bin/pi-roam";
+    # The Pi Roam app installs no CLI on PATH on macOS, so the tracked launcher
+    # is the entrypoint there: it runs the app bundle's runtime and otherwise
+    # hands off to another pi-roam on PATH. On Linux the Pi Roam CLI install
+    # owns ~/.local/bin/pi-roam as a link into ~/.local/share/pi/install, and the
+    # tracked launcher would only hand off to itself. Home Manager leaves that
+    # path alone there: a symlink collision aborts the switch, and
+    # home-manager.backupFileExtension moves only regular files aside.
+    ".local/bin/pi-roam" = lib.mkIf pkgs.stdenv.hostPlatform.isDarwin {
+      source =
+        config.lib.file.mkOutOfStoreSymlink "${config.home.homeDirectory}/dotfiles/bin/pi-roam";
+    };
   };
 }

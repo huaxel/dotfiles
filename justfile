@@ -221,7 +221,7 @@ check-sh:
         if shellcheck -x -s bash "$f" 2>/dev/null; then echo ok; else echo "FAIL $f"; fi
     }
     export -f check_one
-    if ! git ls-files -z -- '*.sh' '*.bash' .githooks/pre-commit .githooks/pre-push bin/pi bin/qmd bin/codex-rex |
+    if ! git ls-files -z -- '*.sh' '*.bash' .githooks/pre-commit .githooks/pre-push bin/pi bin/pi-roam bin/qmd bin/codex-rex |
         xargs -0 -P "${CHECK_SH_JOBS:-8}" -n1 bash -c 'check_one "${1:-}"' _ >"$tmp/results"; then
         echo "  ❌ could not run shell checks"
         exit 1
