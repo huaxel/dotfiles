@@ -557,9 +557,19 @@ class ParseHubTests(unittest.TestCase):
 
 
 class PiSessionFleetTests(unittest.TestCase):
+    def setUp(self):
+        # The fleet runner exits early when its hub is missing, so these fixtures
+        # need a hub of their own. Pointing at the real `pi/agent/sessions` made
+        # them pass only on a machine that runs Pi and fail in a clean checkout —
+        # which is exactly what a CI checkout is (found 2027-01-01).
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.hub = Path(self.temp.name, "hub")
+        self.hub.mkdir()
+
     def run_fleet(self, *extra, env=None):
         return subprocess.run(
-            [sys.executable, str(SYNC_ALL), "--hub", str(ROOT / "pi/agent/sessions"), *extra],
+            [sys.executable, str(SYNC_ALL), "--hub", str(self.hub), *extra],
             text=True, capture_output=True, check=False, env=env,
         )
 
