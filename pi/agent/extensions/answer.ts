@@ -1,52 +1,32 @@
 /**
- * Q&A extraction hook - extracts questions from assistant responses
+ * /answer — answer the questions the assistant just asked without retyping them.
  *
- * Adapted from mitsuhiko/agent-stuff's answer.ts with local additions:
- * multiple-choice options, saved drafts, structured details, quota-aware
- * extraction-model selection, and a prompt note for the answers message.
+ * 1. `/answer` (or ctrl+.) reads the last assistant message
+ * 2. one small model call extracts its open questions as JSON
+ * 3. each question opens a plain input dialog, or a select dialog when the
+ *    message offered choices
+ * 4. the answers are sent back as one "answers" message and a turn starts
  *
- * 1. /answer command gets the last assistant message
- * 2. Shows a spinner while extracting questions as structured JSON
- * 3. Presents an interactive TUI to navigate and answer questions
- * 4. Submits the compiled answers when done
+ * Left out on purpose: draft files, a custom TUI, and the extraction-model
+ * ladder. Set PI_ANSWER_MODEL=provider/model to route the extraction call to a
+ * cheaper model; otherwise the session model is used.
  */
-
 import { parseJsonWithRepair, type Api, type Model, type UserMessage } from "@earendil-works/pi-ai";
 import type { ExtensionAPI, ExtensionContext, ModelRegistry } from "@earendil-works/pi-coding-agent";
-import { BorderedLoader } from "@earendil-works/pi-coding-agent";
-import path from "node:path";
-import { homedir } from "node:os";
-import fs from "node:fs/promises";
-import { existsSync } from "node:fs";
-import { execFile } from "node:child_process";
-import { promisify } from "node:util";
-import {
-	type Component,
-	Editor,
-	type EditorTheme,
-	Key,
-	matchesKey,
-	truncateToWidth,
-	type TUI,
-	visibleWidth,
-	wrapTextWithAnsi,
-} from "@earendil-works/pi-tui";
 
-// Structured output format for question extraction
-interface ExtractedQuestion {
+export interface ExtractedQuestion {
 	question: string;
 	context?: string;
 	options?: string[];
 }
 
-interface ExtractionResult {
+export interface ExtractionResult {
 	questions: ExtractedQuestion[];
 }
 
 type ExtractionOutcome =
-	| { status: "ok"; result: ExtractionResult }
-	| { status: "cancelled" }
-	| { status: "error"; message: string };
+	| { ok: true; questions: ExtractedQuestion[] }
+	| { ok: false; message: string };
 
 const SYSTEM_PROMPT = `You are a question extractor. Given text from a conversation, extract any questions that need answering.
 
@@ -69,103 +49,18 @@ Rules:
 - Be concise with question text
 - Include context only when it provides essential information for answering
 - For multiple-choice questions, include an options array with 2-6 concise choices. Omit options for free-form questions.
-- If no questions are found, return {"questions": []}
+- If no questions are found, return {"questions": []}`;
 
-Example output:
-{
-  "questions": [
-    {
-      "question": "What is your preferred database?",
-      "context": "We can only configure MySQL and PostgreSQL because of what is implemented.",
-      "options": ["MySQL", "PostgreSQL"]
-    },
-    {
-      "question": "Should we use TypeScript or JavaScript?"
-    }
-  ]
-}`;
+const OTHER_CHOICE = "⌨  none of these — type an answer";
 
-// Extraction model preference: gpt-5.6-luna via openai-codex (OAuth),
-// then the current model. OpenCode Go is intentionally not a default provider.
-// (Upstream prefers Codex mini / claude-haiku; adapted to configured providers.)
-const EXTRACTION_MODELS: Array<[provider: string, modelId: string]> = [
-	["openai-codex", "gpt-5.6-luna"],
-];
-
-// Quota-aware resolver (agentq infra): prints {"model": "provider/model"} for
-// the small tier with headroom. Used first when available; falls back to
-// EXTRACTION_MODELS. Override the path with PI_ANSWER_QUOTA_RESOLVER, or point
-// it at a missing path to disable the resolver.
-const QUOTA_RESOLVER_PATH = process.env.PI_ANSWER_QUOTA_RESOLVER
-	? path.resolve(process.env.PI_ANSWER_QUOTA_RESOLVER)
-	: path.resolve(homedir(), "projects", "agentq", "bin", "resolve-model.sh");
-
-const execFileAsync = promisify(execFile);
-
-async function resolveQuotaModel(
-	modelRegistry: ModelRegistry,
-): Promise<Model<Api> | null> {
-	if (!existsSync(QUOTA_RESOLVER_PATH)) {
-		return null;
-	}
-	try {
-		const { stdout } = await execFileAsync(QUOTA_RESOLVER_PATH, ["small"], {
-			timeout: 5000,
-		});
-		const parsed = JSON.parse(stdout) as { model?: unknown };
-		if (typeof parsed.model !== "string") {
-			return null;
-		}
-		const slash = parsed.model.indexOf("/");
-		if (slash <= 0 || slash === parsed.model.length - 1) {
-			return null;
-		}
-		const provider = parsed.model.slice(0, slash);
-		const modelId = parsed.model.slice(slash + 1);
-		const model = modelRegistry.find(provider, modelId);
-		if (!model) {
-			return null;
-		}
-		const auth = await modelRegistry.getApiKeyAndHeaders(model);
-		return auth.ok ? model : null;
-	} catch {
-		return null;
-	}
-}
-
-/**
- * Prefer a fast configured extraction model, then the current model.
- */
-async function selectExtractionModel(
-	currentModel: Model<Api>,
-	modelRegistry: ModelRegistry,
-): Promise<Model<Api>> {
-	const quotaModel = await resolveQuotaModel(modelRegistry);
-	if (quotaModel) {
-		return quotaModel;
-	}
-	for (const [provider, modelId] of EXTRACTION_MODELS) {
-		const model = modelRegistry.find(provider, modelId);
-		if (!model) {
-			continue;
-		}
-		const auth = await modelRegistry.getApiKeyAndHeaders(model);
-		if (auth.ok) {
-			return model;
-		}
-	}
-
-	return currentModel;
-}
-
-function toExtractedQuestion(value: unknown): ExtractedQuestion | null {
+export function toExtractedQuestion(value: unknown): ExtractedQuestion | null {
 	if (typeof value !== "object" || value === null) {
 		return null;
 	}
 	const record = value as Record<string, unknown>;
 	const question = record.question;
 	const context = record.context;
-	if (typeof question !== "string") {
+	if (typeof question !== "string" || question.trim().length === 0) {
 		return null;
 	}
 	if (context !== undefined && context !== null && typeof context !== "string") {
@@ -198,78 +93,23 @@ function toExtractionResult(value: unknown): ExtractionResult | null {
 		return null;
 	}
 	const questions: ExtractedQuestion[] = [];
-	for (const question of record.questions) {
-		const extractedQuestion = toExtractedQuestion(question);
-		if (!extractedQuestion) {
+	for (const entry of record.questions) {
+		const question = toExtractedQuestion(entry);
+		if (!question) {
 			return null;
 		}
-		questions.push(extractedQuestion);
+		questions.push(question);
 	}
 	return { questions };
 }
 
-interface AnswerDraft {
-	questions: ExtractedQuestion[];
-	answers: string[];
-}
-
-function questionsMatch(a: ExtractedQuestion[], b: ExtractedQuestion[]): boolean {
-	return a.length === b.length && a.every((question, index) =>
-		question.question.trim().replace(/\s+/g, " ") ===
-			b[index]?.question.trim().replace(/\s+/g, " "),
-	);
-}
-
-function getDraftPath(ctx: ExtensionContext): string | null {
-	const sessionFile = ctx.sessionManager.getSessionFile();
-	return sessionFile ? `${sessionFile}.answer-drafts.json` : null;
-}
-
-async function loadAnswerDraft(draftPath: string): Promise<AnswerDraft | null> {
-	try {
-		const raw = await fs.readFile(draftPath, "utf8");
-		const parsed = JSON.parse(raw) as Partial<AnswerDraft> | null;
-		if (!parsed || !Array.isArray(parsed.answers)) {
-			return null;
-		}
-		const answers = parsed.answers.filter((a): a is string => typeof a === "string");
-		const questions = Array.isArray(parsed.questions)
-			? parsed.questions.filter(
-					(q): q is ExtractedQuestion =>
-						typeof q === "object" &&
-						q !== null &&
-						typeof (q as { question?: unknown }).question === "string",
-				)
-			: [];
-		return { questions, answers };
-	} catch {
-		return null;
-	}
-}
-
-async function saveAnswerDraft(
-	draftPath: string,
-	questions: ExtractedQuestion[],
-	answers: string[],
-): Promise<void> {
-	await fs.mkdir(path.dirname(draftPath), { recursive: true });
-	await fs.writeFile(
-		draftPath,
-		JSON.stringify({ questions, answers }, null, 2),
-		"utf8",
-	);
-}
-
-/**
- * Parse the JSON response from the LLM.
- */
-function parseExtractionResult(text: string): ExtractionResult | null {
+/** Parse the model's JSON, tolerating fences and prose around the object. */
+export function parseExtractionResult(text: string): ExtractionResult | null {
 	const candidates: string[] = [];
-	const jsonMatch = text.match(/```(?:json)?\s*([\s\S]*?)```/);
-	if (jsonMatch) {
-		candidates.push(jsonMatch[1].trim());
+	const fenced = text.match(/```(?:json)?\s*([\s\S]*?)```/);
+	if (fenced) {
+		candidates.push(fenced[1].trim());
 	}
-
 	const trimmed = text.trim();
 	candidates.push(trimmed);
 
@@ -293,514 +133,176 @@ function parseExtractionResult(text: string): ExtractionResult | null {
 	return null;
 }
 
-/**
- * Interactive Q&A component for answering extracted questions
- */
-class QnAComponent implements Component {
-	private questions: ExtractedQuestion[];
-	private answers: string[];
-	private currentIndex: number = 0;
-	private editor: Editor;
-	private tui: TUI;
-	private onDone: (result: string | null) => void;
-	private showingConfirmation: boolean = false;
-
-	// Cache
-	private cachedWidth?: number;
-	private cachedLines?: string[];
-
-	// Colors - using proper reset sequences
-	private dim = (s: string) => `\x1b[2m${s}\x1b[0m`;
-	private bold = (s: string) => `\x1b[1m${s}\x1b[0m`;
-	private cyan = (s: string) => `\x1b[36m${s}\x1b[0m`;
-	private green = (s: string) => `\x1b[32m${s}\x1b[0m`;
-	private yellow = (s: string) => `\x1b[33m${s}\x1b[0m`;
-	private gray = (s: string) => `\x1b[90m${s}\x1b[0m`;
-
-	constructor(
-		questions: ExtractedQuestion[],
-		tui: TUI,
-		onDone: (result: string | null) => void,
-		initialAnswers?: string[],
-	) {
-		this.questions = questions;
-		this.answers =
-			initialAnswers && initialAnswers.length === questions.length
-				? initialAnswers.map((a) => a ?? "")
-				: questions.map(() => "");
-		this.tui = tui;
-		this.onDone = onDone;
-
-		// Create a minimal theme for the editor
-		const editorTheme: EditorTheme = {
-			borderColor: this.dim,
-			selectList: {
-				selectedPrefix: this.cyan,
-				selectedText: (s: string) => `\x1b[44m${s}\x1b[0m`,
-				description: this.gray,
-				scrollInfo: this.dim,
-				noMatch: this.yellow,
-			},
-		};
-
-		this.editor = new Editor(tui, editorTheme);
-		// Disable the editor's built-in submit (which clears the editor)
-		// We'll handle Enter ourselves to preserve the text
-		this.editor.disableSubmit = true;
-		this.editor.onChange = () => {
-			this.invalidate();
-			this.tui.requestRender();
-		};
+/** The configured extraction model, else the session model. */
+async function extractionModel(
+	ctx: ExtensionContext,
+	registry: ModelRegistry,
+): Promise<{ ok: true; model: Model<Api> } | { ok: false; message: string }> {
+	const spec = process.env.PI_ANSWER_MODEL?.trim();
+	if (spec) {
+		const slash = spec.indexOf("/");
+		if (slash > 0 && slash < spec.length - 1) {
+			const model = registry.find(spec.slice(0, slash), spec.slice(slash + 1));
+			const auth = model ? await registry.getApiKeyAndHeaders(model) : null;
+			if (model && auth?.ok) {
+				return { ok: true, model };
+			}
+		}
 	}
-
-	private saveCurrentAnswer(): void {
-		this.answers[this.currentIndex] = this.editor.getText();
+	if (!ctx.model) {
+		return { ok: false, message: "No model selected" };
 	}
-
-	private navigateTo(index: number): void {
-		if (index < 0 || index >= this.questions.length) return;
-		this.saveCurrentAnswer();
-		this.currentIndex = index;
-		this.editor.setText(this.answers[index] || "");
-		this.invalidate();
-	}
-
-	private submit(): void {
-		this.saveCurrentAnswer();
-
-		// Build the response text
-		const parts: string[] = [];
-		for (let i = 0; i < this.questions.length; i++) {
-			const q = this.questions[i];
-			const a = this.answers[i]?.trim() || "(no answer)";
-			parts.push(`Q: ${q.question}`);
-			if (q.context) {
-				parts.push(`> ${q.context}`);
-			}
-			parts.push(`A: ${a}`);
-			parts.push("");
-		}
-
-		this.onDone(parts.join("\n").trim());
-	}
-
-	private cancel(): void {
-		this.onDone(null);
-	}
-
-	getAnswers(): string[] {
-		this.saveCurrentAnswer();
-		return [...this.answers];
-	}
-
-	invalidate(): void {
-		this.cachedWidth = undefined;
-		this.cachedLines = undefined;
-	}
-
-	handleInput(data: string): void {
-		// Handle confirmation dialog
-		if (this.showingConfirmation) {
-			if (matchesKey(data, Key.enter) || data.toLowerCase() === "y") {
-				this.submit();
-				return;
-			}
-			if (matchesKey(data, Key.escape) || matchesKey(data, Key.ctrl("c")) || data.toLowerCase() === "n") {
-				this.showingConfirmation = false;
-				this.invalidate();
-				this.tui.requestRender();
-				return;
-			}
-			return;
-		}
-
-		// Global navigation and commands
-		if (matchesKey(data, Key.escape) || matchesKey(data, Key.ctrl("c"))) {
-			this.cancel();
-			return;
-		}
-
-		// Tab / Shift+Tab for navigation
-		if (matchesKey(data, Key.tab)) {
-			if (this.currentIndex < this.questions.length - 1) {
-				this.navigateTo(this.currentIndex + 1);
-				this.tui.requestRender();
-			}
-			return;
-		}
-		if (matchesKey(data, Key.shift("tab"))) {
-			if (this.currentIndex > 0) {
-				this.navigateTo(this.currentIndex - 1);
-				this.tui.requestRender();
-			}
-			return;
-		}
-
-		// Arrow up/down for question navigation when editor is empty
-		// (Editor handles its own cursor navigation when there's content)
-		if (matchesKey(data, Key.up) && this.editor.getText() === "") {
-			if (this.currentIndex > 0) {
-				this.navigateTo(this.currentIndex - 1);
-				this.tui.requestRender();
-				return;
-			}
-		}
-		if (matchesKey(data, Key.down) && this.editor.getText() === "") {
-			if (this.currentIndex < this.questions.length - 1) {
-				this.navigateTo(this.currentIndex + 1);
-				this.tui.requestRender();
-				return;
-			}
-		}
-
-		// Handle Enter ourselves (editor's submit is disabled)
-		// Plain Enter moves to next question or shows confirmation on last question
-		// Shift+Enter adds a newline (handled by editor)
-		if (matchesKey(data, Key.enter) && !matchesKey(data, Key.shift("enter"))) {
-			this.saveCurrentAnswer();
-			if (this.currentIndex < this.questions.length - 1) {
-				this.navigateTo(this.currentIndex + 1);
-			} else {
-				// On last question - show confirmation
-				this.showingConfirmation = true;
-			}
-			this.invalidate();
-			this.tui.requestRender();
-			return;
-		}
-
-		// Digit keys pick an option when the current question has options and
-		// the editor is empty (so free-form typing is never hijacked).
-		const currentOptions = this.questions[this.currentIndex].options;
-		if (currentOptions && currentOptions.length > 0 && this.editor.getText() === "") {
-			const digitMatch = data.match(/^([1-9])$/);
-			if (digitMatch) {
-				const index = Number(digitMatch[1]) - 1;
-				if (index < currentOptions.length) {
-					this.editor.setText(currentOptions[index]);
-					this.invalidate();
-					this.tui.requestRender();
-					return;
-				}
-			}
-		}
-
-		// Pass to editor
-		this.editor.handleInput(data);
-		this.invalidate();
-		this.tui.requestRender();
-	}
-
-	render(width: number): string[] {
-		if (this.cachedLines && this.cachedWidth === width) {
-			return this.cachedLines;
-		}
-
-		const lines: string[] = [];
-		const boxWidth = Math.min(width - 4, 120); // Allow wider box
-		const contentWidth = boxWidth - 4; // 2 chars padding on each side
-
-		// Helper to create horizontal lines (dim the whole thing at once)
-		const horizontalLine = (count: number) => "─".repeat(count);
-
-		// Helper to create a box line
-		const boxLine = (content: string, leftPad: number = 2): string => {
-			const paddedContent = " ".repeat(leftPad) + content;
-			const contentLen = visibleWidth(paddedContent);
-			const rightPad = Math.max(0, boxWidth - contentLen - 2);
-			return this.dim("│") + paddedContent + " ".repeat(rightPad) + this.dim("│");
-		};
-
-		const emptyBoxLine = (): string => {
-			return this.dim("│") + " ".repeat(boxWidth - 2) + this.dim("│");
-		};
-
-		const padToWidth = (line: string): string => {
-			const len = visibleWidth(line);
-			return line + " ".repeat(Math.max(0, width - len));
-		};
-
-		// Title
-		lines.push(padToWidth(this.dim("╭" + horizontalLine(boxWidth - 2) + "╮")));
-		const title = `${this.bold(this.cyan("Questions"))} ${this.dim(`(${this.currentIndex + 1}/${this.questions.length})`)}`;
-		lines.push(padToWidth(boxLine(title)));
-		lines.push(padToWidth(this.dim("├" + horizontalLine(boxWidth - 2) + "┤")));
-
-		// Progress indicator
-		const progressParts: string[] = [];
-		for (let i = 0; i < this.questions.length; i++) {
-			const answered = (this.answers[i]?.trim() || "").length > 0;
-			const current = i === this.currentIndex;
-			if (current) {
-				progressParts.push(this.cyan("●"));
-			} else if (answered) {
-				progressParts.push(this.green("●"));
-			} else {
-				progressParts.push(this.dim("○"));
-			}
-		}
-		lines.push(padToWidth(boxLine(progressParts.join(" "))));
-		lines.push(padToWidth(emptyBoxLine()));
-
-		// Current question
-		const q = this.questions[this.currentIndex];
-		const questionText = `${this.bold("Q:")} ${q.question}`;
-		const wrappedQuestion = wrapTextWithAnsi(questionText, contentWidth);
-		for (const line of wrappedQuestion) {
-			lines.push(padToWidth(boxLine(line)));
-		}
-
-		// Context if present
-		if (q.context) {
-			lines.push(padToWidth(emptyBoxLine()));
-			const contextText = this.gray(`> ${q.context}`);
-			const wrappedContext = wrapTextWithAnsi(contextText, contentWidth - 2);
-			for (const line of wrappedContext) {
-				lines.push(padToWidth(boxLine(line)));
-			}
-		}
-
-		// Options if present (digit-selectable)
-		if (q.options && q.options.length > 0) {
-			lines.push(padToWidth(emptyBoxLine()));
-			const optionLines = q.options.map(
-				(option, i) => `${this.green(`${i + 1}`)} ${option}`,
-			);
-			const optionsText = optionLines.join("   ");
-			const wrappedOptions = wrapTextWithAnsi(optionsText, contentWidth - 2);
-			for (const line of wrappedOptions) {
-				lines.push(padToWidth(boxLine(line)));
-			}
-			lines.push(padToWidth(boxLine(this.dim("press a number to pick"))));
-		}
-
-		lines.push(padToWidth(emptyBoxLine()));
-
-		// Render the editor component (multi-line input) with padding
-		// Skip the first and last lines (editor's own border lines)
-		const answerPrefix = this.bold("A: ");
-		const editorWidth = contentWidth - 4 - 3; // Extra padding + space for "A: "
-		const editorLines = this.editor.render(editorWidth);
-		for (let i = 1; i < editorLines.length - 1; i++) {
-			if (i === 1) {
-				// First content line gets the "A: " prefix
-				lines.push(padToWidth(boxLine(answerPrefix + editorLines[i])));
-			} else {
-				// Subsequent lines get padding to align with the first line
-				lines.push(padToWidth(boxLine("   " + editorLines[i])));
-			}
-		}
-
-		lines.push(padToWidth(emptyBoxLine()));
-
-		// Confirmation dialog or footer with controls
-		if (this.showingConfirmation) {
-			lines.push(padToWidth(this.dim("├" + horizontalLine(boxWidth - 2) + "┤")));
-			const confirmMsg = `${this.yellow("Submit all answers?")} ${this.dim("(Enter/y to confirm, Esc/n to cancel)")}`;
-			lines.push(padToWidth(boxLine(truncateToWidth(confirmMsg, contentWidth))));
-		} else {
-			lines.push(padToWidth(this.dim("├" + horizontalLine(boxWidth - 2) + "┤")));
-			const controls = `${this.dim("Tab/Enter")} next · ${this.dim("Shift+Tab")} prev · ${this.dim("Shift+Enter")} newline · ${this.dim("Esc")} cancel`;
-			lines.push(padToWidth(boxLine(truncateToWidth(controls, contentWidth))));
-		}
-		lines.push(padToWidth(this.dim("╰" + horizontalLine(boxWidth - 2) + "╯")));
-
-		this.cachedWidth = width;
-		this.cachedLines = lines;
-		return lines;
-	}
+	return { ok: true, model: ctx.model };
 }
 
-export default function (pi: ExtensionAPI) {
+export async function extractQuestions(ctx: ExtensionContext, text: string): Promise<ExtractionOutcome> {
+	const picked = await extractionModel(ctx, ctx.modelRegistry);
+	if (!picked.ok) {
+		return { ok: false, message: picked.message };
+	}
+	const auth = await ctx.modelRegistry.getApiKeyAndHeaders(picked.model);
+	if (auth.ok === false) {
+		return { ok: false, message: auth.error };
+	}
+
+	const message: UserMessage = {
+		role: "user",
+		content: [{ type: "text", text }],
+		timestamp: Date.now(),
+	};
+	// streamSimple, not complete: pi routes a virtual model (a blended pool) to a
+	// physical one for this "direct" call, while complete() would stream the
+	// unrouted virtual id and fail with "must be routed before streaming".
+	const response = await ctx.modelRegistry
+		.streamSimple(picked.model, { systemPrompt: SYSTEM_PROMPT, messages: [message] })
+		.result();
+
+	if (response.stopReason === "error") {
+		return { ok: false, message: response.errorMessage ?? "question extraction failed" };
+	}
+	const raw = response.content
+		.filter((c): c is { type: "text"; text: string } => c.type === "text")
+		.map((c) => c.text)
+		.join("\n");
+	const parsed = parseExtractionResult(raw);
+	if (!parsed) {
+		return { ok: false, message: "question extraction returned invalid JSON" };
+	}
+	return { ok: true, questions: parsed.questions };
+}
+
+export function lastAssistantText(
+	ctx: ExtensionContext,
+): { ok: true; text: string } | { ok: false; message: string } {
+	const branch = ctx.sessionManager.getBranch();
+	for (let i = branch.length - 1; i >= 0; i--) {
+		const entry = branch[i];
+		if (entry.type !== "message") {
+			continue;
+		}
+		const message = entry.message;
+		if (!("role" in message) || message.role !== "assistant") {
+			continue;
+		}
+		if (message.stopReason !== "stop") {
+			return { ok: false, message: `Last assistant message incomplete (${message.stopReason})` };
+		}
+		const parts = message.content
+			.filter((c): c is { type: "text"; text: string } => c.type === "text")
+			.map((c) => c.text);
+		const text = parts.join("\n");
+		if (text.trim().length > 0) {
+			return { ok: true, text };
+		}
+	}
+	return { ok: false, message: "No assistant messages found" };
+}
+
+export function formatAnswers(questions: ExtractedQuestion[], answers: string[]): string {
+	return questions
+		.map((question, index) => `Q: ${question.question}\nA: ${answers[index]?.trim() || "(no answer)"}`)
+		.join("\n\n");
+}
+
+async function askOne(ctx: ExtensionContext, question: ExtractedQuestion): Promise<string | undefined> {
+	const title = question.context ? `${question.question}\n\n${question.context}` : question.question;
+	if (!question.options) {
+		return await ctx.ui.input(title);
+	}
+	const picked = await ctx.ui.select(title, [...question.options, OTHER_CHOICE]);
+	if (picked === undefined || picked !== OTHER_CHOICE) {
+		return picked;
+	}
+	return await ctx.ui.input(title);
+}
+
+export default function answer(pi: ExtensionAPI): void {
 	const answerHandler = async (ctx: ExtensionContext) => {
-			if (ctx.mode !== "tui") {
-				ctx.ui.notify("answer requires interactive mode", "error");
-				return;
-			}
+		if (ctx.mode !== "tui") {
+			ctx.ui.notify("answer requires interactive mode", "error");
+			return;
+		}
 
-			if (!ctx.model) {
-				ctx.ui.notify("No model selected", "error");
-				return;
-			}
+		const source = lastAssistantText(ctx);
+		if (!source.ok) {
+			ctx.ui.notify(source.message, "error");
+			return;
+		}
 
-			// Find the last assistant message on the current branch
-			const branch = ctx.sessionManager.getBranch();
-			let lastAssistantText: string | undefined;
+		ctx.ui.notify("answer: extracting questions...", "info");
+		let extracted: ExtractionOutcome;
+		try {
+			extracted = await extractQuestions(ctx, source.text);
+		} catch (error) {
+			const message = error instanceof Error ? error.message : String(error);
+			ctx.ui.notify(`Question extraction failed: ${message}`, "error");
+			return;
+		}
+		if (!extracted.ok) {
+			ctx.ui.notify(`Question extraction failed: ${extracted.message}`, "error");
+			return;
+		}
+		if (extracted.questions.length === 0) {
+			ctx.ui.notify("No questions found in the last message", "info");
+			return;
+		}
 
-			for (let i = branch.length - 1; i >= 0; i--) {
-				const entry = branch[i];
-				if (entry.type === "message") {
-					const msg = entry.message;
-					if ("role" in msg && msg.role === "assistant") {
-						if (msg.stopReason !== "stop") {
-							ctx.ui.notify(`Last assistant message incomplete (${msg.stopReason})`, "error");
-							return;
-						}
-						const textParts = msg.content
-							.filter((c): c is { type: "text"; text: string } => c.type === "text")
-							.map((c) => c.text);
-						if (textParts.length > 0) {
-							lastAssistantText = textParts.join("\n");
-							break;
-						}
-					}
-				}
-			}
-
-			if (!lastAssistantText) {
-				ctx.ui.notify("No assistant messages found", "error");
-				return;
-			}
-
-			// Select the best model for extraction.
-			const extractionModel = await selectExtractionModel(ctx.model, ctx.modelRegistry);
-
-			// Run extraction with loader UI
-			const extractionOutcome = await ctx.ui.custom<ExtractionOutcome>((tui, theme, _kb, done) => {
-				const loader = new BorderedLoader(tui, theme, `Extracting questions using ${extractionModel.id}...`);
-				loader.onAbort = () => done({ status: "cancelled" });
-
-				const doExtract = async (): Promise<ExtractionOutcome> => {
-					const auth = await ctx.modelRegistry.getApiKeyAndHeaders(extractionModel);
-					if (auth.ok === false) {
-						return { status: "error", message: auth.error };
-					}
-					const userMessage: UserMessage = {
-						role: "user",
-						content: [{ type: "text", text: lastAssistantText! }],
-						timestamp: Date.now(),
-					};
-
-					const response = await ctx.modelRegistry.complete(
-						extractionModel,
-						{ systemPrompt: SYSTEM_PROMPT, messages: [userMessage] },
-						{ signal: loader.signal },
-					);
-
-					if (response.stopReason === "aborted") {
-						return { status: "cancelled" };
-					}
-					if (response.stopReason === "error") {
-						return { status: "error", message: response.errorMessage ?? "question extraction failed" };
-					}
-
-					const responseText = response.content
-						.filter((c): c is { type: "text"; text: string } => c.type === "text")
-						.map((c) => c.text)
-						.join("\n");
-					const result = parseExtractionResult(responseText);
-					if (!result) {
-						return { status: "error", message: "question extraction returned invalid JSON" };
-					}
-
-					return { status: "ok", result };
-				};
-
-				doExtract()
-					.then(done)
-					.catch((error: unknown) => {
-						const message = error instanceof Error ? error.message : String(error);
-						done({ status: "error", message });
-					});
-
-				return loader;
-			});
-
-			if (extractionOutcome.status === "cancelled") {
+		const answers: string[] = [];
+		for (const question of extracted.questions) {
+			const answer = await askOne(ctx, question);
+			if (answer === undefined) {
 				ctx.ui.notify("Cancelled", "info");
 				return;
 			}
-			if (extractionOutcome.status === "error") {
-				ctx.ui.notify(`Question extraction failed: ${extractionOutcome.message}`, "error");
-				return;
-			}
+			answers.push(answer);
+		}
 
-			const extractionResult = extractionOutcome.result;
-			if (extractionResult.questions.length === 0) {
-				ctx.ui.notify("No questions found in the last message", "info");
-				return;
-			}
-
-			// Restore a previous draft, if any (same question count and some text).
-			const draftPath = getDraftPath(ctx);
-			let initialAnswers: string[] | undefined;
-			if (draftPath) {
-				const draft = await loadAnswerDraft(draftPath);
-				if (
-					draft &&
-					questionsMatch(draft.questions, extractionResult.questions) &&
-					draft.answers.length === extractionResult.questions.length &&
-					draft.answers.some((a) => a.trim())
-				) {
-					const restore = ctx.hasUI
-						? await ctx.ui.confirm("Answer drafts", "Restore your previous answers?")
-						: false;
-					if (restore) {
-						initialAnswers = draft.answers;
-					} else {
-						await fs.rm(draftPath, { force: true }).catch(() => undefined);
-					}
-				}
-			}
-
-			// Show the Q&A component
-			const qnaComponent: { current: QnAComponent | null } = { current: null };
-			const answersResult = await ctx.ui.custom<string | null>((tui, _theme, _kb, done) => {
-				const component = new QnAComponent(
-					extractionResult.questions,
-					tui,
-					done,
-					initialAnswers,
-				);
-				qnaComponent.current = component;
-				return component;
-			});
-
-			if (answersResult === null) {
-				const savedAnswers = qnaComponent.current?.getAnswers() ?? [];
-				if (draftPath && savedAnswers.some((a) => a.trim())) {
-					await saveAnswerDraft(draftPath, extractionResult.questions, savedAnswers);
-					ctx.ui.notify("Answers saved as draft — run /answer again to restore", "info");
-				} else {
-					ctx.ui.notify("Cancelled", "info");
-				}
-				return;
-			}
-
-			// Submitted: discard any leftover draft
-			if (draftPath) {
-				await fs.rm(draftPath, { force: true }).catch(() => undefined);
-			}
-
-			// Send the answers directly as a message and trigger a turn.
-			// details carries the structured Q/A pairs for tooling; the model
-			// consumes the human-readable content.
-			const rawAnswers = qnaComponent.current?.getAnswers() ?? [];
-			pi.sendMessage(
-				{
-					customType: "answers",
-					content: "I answered your questions in the following way:\n\n" + answersResult,
-					display: true,
-					details: {
-						answers: extractionResult.questions.map((q, i) => ({
-							question: q.question,
-							answer: rawAnswers[i]?.trim() ?? "",
-						})),
-					},
+		// details carries the structured pairs for tooling; the model reads content.
+		pi.sendMessage(
+			{
+				customType: "answers",
+				content:
+					"I answered your questions in the following way:\n\n" +
+					formatAnswers(extracted.questions, answers),
+				display: true,
+				details: {
+					answers: extracted.questions.map((question, index) => ({
+						question: question.question,
+						answer: answers[index]?.trim() ?? "",
+					})),
 				},
-				{ triggerTurn: true },
-			);
+			},
+			{ triggerTurn: true },
+		);
 	};
 
-	// Tell the model what customType "answers" messages are (prompt-generator
-	// pattern: the /answer flow re-injects answers as a user-style message).
+	// Tell the model what customType "answers" messages are (the /answer flow
+	// re-injects answers as a user-style message).
 	pi.on("before_agent_start", (event, _ctx) => {
 		const note =
 			'A message with customType "answers" (content typically starts with "I answered your questions in the following way:") contains the user\'s answers to questions you asked. Treat it as authoritative user input and continue your work accordingly.';
 		const existing = event.systemPromptOptions.appendSystemPrompt;
-		event.systemPromptOptions.appendSystemPrompt = existing
-			? `${existing}\n${note}`
-			: note;
+		event.systemPromptOptions.appendSystemPrompt = existing ? `${existing}\n${note}` : note;
 	});
 
 	pi.registerCommand("answer", {
@@ -813,12 +315,3 @@ export default function (pi: ExtensionAPI) {
 		handler: answerHandler,
 	});
 }
-
-// Test-only named exports (the pi loader only uses the default export).
-export {
-	parseExtractionResult,
-	toExtractedQuestion,
-	questionsMatch,
-	loadAnswerDraft,
-	saveAnswerDraft,
-};
