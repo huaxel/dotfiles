@@ -11,7 +11,7 @@ works), [Hosts](hosts.md), [Repository map](repository-map.md).
 
 ## North star
 
-On `macbook` (`juan@macbook`, aarch64-darwin):
+On `macbook` (`juan@maca`, aarch64-darwin):
 
 - `nix-darwin` owns the system layer: macOS defaults, launchd/system services,
   `/etc/nix/nix.conf`, users, and declarative Homebrew/MAS state.
@@ -51,7 +51,7 @@ when history is needed).
 |---|---|---|
 | User config / CLI | Home Manager (`home/common.nix`, `home/darwin-packages.nix`) | 0 brew formulae, 7 App Store apps via nix-darwin `programs.mas` |
 | System layer | **active** on macbook (`/run/current-system`); `darwinConfigurations.macbook` owns defaults, declarative Homebrew/MAS/launchd, and integrated Home Manager (`useUserPackages = false`) | bootstrap calls `just darwin-switch` on macbook; `macos/defaults.sh` and the `SKIP_MACOS_DEFAULTS` fallback are deleted |
-| GUI apps | Homebrew casks (33 declared) + Home Manager apps copied as real bundles via `targets.darwin.copyApps` (`beid-viewer`, `jellyfin-media-player`, `localsend`, `mpv`, `OmniWM`, `pinentry-mac`, `the-unarchiver`) + 3 Nix-owned CLI casks + Nix `sshfs` (still needs macFUSE cask). `OmniWM` follows GitHub releases via the overlay pin in `pkgs/omniwm.nix`, auto-advanced by `just darwin-build`/`darwin-switch`/`nix-switch juan@macbook` (`just bump-omniwm [version]` manually) rather than waiting for nixpkgs | installer/kext/middleware casks, App Store receipts, self-updaters/TCC, slow or missing nixpkgs tracking |
+| GUI apps | Homebrew casks (33 declared) + Home Manager apps copied as real bundles via `targets.darwin.copyApps` (`beid-viewer`, `jellyfin-media-player`, `localsend`, `mpv`, `OmniWM`, `pinentry-mac`, `the-unarchiver`) + 3 Nix-owned CLI casks + Nix `sshfs` (still needs macFUSE cask). `OmniWM` follows GitHub releases via the overlay pin in `pkgs/omniwm.nix`, auto-advanced by `just darwin-build`/`darwin-switch`/`nix-switch juan@maca` (`just bump-omniwm [version]` manually) rather than waiting for nixpkgs | installer/kext/middleware casks, App Store receipts, self-updaters/TCC, slow or missing nixpkgs tracking |
 | Nix daemon / bootstrap | nix-darwin owns `/etc/nix/nix.conf` (symlink to `/etc/static/nix/nix.conf`), the Nix daemon (Nix 2.36.1), and build users on macbook; scripted installer in `bootstrap.sh` still supplies the initial Nix on a fresh Mac; bootstrap tools fetched as ephemeral Nix builds | no brew formulae; `mas` apps still App Store receipts; fresh-Mac bootstrap E2E remains unperformed |
 
 ## Workstreams
@@ -194,7 +194,7 @@ Carried in-repo today; each is a candidate nixpkgs/Home Manager PR.
    machine-specific → repo change. If upstream is needed, record the blocker on
    the row rather than keeping an undocumented shim.
 3. **Land the smallest step.** Local: `just check-macos` + `just nix-check
-   juan@macbook` (and `just darwin-switch` on the Mac). Upstream:
+   juan@maca` (and `just darwin-switch` on the Mac). Upstream:
    a focused PR with its own test/build evidence.
 4. **Update this doc in the same change.** Move the row's status, fix the
    snapshot counts, and add newly discovered gaps.

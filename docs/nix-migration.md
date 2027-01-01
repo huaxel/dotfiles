@@ -99,21 +99,21 @@ to it, so a moved app must be one nixpkgs does not have to modify.
 `just check-nix` evaluates the flake for all platforms and builds only the
 standalone Home Manager profiles native to the machine running the check
 (plus, on aarch64-darwin, the `darwinConfigurations.macbook` system closure).
-For example, ARM Linux checks `juan@liedelpi`. No host is activated. `just ci`
+For example, ARM Linux checks `juan@rasp`. No host is activated. `just ci`
 includes this check.
 
 For evaluation only, use `nix flake check --all-systems --no-build`. To build
-one profile rather than every native profile, use `just nix-check juan@framearch`
+one profile rather than every native profile, use `just nix-check juan@fram`
 (with the target you want).
 
 Switch only after reviewing the activation diff:
 
 ```bash
-just nix-switch juan@framearch   # standalone Home Manager (Linux)
+just nix-switch juan@fram      # standalone Home Manager (Linux)
 just darwin-switch               # macbook: nix-darwin system + Home Manager
 ```
 
-The same `nix-switch` command works with `juan@liedelpi` on the matching
+The same `nix-switch` command works with `juan@rasp` on the matching
 machine. Both recipes invoke their activation app from the flake, so activation
 uses the locked input rather than fetching an unpinned GitHub command.
 
@@ -148,8 +148,8 @@ chmod 700 ~/.config/sops/age
 install -m 600 /secure/backup/age-keys.txt ~/.config/sops/age/keys.txt
 ```
 
-Then run the profile matching the machine: `juan@framearch`,
-`juan@macbook` (Apple Silicon, via `just darwin-switch`), or `juan@liedelpi`
+Then run the profile matching the machine: `juan@fram`,
+`juan@maca` (Apple Silicon, via `just darwin-switch`), or `juan@rasp`
 (aarch64 Linux). The secret files are materialized by sops-nix during
 activation. On a fresh clone, `bootstrap.sh` installs Nix and activates the
 matching profile automatically:
@@ -170,7 +170,7 @@ requested:
 
 ```bash
 just darwin-switch             # macbook: nix-darwin system + Home Manager
-just nix-switch juan@framearch # or juan@liedelpi
+just nix-switch juan@fram      # or juan@rasp
 ```
 
 On Windows, run `powershell -ExecutionPolicy Bypass -File

@@ -88,7 +88,7 @@ Three decisions in that layout:
   install. Consequence: the two systems share `$HOME` but not the store, so
   `~/.config` symlinks point into whichever store activated last. NixOS's first
   session rewrites them; booting back into CachyOS leaves them dangling until
-  `just nix-switch juan@framearch` runs there.
+  `just nix-switch juan@fram` runs there.
 - **Kernels on btrfs, not the ESP.** GRUB's `copyKernels` only turns itself on
   when `/boot` is a separate partition; here `/boot` is inside `@nixos`, so the
   300 MiB ESP holds bootloaders only (`NixOS-boot-efi`, ~15 MiB). Verified in
@@ -407,7 +407,7 @@ Two facts worth keeping:
 
 `home-manager.users.juan` makes Home Manager part of the system generation, so
 `just nix-switch` is wrong on this host even though the profile key is the same
-`juan@framearch` on both systems. Standalone Home Manager would activate the
+`juan@fram` on both systems. Standalone Home Manager would activate the
 *Arch* variant of the profile: `enableMemoryfieldEmbed = true` (port 8001, which
 the system `memoryfield-embed` unit already holds) and the Rex drop-in pointing
 at `/usr/lib/systemd/user/rex.service`, a path NixOS does not have. The recipe
@@ -422,7 +422,7 @@ Checked in the installed generation rather than assumed:
 | activation runs before login | `home-manager-juan.service`: `Before=systemd-user-sessions.service`, `User=juan`, `WantedBy=multi-user.target` |
 | it links the profile, so `~/.nix-profile` heals | the live CachyOS `~/.nix-profile` is a store `-profile` path, not the global per-user dir, which is Home Manager's own `linkGeneration` work |
 | nothing in activation reaches outside the store | `grep /usr/` and `grep /opt/` over the generation's `activate`: no matches; the 95 tools are in `home-manager-path` |
-| the host marker is written | `home-files/.config/host-profile` → `juan@framearch` |
+| the host marker is written | `home-files/.config/host-profile` → `juan@fram` |
 
 One leftover the shared `$HOME` keeps: `~/.config/systemd/user/rex.service.d/`
 still holds CachyOS's `rex-server.conf` and `display.conf.hm-backup`. NixOS does
@@ -527,7 +527,7 @@ the firmware variable; nothing has run from it yet.
 - **Boot**: CachyOS's `@` and `/EFI/cachyos` are untouched; pick `cachyos` in
   the firmware menu.
 - **Home**: `$HOME` is shared but the store is not, so NixOS's Home Manager
-  symlinks dangle under CachyOS. `just nix-switch juan@framearch` on CachyOS
+  symlinks dangle under CachyOS. `just nix-switch juan@fram` on CachyOS
   rewrites them from its own store. No user data is touched either way; the
   read-only `@home-pre-nixos-install` snapshot is there if activation went
   wrong for a reason other than symlinks.
@@ -1014,7 +1014,7 @@ packages are built and the system closure evaluates.
 
 Retiring CachyOS is therefore one change once that container question and the
 `ted`/`bda` patch decision are settled: drop
-`homeConfigurations."juan@framearch"`, delete subvolume `@` and `/EFI/cachyos`
+`homeConfigurations."juan@fram"`, delete subvolume `@` and `/EFI/cachyos`
 plus the chainload entry, then simplify the leftovers — the NixOS refusal branch
 in `nix-switch`, the `/usr/lib/systemd/user` default for `rexSystemUnit`, the
 `enableMemoryfieldEmbed = true` default, and the heal instructions in
