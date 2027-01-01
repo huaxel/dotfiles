@@ -192,32 +192,37 @@ async function generateSessionName(
   signal: AbortSignal,
 ): Promise<string> {
   const registry = ctx.modelRegistry;
-  if (!registry || typeof registry.complete !== "function") {
+  if (!registry || typeof registry.streamSimple !== "function") {
     throw new Error("model registry unavailable");
   }
   if (!ctx.model) throw new Error("no active model");
 
-  const response = (await registry.complete(
-    ctx.model,
-    {
-      systemPrompt: RENAME_SYSTEM_PROMPT,
-      messages: [
-        {
-          role: "user",
-          content: [{ type: "text", text: buildRenamePrompt(context) }],
-          timestamp: Date.now(),
-        },
-      ],
-    },
-    {
-      maxTokens: RENAME_MAX_TOKENS,
-      maxRetries: 0,
-      timeoutMs: RENAME_TIMEOUT_MS,
-      cacheRetention: "none",
-      sessionId: getSessionId(ctx),
-      signal,
-    },
-  )) as ModelResponse;
+  // streamSimple, not complete: Pi routes a virtual model (a blended pool) to a
+  // physical one for this "direct" naming call, while complete() would stream
+  // the unrouted virtual id and fail with "must be routed before streaming".
+  const response = (await registry
+    .streamSimple(
+      ctx.model,
+      {
+        systemPrompt: RENAME_SYSTEM_PROMPT,
+        messages: [
+          {
+            role: "user",
+            content: [{ type: "text", text: buildRenamePrompt(context) }],
+            timestamp: Date.now(),
+          },
+        ],
+      },
+      {
+        maxTokens: RENAME_MAX_TOKENS,
+        maxRetries: 0,
+        timeoutMs: RENAME_TIMEOUT_MS,
+        cacheRetention: "none",
+        sessionId: getSessionId(ctx),
+        signal,
+      },
+    )
+    .result()) as ModelResponse;
 
   if (typeof response?.stopReason === "string" && response.stopReason !== "stop") {
     const detail = typeof response.errorMessage === "string" ? response.errorMessage.trim() : "";

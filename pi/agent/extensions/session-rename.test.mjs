@@ -23,7 +23,7 @@ function msg(role, text) {
   return { role, content: [{ type: "text", text }] };
 }
 
-function setup({ messages = [], name, reply = "debug-nix-build", complete } = {}) {
+function setup({ messages = [], name, reply = "debug-nix-build", model = MODEL, respond } = {}) {
   const h = makePiHarness();
   let currentName = name;
   h.pi.setSessionName = (next) => {
@@ -34,7 +34,7 @@ function setup({ messages = [], name, reply = "debug-nix-build", complete } = {}
 
   const calls = [];
   const ctx = makeCtx({
-    model: MODEL,
+    model,
     sessionManager: {
       getSessionId: () => "test-session",
       getSessionFile: () => "/tmp/test-session.jsonl",
@@ -42,10 +42,19 @@ function setup({ messages = [], name, reply = "debug-nix-build", complete } = {}
       getBranch: () => [],
     },
     modelRegistry: {
-      complete: async (model, context, options) => {
-        calls.push({ model, context, options });
-        if (complete) return complete(model, context, options);
-        return { stopReason: "stop", content: [{ type: "text", text: reply }] };
+      // Pi streams an unrouted virtual model through complete() and fails, so the
+      // extension must go through streamSimple(), which routes it first.
+      complete: async () => {
+        throw new Error(`Virtual model ${model.provider}/${model.id} must be routed before streaming`);
+      },
+      streamSimple: (requestModel, context, options) => {
+        calls.push({ model: requestModel, context, options });
+        return {
+          result: async () =>
+            respond
+              ? respond(requestModel, context, options)
+              : { stopReason: "stop", content: [{ type: "text", text: reply }] },
+        };
       },
     },
   });
@@ -124,6 +133,25 @@ await runTests(
       assert(ctx.ui.notifications.some((n) => n.type === "info" && n.message.includes("debug-nix-build")), "rename notification missing");
     },
 
+    "/rename routes a virtual (blended) model through streamSimple": async () => {
+      const virtual = { provider: "blended", id: "flash-pool", api: "pi-virtual" };
+      const { h, ctx, calls, getName } = setup({
+        messages: [msg("user", "help me fix auth")],
+        model: virtual,
+        reply: "fix-auth-callback",
+      });
+
+      await h.runCommand("rename", "", ctx);
+
+      assert(calls.length === 1, "virtual model was not routed once");
+      assert(calls[0].model === virtual, "did not ask the registry to route the active model");
+      assert(getName() === "fix-auth-callback", "routed rename did not apply the name");
+      assert(
+        !ctx.ui.notifications.some((n) => n.type === "error"),
+        `rename failed on a virtual model: ${ctx.ui.notifications.map((n) => n.message).join("; ")}`,
+      );
+    },
+
     "/rename <name> sets an exact name without calling the model": async () => {
       const { h, ctx, calls, getName } = setup({ messages: [msg("user", "anything")] });
 
@@ -138,7 +166,7 @@ await runTests(
       const { h, ctx, getName } = setup({
         messages: [msg("user", "help")],
         name: "existing-name",
-        complete: async () => {
+        respond: async () => {
           throw new Error("provider offline");
         },
       });
@@ -169,7 +197,7 @@ await runTests(
       const { h, ctx, getName } = setup({
         messages: [msg("user", "help")],
         name: "old-name",
-        complete: async () => ({ stopReason: "error", errorMessage: "no quota", content: [] }),
+        respond: async () => ({ stopReason: "error", errorMessage: "no quota", content: [] }),
       });
 
       const tool = h.tools.get("rename_session");
@@ -211,7 +239,7 @@ await runTests(
 
       const failing = setup({
         messages: [msg("user", "fail once"), msg("assistant", "ok")],
-        complete: async () => {
+        respond: async () => {
           throw new Error("offline");
         },
       });
