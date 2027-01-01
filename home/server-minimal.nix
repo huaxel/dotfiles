@@ -1,5 +1,5 @@
 # Share the interactive shell, not the workstation toolchain, services or secrets.
-{ pkgs, ... }:
+{ config, pkgs, ... }:
 {
   imports = [ ./shell-base.nix ];
 
@@ -31,6 +31,12 @@
   # Nushell config, prompt, env and non-secret defaults apply here too.
   home.file.".config/environment.d/10-dotfiles.conf".source =
     ../config/environment.d/10-dotfiles.conf;
+  # Nushell derives these in env.nu; non-Nu shells, agents and user services
+  # (e.g. rex) still need the canonical Pi agent dir on minimal servers.
+  home.file.".config/environment.d/20-pi-agent.conf".text = ''
+    PI_CODING_AGENT_DIR=${config.home.homeDirectory}/dotfiles/pi/agent
+    PI_CODING_AGENT_SESSION_DIR=${config.home.homeDirectory}/dotfiles/pi/agent/sessions
+  '';
   home.file.".config/nushell/env.nu".source = ../config/nushell/env.nu;
   home.file.".config/nushell/login.nu".source = ../config/nushell/login.nu;
   # Atuin's shell integration starts the sync daemon on the first shell, so
