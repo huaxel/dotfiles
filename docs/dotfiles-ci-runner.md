@@ -258,20 +258,41 @@ evidence that the job exercises the gate rather than shadowing it:
 3. That step wrote `pi/agent/install/current-version` before creating the
    directory, so it exited 1 on a checkout with no install (`f9445bf1`).
 
-Still outstanding, and it keeps the current green state fragile: the listener on
-fram was started by hand (`setsid nohup ./run.sh`) because the systemd unit is
-`ConditionPathExists`-blocked until the *same* registration exists at the path
-the unit reads. It is the same directory, so the condition is now satisfied —
-`just nixos-switch` on fram moves the listener under systemd. Two listeners cannot
-share one registration, so stop the manual one (`pkill -f
-/home/juan/actions-runner-dotfiles/run.sh` or the `Runner.Listener` pid) as the
-switch starts it. Until then, a reboot or a killed process leaves pushes queued
-instead of failing.
+## 8. The systemd handover
+
+The listener now runs under systemd, and the first job it ran is the proof:
+run [53206678113](https://github.com/huaxel/dotfiles/actions/runs/53206678113)
+(`b0f3502c`) sat queued while the listener was hand-started, and completed
+`success` in 76 s once the unit came up — its journal reads
+`Job gate completed with result: Succeeded`. `gh api …/actions/runners` shows
+`framearch-juan-dotfiles online`.
+
+Getting there took two more defects, both invisible in the module and visible
+within seconds of activating it:
+
+| Defect | Symptom | Fix |
+|---|---|---|
+| `ExecStart` named `<dir>/runsvc.sh` | `status=127`, `bash: …/runsvc.sh: No such file or directory`, five restarts, then `failed`; the whole switch exited 4 | the tarball ships it at `bin/runsvc.sh` — `svc.sh install` is what copies it to the root, and these units are declared, not installed |
+| `LD_LIBRARY_PATH` = ICU alone | abort in `GlobalizationMode`, "Couldn't find a valid ICU package" — which reads as an ICU fault and is not | `lib.makeLibraryPath [ icu zlib openssl krb5 stdenv.cc.cc.lib libunwind ]`; `ldd bin/Runner.Listener` reports 0 missing |
+
+Both are in `mkRunner`, so they repaired the three existing units at the same
+time. `b0f3502c`.
+
+Two operational notes from doing it:
+
+- A hand-started listener is self-erasing: `./run.sh` overwrites `env.sh` with the
+  runner's own template, so the `LD_LIBRARY_PATH` exports people write there are
+  gone on the next start and the listener core-dumps on the ICU assertion. Put
+  the libraries in the unit, not in a shell file.
+- `runsvc.sh` trusts a stale `.path` (an install-time PATH snapshot) when one
+  exists. The directories here were populated by hand, so `.path` was deleted at
+  handover — the unit's `PATH` is the one that applies.
+- The switch ran a garbage collection (20,889 paths, 13.5 GiB) because
+  `nixos-rebuild` was given a system with older generations to prune. Worth
+  knowing before switching during a CI job.
 
 Remaining:
 
-1. `just nixos-switch` on fram, then confirm
-   `systemctl is-active actions.runner.huaxel-dotfiles.framearch-juan-dotfiles`.
-2. The plugin half of `check-ts` needs a Pi Roam *runtime*; the npm tarball's
+1. The plugin half of `check-ts` needs a Pi Roam *runtime*; the npm tarball's
    typings differ from the app's, so in CI it warns and returns instead of
    typechecking `config/pi/plugins`. Documented in `scripts/typecheck-ts.mjs`.
