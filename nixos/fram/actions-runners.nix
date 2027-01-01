@@ -36,6 +36,23 @@
 let
   user = "juan";
 
+  # The listener is a self-contained .NET app that dlopens its runtime libraries
+  # from the host. Arch supplied them from /usr/lib; NixOS has no such directory,
+  # and `ldd bin/Runner.Listener` with an empty LD_LIBRARY_PATH names exactly these
+  # (measured 2027-01-01 on fram: libicu, libz, libssl/libcrypto, libkrb5,
+  # libstdc++, libunwind — with this set, 0 unresolved). ICU alone is not enough:
+  # the unit aborts in GlobalizationMode with the same "Couldn't find a valid ICU
+  # package" message that a missing libstdc++ produces, which is what sent the
+  # first diagnosis down the wrong path.
+  runnerLibs = lib.makeLibraryPath [
+    pkgs.icu
+    pkgs.zlib
+    pkgs.openssl
+    pkgs.krb5
+    pkgs.stdenv.cc.cc.lib
+    pkgs.libunwind
+  ];
+
   # Path for the runner process and for the jobs it launches: the user's own
   # tool dirs first (mise, cargo, uv), then the store tools a workflow expects.
   runnerPath = lib.concatStringsSep ":" [
@@ -77,7 +94,11 @@ let
       # retryable test job (measured 2026-12-24, three runners at infinity).
       Slice = "ci-runners.slice";
       OOMScoreAdjust = 500;
-      ExecStart = "${pkgs.bash}/bin/bash ${dir}/runsvc.sh";
+      # The tarball ships the service entrypoint as `bin/runsvc.sh`; only
+      # `svc.sh install` copies it to the runner root, and these units are
+      # declared rather than installed, so the copy never happens and the unit
+      # died with status 127 ("No such file or directory", measured 2027-01-01).
+      ExecStart = "${pkgs.bash}/bin/bash ${dir}/bin/runsvc.sh";
       # GitHub's own svc.sh unit: the service forwards SIGTERM to the listener so
       # a job is not killed mid-run on stop or restart.
       KillMode = "process";
@@ -89,7 +110,7 @@ let
         "HOME=/home/${user}"
         "LANG=en_US.UTF-8"
         "PATH=${runnerPath}"
-        "LD_LIBRARY_PATH=${pkgs.icu}/lib"
+        "LD_LIBRARY_PATH=${runnerLibs}"
       ];
     };
   };
