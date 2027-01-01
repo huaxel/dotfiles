@@ -51,7 +51,6 @@
     "git:github.com/huaxel/pi-graphs",
     "git:github.com/huaxel/pi-custom-providers",
     "git:github.com/huaxel/pi-blended-providers",
-    "npm:@ceo.paludetto/pi-rex",
     "npm:pi-schedule-prompt"
   ],
   "defaultTools": [

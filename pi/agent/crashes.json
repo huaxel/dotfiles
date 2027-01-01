@@ -1,45 +1,5 @@
 [
   {
-    "timestamp": "2026-11-02T20:30:39.881Z",
-    "version": "1.4.0",
-    "kind": "uncaught_exception",
-    "message": "ENOSPC: no space left on device, write",
-    "stack": "Error: ENOSPC: no space left on device, write",
-    "sessionFile": "/home/juan/dotfiles/pi/agent/sessions/2026-11-02T12-17-31-976Z_01a19c31-7f46-70c1-9b16-d66978b98957.jsonl",
-    "cwd": "/home/juan/project-atom",
-    "notified": true
-  },
-  {
-    "timestamp": "2026-11-02T20:51:20.673Z",
-    "version": "1.5.0",
-    "kind": "uncaught_exception",
-    "message": "ENOSPC: no space left on device, write",
-    "stack": "Error: ENOSPC: no space left on device, write",
-    "sessionFile": "/home/juan/dotfiles/pi/agent/sessions/2026-11-02T12-17-31-976Z_01a19c31-7f46-70c1-9b16-d66978b98957.jsonl",
-    "cwd": "/home/juan/project-atom",
-    "notified": true
-  },
-  {
-    "timestamp": "2026-11-17T15:41:37.456Z",
-    "version": "1.5.2",
-    "kind": "uncaught_exception",
-    "message": "The operation was aborted",
-    "stack": "AbortError: The operation was aborted\n    at stream.<computed>.AbortError.cause (node:internal/streams/add-abort-signal:47:22)\n    at module.exports.addAbortSignalNoValidate (node:internal/streams/add-abort-signal:53:5)\n    at addAbortSignal (node:internal/streams/add-abort-signal:38:25)\n    at ReadStream.Readable (node:internal/streams/readable:360:7)\n    at new ReadStream (node:internal/fs/streams:258:3)\n    at FileHandle.createReadStream (node:internal/fs/promises:408:12)\n    at Object.readLocalFileChunks [as createReadStream] (file:///home/juan/dotfiles/pi/agent/install/releases/1.5.2/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-VEJDBY3O.js:789:1792)\n    at async selectLinesFromStream (file:///home/juan/dotfiles/pi/agent/install/releases/1.5.2/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-VEJDBY3O.js:792:401)\n    at async file:///home/juan/dotfiles/pi/agent/install/releases/1.5.2/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-VEJDBY3O.js:798:239",
-    "sessionFile": "/home/juan/dotfiles/pi/agent/sessions/2026-11-17T14-36-01-208Z_01a1e9ef-ad38-7316-b205-fd16760a768a.jsonl",
-    "cwd": "/home/juan/projects/ehb/four-prices",
-    "notified": true
-  },
-  {
-    "timestamp": "2026-12-02T18:43:54.134Z",
-    "version": "1.7.0",
-    "kind": "fatal_error",
-    "message": "The operation was aborted due to timeout",
-    "stack": "TimeoutError: The operation was aborted due to timeout\n    at new DOMException (node:internal/per_context/domexception:76:18)\n    at Timeout._onTimeout (node:internal/abort_controller:210:9)\n    at listOnTimeout (node:internal/timers:685:17)\n    at process.processTimers (node:internal/timers:618:7)",
-    "sessionFile": "/home/juan/dotfiles/pi/agent/sessions/2026-12-02T17-15-11-781Z_01a237c0-cc24-73d9-b26e-5ff9676f0b5e.jsonl",
-    "cwd": "/home/juan/dotfiles",
-    "notified": true
-  },
-  {
     "timestamp": "2026-12-18T06:57:14.988Z",
     "version": "1.10.0",
     "kind": "terminal_lost",
@@ -47,6 +7,46 @@
     "stack": "Error: write EIO\n    at WriteWrap.onWriteComplete [as oncomplete] (node:internal/stream_base_commons:51:19)",
     "sessionFile": "/Users/juanbenjumea/dotfiles/pi/agent/sessions/2026-12-18T06-57-03-012Z_01a287f0-9e24-749a-bafa-bc1310fbc5d0.jsonl",
     "cwd": "/Users/juanbenjumea",
+    "notified": true
+  },
+  {
+    "timestamp": "2027-01-01T17:41:55.822Z",
+    "version": "1.12.0",
+    "kind": "terminal_lost",
+    "message": "write EIO",
+    "stack": "Error: write EIO\n    at afterWriteDispatched (node:internal/stream_base_commons:139:10)\n    at writeGeneric (node:internal/stream_base_commons:127:10)\n    at Socket._writeGeneric (node:net:1325:11)\n    at Socket._write (node:net:1337:8)\n    at writeOrBuffer (node:internal/streams/writable:576:12)\n    at _write (node:internal/streams/writable:503:10)\n    at WriteStream.write (node:internal/streams/writable:512:10)\n    at ProcessTerminal.write (file:///Users/juanbenjumea/dotfiles/pi/agent/install/releases/1.12.0/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-HXHRNNYN.js:111:21988)\n    at TuiAltScreen.doRender (file:///Users/juanbenjumea/dotfiles/pi/agent/install/releases/1.12.0/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-HXHRNNYN.js:114:9883)\n    at TuiAltScreen.renderFrame (file:///Users/juanbenjumea/dotfiles/pi/agent/install/releases/1.12.0/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-HXHRNNYN.js:71:49438)",
+    "sessionFile": "/Users/juanbenjumea/dotfiles/pi/agent/sessions/2026-12-31T22-54-28-905Z_01a2ce4f-d828-74e6-980b-40f821e70785.jsonl",
+    "cwd": "/Users/juanbenjumea/projects/oss-repos/vein",
+    "notified": true
+  },
+  {
+    "timestamp": "2027-01-01T17:41:55.835Z",
+    "version": "1.12.0",
+    "kind": "terminal_lost",
+    "message": "write EIO",
+    "stack": "Error: write EIO\n    at afterWriteDispatched (node:internal/stream_base_commons:139:10)\n    at writeGeneric (node:internal/stream_base_commons:127:10)\n    at Socket._writeGeneric (node:net:1325:11)\n    at Socket._write (node:net:1337:8)\n    at writeOrBuffer (node:internal/streams/writable:576:12)\n    at _write (node:internal/streams/writable:503:10)\n    at WriteStream.write (node:internal/streams/writable:512:10)\n    at ProcessTerminal.write (file:///Users/juanbenjumea/dotfiles/pi/agent/install/releases/1.12.0/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-HXHRNNYN.js:111:21988)\n    at TuiAltScreen.doRender (file:///Users/juanbenjumea/dotfiles/pi/agent/install/releases/1.12.0/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-HXHRNNYN.js:114:9883)\n    at TuiAltScreen.renderFrame (file:///Users/juanbenjumea/dotfiles/pi/agent/install/releases/1.12.0/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-HXHRNNYN.js:71:49438)",
+    "sessionFile": "/Users/juanbenjumea/dotfiles/pi/agent/sessions/2026-12-31T22-11-13-507Z_01a2ce28-3de1-76ac-ae73-c2d2f8d293ff.jsonl",
+    "cwd": "/Users/juanbenjumea/projects/oss-repos/vein",
+    "notified": true
+  },
+  {
+    "timestamp": "2027-01-01T17:41:56.007Z",
+    "version": "1.12.0",
+    "kind": "terminal_lost",
+    "message": "write EIO",
+    "stack": "Error: write EIO\n    at afterWriteDispatched (node:internal/stream_base_commons:139:10)\n    at writeGeneric (node:internal/stream_base_commons:127:10)\n    at Socket._writeGeneric (node:net:1325:11)\n    at Socket._write (node:net:1337:8)\n    at writeOrBuffer (node:internal/streams/writable:576:12)\n    at _write (node:internal/streams/writable:503:10)\n    at WriteStream.write (node:internal/streams/writable:512:10)\n    at ProcessTerminal.write (file:///Users/juanbenjumea/dotfiles/pi/agent/install/releases/1.12.0/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-HXHRNNYN.js:111:21988)\n    at TuiAltScreen.doRender (file:///Users/juanbenjumea/dotfiles/pi/agent/install/releases/1.12.0/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-HXHRNNYN.js:114:9883)\n    at TuiAltScreen.renderFrame (file:///Users/juanbenjumea/dotfiles/pi/agent/install/releases/1.12.0/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-HXHRNNYN.js:71:49438)",
+    "sessionFile": "/Users/juanbenjumea/dotfiles/pi/agent/sessions/2026-12-28T11-34-26-829Z_01a2bc6e-2d0d-75a1-836a-c5c83e376ac8.jsonl",
+    "cwd": "/Users/juanbenjumea/projects/oss-repos/vein",
+    "notified": true
+  },
+  {
+    "timestamp": "2027-01-01T18:31:45.717Z",
+    "version": "1.12.0",
+    "kind": "terminal_lost",
+    "message": "write EIO",
+    "stack": "Error: write EIO\n    at afterWriteDispatched (node:internal/stream_base_commons:139:10)\n    at writeGeneric (node:internal/stream_base_commons:127:10)\n    at Socket._writeGeneric (node:net:1325:11)\n    at Socket._write (node:net:1337:8)\n    at writeOrBuffer (node:internal/streams/writable:576:12)\n    at _write (node:internal/streams/writable:503:10)\n    at WriteStream.write (node:internal/streams/writable:512:10)\n    at ProcessTerminal.write (file:///Users/juanbenjumea/dotfiles/pi/agent/install/releases/1.12.0/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-HXHRNNYN.js:111:21988)\n    at TuiAltScreen.doRender (file:///Users/juanbenjumea/dotfiles/pi/agent/install/releases/1.12.0/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-HXHRNNYN.js:114:9883)\n    at TuiAltScreen.renderFrame (file:///Users/juanbenjumea/dotfiles/pi/agent/install/releases/1.12.0/node_modules/@earendil-works/pi-coding-agent/dist/bundle/chunks/chunk-HXHRNNYN.js:71:49438)",
+    "sessionFile": "/Users/juanbenjumea/dotfiles/pi/agent/sessions/2026-12-28T11-34-26-829Z_01a2bc6e-2d0d-75a1-836a-c5c83e376ac8.jsonl",
+    "cwd": "/Users/juanbenjumea/projects/oss-repos/vein",
     "notified": true
   }
 ]

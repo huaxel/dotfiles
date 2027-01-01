@@ -2,7 +2,6 @@
   "name": "pi-extensions",
   "private": true,
   "dependencies": {
-    "@ceo.paludetto/pi-rex": "^0.6.0",
     "@foliox/transparent-compact-pi": "^0.13.5",
     "@juanbenjumea/pi-agy": "^0.12.2",
     "@juanbenjumea/pi-dynamic-footer": "^0.11.2",

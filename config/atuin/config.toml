@@ -31,7 +31,11 @@ enabled = true
 # upstream PR #4932 (pkgs/atuin-4917-threads-pool.patch) for the sidecar pool
 # exhaustion in atuinsh/atuin#4917. Stock 18.28 wedges the pool at boot here.
 enabled = true
-capture_tools = true
+# Tool output is where the volume is: 735k calls out of 2.1M rows, which the
+# daemon replays through `reproject_pass` on every start (473% CPU and 1.2 GB
+# RSS observed on maca, 2027-01-01, on a 32 GB M5 Air). Prose-only capture keeps
+# threads searchable without that backlog.
+capture_tools = false
 
 [sync]
 mode = "full"

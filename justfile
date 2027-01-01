@@ -368,6 +368,10 @@ ci-pi-agent:
     echo "=== Pi agent (extension types) ==="
     version=$(tr -d '[:space:]' < pi/agent/pi-version)
     dir="pi/agent/install/releases/$version"
+    # The hooks that resolve the agent for the extension tests read this marker,
+    # not the releases directory; without it they fall through to a global npm
+    # root and fail with ERR_MODULE_NOT_FOUND (seen on the runner 2027-01-01).
+    printf '%s\n' "$version" > pi/agent/install/current-version
     if [ -f "$dir/node_modules/@earendil-works/pi-coding-agent/package.json" ]; then
         echo "  ✅ pi-coding-agent $version already installed"
         exit 0
