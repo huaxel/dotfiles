@@ -45,6 +45,37 @@ short hostname, profile marker, and platform.
 - **Acer:** update with `just nix-switch juan@acer`.
 - **Leno:** update with `just nix-switch juan@leno`.
 
+## Remote access (Rex)
+
+Each server runs Rex as an enabled, lingering `rex.service` and reaches the
+tailnet through its own embedded Tailscale node, so Rex clients connect to
+HTTPS instead of an SSH endpoint. The `juan@<host>` profiles in `flake.nix`
+declare it (`services.rex.tailscale.hostname`); `sshGuard` is off there because
+those hosts have no managed `~/.ssh/config`:
+
+| Host | Rex tailnet node | Endpoint |
+|---|---|---|
+| acer | `acer-rex` | `https://acer-rex.bonobo-fort.ts.net` |
+| leno | `lenovo-lola-rex` | `https://lenovo-lola-rex.bonobo-fort.ts.net` |
+| rasp | `rasp-rex` | `https://rasp-rex.bonobo-fort.ts.net` |
+
+The client-side labels (`acerpepe`, `lenovo-lola`, `rasp`) are per-client Rex
+state, not tracked here. Check a fleet with `rex hosts check`, and confirm a
+server is answering over the tailnet rather than SSH with
+`rex -S https://<node>.bonobo-fort.ts.net whoami` (`"transport": "tailscale"`).
+SSH remains the path for administration, deploys and transfers; only Rex uses
+the tailnet.
+
+Three different names sit on some hosts, deliberately: OS hostname, Tailscale
+OS node and Rex node. `leno` / `lenovo-lola` / `lenovo-lola-rex` and
+`rasp` / `rasp` / `rasp-rex`. `lenovo-lola` is kept as the OS tailnet name
+because the SSH config and backup targets use it. `liedelpi` survives in two
+places: the k3s node name (`node-name: liedelpi` in
+`/etc/rancher/k3s/config.yaml`, which the cluster's local-path volumes are
+keyed to) and a compatibility `Host liedelpi` alias in a client's
+untracked `~/.ssh/config.local`, so homelab scripts written before the rename
+still reach rasp.
+
 ## Profile guard
 
 `just nix-switch <profile>` refuses a host key that belongs to another machine.
