@@ -355,6 +355,30 @@ pi-sync-extensions:
     done
     echo "Synced $synced extensions to $dst (reload pi with /reload to pick them up)"
 
+# Install the pinned Pi agent where the typecheck and the extension tests look for
+# it — `pi/agent/install/releases/<version>/`, a machine-local managed install that
+# a fresh checkout lacks. Locally it is already there, so this is a CI step;
+# running it by hand is safe and a no-op once the version is present. The Pi Roam
+# side of the plugin typecheck is deliberately not covered: its npm tarball does
+# not reproduce the runtime's typings (see scripts/typecheck-ts.mjs).
+ci-pi-agent:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    cd "{{dotfiles-dir}}"
+    echo "=== Pi agent (extension types) ==="
+    version=$(tr -d '[:space:]' < pi/agent/pi-version)
+    dir="pi/agent/install/releases/$version"
+    if [ -f "$dir/node_modules/@earendil-works/pi-coding-agent/package.json" ]; then
+        echo "  ✅ pi-coding-agent $version already installed"
+        exit 0
+    fi
+    mkdir -p "$dir"
+    # --prefix keeps it inside the checkout; --no-save/--no-package-lock keep the
+    # tree to node_modules alone, which is what the resolver reads.
+    npm install --prefix "$dir" --no-save --no-package-lock --no-audit --no-fund \
+        "@earendil-works/pi-coding-agent@$version" >/dev/null
+    echo "  ✅ pi-coding-agent $version installed to $dir"
+
 # Test the tracked Pi extensions (pi/agent/extensions/*.test.mjs).
 # Published Pi packages live in ~/projects/pi-extensions and are tested there.
 test-pi-extensions:

@@ -43,6 +43,15 @@ jobs:
           # the first scan history-free and quietly weaker.
           fetch-depth: 0
 
+      # `check-ts` and `test-pi-extensions` read the Pi agent's type declarations
+      # from a managed install, which is machine-local state and therefore absent
+      # from a fresh checkout. The first runs on this runner failed on exactly that
+      # (`❌ No installed Pi agent found … (required in CI)`), so install the pinned
+      # version before the gate. The plugin half of `check-ts` needs a Pi Roam
+      # *runtime*, which no npm tarball reproduces; it says so and stays unchecked.
+      - name: Pi agent types
+        run: nix develop .#ci -c just ci-pi-agent
+
       # No cache action: the runner shares this host's store and daemon, so
       # `nix flake check` mostly hits paths the workstation already built, and
       # cache.nixos.org covers the toolchain. `nix develop` inherits `nix` from

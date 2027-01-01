@@ -336,7 +336,16 @@ function parseErrors(output) {
 function checkPlugins(updateBaseline, listErrors) {
 	const candidates = roamNodeModulesCandidates();
 	if (!candidates.length) {
-		skip("No installed Pi Roam runtime found for plugin type declarations (set PI_ROAM_NODE_MODULES or PI_ROAM_PACKAGE)");
+		// A Pi Roam *runtime* is a desktop/CLI app artifact. The npm tarball at the
+		// same version does not stand in for it: against `@earendil-works/pi-roam`
+		// 1.12.0 from npm the provider contract demands `thinkingLevels` on every
+		// model row, which the app runtime's build does not (measured 2027-01-01,
+		// on the same machine that passes against the runtime). So this check needs
+		// a Pi Roam install, and a CI workflow cannot provide one — say that
+		// instead of passing quietly or failing CI for a missing dependency.
+		warn("No installed Pi Roam runtime found — plugin type declarations unchecked " +
+			"(needs a Pi Roam install; the npm tarball's typings differ)");
+		return;
 	}
 	const nodeModules = candidates[0];
 	const files = filesUnder(path.join(ROOT, "config", "pi", "plugins"), [".ts", ".tsx"]);
