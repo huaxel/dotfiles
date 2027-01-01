@@ -111,6 +111,10 @@ pi/agent/cursor-sdk-context-windows.json
 # Pi extension runtime state (append-only event logs, not source)
 pi/agent/state/extensions/pi-eta/events.jsonl
 
+# Blended provider telemetry: one record appended per assistant response. Local
+# cost accounting written by the running agent, so it never belongs in a commit.
+pi/agent/blended-usage.jsonl
+
 # Age keys (machine-specific)
 .config/sops/age/keys.txt
 .age-key
