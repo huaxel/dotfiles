@@ -123,9 +123,15 @@ if ("/mnt/ai_models" | path exists) {
 # assignments. This lets adding/removing any key in either file take effect on
 # `exec nu` without disturbing unrelated environment variables. Later files
 # win on duplicate keys, matching systemd directory semantics.
-let env_files = (["10-dotfiles.conf" "99-environment.conf"]
+# A path can pass `path exists` and still be unreadable: sops-nix mounts the
+# secrets file from a RAM disk on macOS, and after an unclean detach every read
+# of it fails with "device not configured". A failed read counts as an absent
+# file, so one dead mount cannot abort every shell start.
+let env_sources = (["10-dotfiles.conf" "99-environment.conf"]
     | each { |name| $env.XDG_CONFIG_HOME | path join "environment.d" $name }
-    | where { |p| $p | path exists })
+    | where { |p| $p | path exists }
+    | each { |p| { path: $p, text: (try { open --raw $p } catch { "" }) } }
+    | where { |source| $source.text | is-not-empty })
 let managed_names_file = ($env.XDG_CACHE_HOME | path join "nushell" "environment.d-managed-keys")
 let previous_secret_names = if ($managed_names_file | path exists) {
     open --raw $managed_names_file | lines | where { |name| $name | is-not-empty }
@@ -134,10 +140,10 @@ let previous_secret_names = if ($managed_names_file | path exists) {
 # copies of such retired keys (and of keys loaded on a previous start, per the
 # manifest) must not survive a shell start: a parent process launched before
 # an edit keeps the stale value in memory and passes it down to children.
-let retired_secret_names = if ($env_files | is-not-empty) {
-    $env_files
-    | each { |f|
-        open --raw $f
+let retired_secret_names = if ($env_sources | is-not-empty) {
+    $env_sources
+    | each { |source|
+        $source.text
         | lines
         | each { |line| $line | str trim }
         | where { |line| $line | str starts-with "#" }
@@ -152,10 +158,10 @@ let inherited_secret_names = (($previous_secret_names | append $retired_secret_n
 if ($inherited_secret_names | is-not-empty) {
     hide-env ...$inherited_secret_names
 }
-let secrets = if ($env_files | is-not-empty) {
-    $env_files
-    | each { |f|
-        open --raw $f
+let secrets = if ($env_sources | is-not-empty) {
+    $env_sources
+    | each { |source|
+        $source.text
         | lines
         | each { |line| $line | str trim }
         | where { |line| ($line | is-not-empty) and not ($line | str starts-with "#") }
