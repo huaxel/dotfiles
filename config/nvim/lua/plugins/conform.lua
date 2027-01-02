@@ -1,25 +1,12 @@
--- Conform formatter configuration
--- Only specify formatters for your languages; LazyVim handles the rest
+-- Extra formatters only: the prettier extra covers css/html/js/json/markdown/scss/ts/yaml,
+-- and the php and sql extras register php_cs_fixer and sqlfluff themselves.
 return {
   {
     "stevearc/conform.nvim",
     optional = true,
     opts = {
       formatters_by_ft = {
-        -- Juan's language stack: Python, PHP, JS/TS
         python = { "ruff_format", "ruff_fix" },
-        javascript = { "prettier" },
-        javascriptreact = { "prettier" },
-        typescript = { "prettier" },
-        typescriptreact = { "prettier" },
-        css = { "prettier" },
-        scss = { "prettier" },
-        html = { "prettier" },
-        json = { "prettier" },
-        yaml = { "prettier" },
-        markdown = { "prettier" },
-        php = { "php-cs-fixer" },
-        sql = { "sqlfluff" },
       },
     },
   },

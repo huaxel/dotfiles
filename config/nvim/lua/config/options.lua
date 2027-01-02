@@ -2,22 +2,29 @@
 -- Default options that are always set: https://github.com/LazyVim/LazyVim/blob/main/lua/lazyvim/config/options.lua
 -- Add any additional options here
 
--- Clipboard: macOS (pbcopy/pbpaste) locally, OSC 52 when SSH'd into this box.
--- OSC 52 rides through any terminal emulator, so copy/paste keeps working
--- over SSH without pbcopy on the remote.
+-- Clipboard: OSC 52 over SSH, pbcopy on macOS, OSC 52 again when Neovim finds no
+-- clipboard provider at all (e.g. wl-copy present but not picked up). OSC 52 rides
+-- through any terminal emulator, so copy/paste keeps working without a local tool.
 local is_ssh = vim.env.SSH_CONNECTION ~= nil or vim.env.SSH_CLIENT ~= nil or vim.env.SSH_TTY ~= nil
-if is_ssh then
-  vim.g.clipboard = {
+local has_provider = vim.fn.has('clipboard') == 1
+
+local function osc52()
+  local osc = require('vim.ui.clipboard.osc52')
+  return {
     name = 'OSC 52',
     copy = {
-      ['+'] = require('vim.ui.clipboard.osc52').copy '+',
-      ['*'] = require('vim.ui.clipboard.osc52').copy '*',
+      ['+'] = osc.copy '+',
+      ['*'] = osc.copy '*',
     },
     paste = {
-      ['+'] = require('vim.ui.clipboard.osc52').paste '+',
-      ['*'] = require('vim.ui.clipboard.osc52').paste '*',
+      ['+'] = osc.paste '+',
+      ['*'] = osc.paste '*',
     },
   }
+end
+
+if is_ssh then
+  vim.g.clipboard = osc52()
 elseif vim.fn.has('mac') == 1 then
   vim.g.clipboard = {
     name = 'MacClipboard',
@@ -31,6 +38,9 @@ elseif vim.fn.has('mac') == 1 then
     },
     cache_enabled = 0,
   }
+elseif not has_provider then
+  -- Local host with no clipboard tool Neovim could find: let the terminal carry it.
+  vim.g.clipboard = osc52()
 end
 
 -- Terminal title: `[host] dir/file` over SSH, `dir/file` otherwise.
