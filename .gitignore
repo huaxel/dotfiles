@@ -23,7 +23,6 @@ config/vscode/**/*.vscdb
 config/vscode/**/*.vscdb.backup
 config/composer/*.lock
 config/composer/keys.*
-config/nvim/lazy-lock.json
 
 # ─────────────────────────────────────────────────────────────
 # OS files

@@ -15,6 +15,11 @@ end
 vim.opt.rtp:prepend(lazypath)
 
 require("lazy").setup({
+  -- The lock records what is installed on this machine, so it belongs in state, not
+  -- config: Home Manager deploys this config read-only from the Nix store, where the
+  -- default `stdpath("config")/lazy-lock.json` makes `:Lazy update` fail with
+  -- "Read-only file system" instead of recording what it just installed.
+  lockfile = vim.fn.stdpath("state") .. "/lazy-lock.json",
   spec = {
     -- add LazyVim and import its plugins
     { "LazyVim/LazyVim", import = "lazyvim.plugins", version = false },
