@@ -26,6 +26,7 @@ let
       pkgs.gawk
       pkgs.gh
       pkgs.git
+      pkgs.gnugrep
       pkgs.gnused
       pkgs.jq
       pkgs.just

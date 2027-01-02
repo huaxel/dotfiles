@@ -50,6 +50,20 @@ done
 say() { printf '%s %s\n' "$(date -u +%H:%M:%S)" "$*" | tee -a "$log"; }
 fails=0
 fail() { say "FAIL $*"; fails=$((fails + 1)); }
+# Not a failure, but not nothing either: these reach the report the timer notifies
+# from, so a layer that keeps postponing or keeps being skipped is visible at a
+# glance instead of only in the log.
+notes=()
+note() { say "$*"; notes+=("$*"); }
+
+# The steps below call these helpers, so say so up front: a checkout that has this
+# script but not them would otherwise fail mid-run with a bare "No such file".
+for helper in scripts/nix-gh.sh scripts/pi-extensions-install.sh; do
+  if [ ! -x "$repo/$helper" ]; then
+    say "missing $helper beside this script; nothing attempted"
+    exit 2
+  fi
+done
 
 if [ "$dry_run" -eq 1 ]; then
   say "dry run: would update npm globals, uv tools, pi extensions, neovim plugins"
@@ -65,12 +79,16 @@ if [ "$with_flake" -eq 1 ]; then
   # script changes itself, so counting them would skip the flake step every week.
   unrelated=$(git -C "$repo" status --porcelain -- . ':(exclude)pi/agent/npm' ':(exclude)flake.lock')
   if [ -n "$unrelated" ]; then
-    say "skipped: unrelated work in the tree"
+    note "skipped flake inputs: unrelated work in the tree"
   else
     backup=$(mktemp -t flake-lock.XXXXXX)
     cp "$repo/flake.lock" "$backup"
-    if timeout 300 nix flake update --flake "$repo" >>"$log" 2>&1; then
-      if timeout 1800 nix flake check --all-systems --no-build >>"$log" 2>&1; then
+    # nix-gh.sh supplies a GitHub token: a branch input like aurora resolves
+    # through api.github.com, whose anonymous quota is per source IP and is
+    # easily spent on a shared address.
+    nix_gh="$repo/scripts/nix-gh.sh"
+    if timeout 300 "$nix_gh" flake update --flake "$repo" >>"$log" 2>&1; then
+      if timeout 1800 "$nix_gh" flake check --all-systems --no-build >>"$log" 2>&1; then
         say "flake inputs updated and evaluate"
       else
         cp "$backup" "$repo/flake.lock"
@@ -78,10 +96,11 @@ if [ "$with_flake" -eq 1 ]; then
       fi
     else
       cp "$backup" "$repo/flake.lock"
-      # Unauthenticated GitHub fetches share a rate limit; that is not a
-      # regression and must not make the weekly report look broken.
+      # nix-gh.sh logs in when it can, so a 403 here means no usable token was
+      # found (or its own quota ran out). Either way it is not a regression in
+      # this repository and must not look broken in the report.
       if grep -q "API rate limit exceeded" "$log"; then
-        say "blocked: GitHub API rate limit; flake.lock restored, retry later"
+        note "blocked: GitHub API rate limit; flake.lock restored, retry later"
       else
         fail "nix flake update failed"
       fi
@@ -174,14 +193,17 @@ fi
 
 say "=== pi extensions ==="
 if [ "$do_pi" -eq 1 ] && [ -f "$repo/pi/agent/npm/package.json" ]; then
-  # A caret range on a 0.x package cannot cross a minor, so rewrite the ranges
-  # first; otherwise "install" only ever replays the last manual bump.
-  python3 "$repo/scripts/pkg-outdated.py" --bump-pi >>"$log" 2>&1 || say "bump skipped (offline?)"
-  if ( cd "$repo/pi/agent/npm" && timeout 600 npm install >>"$log" 2>&1 ); then
-    say "installed tree at manifest ranges"
-  else
-    fail "pi npm install"
-  fi
+  # Rewrites the 0.x ranges, retries an install that outran a publish, and keeps
+  # the previous pins when the new version is not installable yet.
+  pi_rc=0
+  "$repo/scripts/pi-extensions-install.sh" >>"$log" 2>&1 || pi_rc=$?
+  case "$pi_rc" in
+    0) say "installed tree at manifest ranges" ;;
+    # Published before its tarball was served: last week's pins still build, so
+    # this is a postponement rather than a broken week.
+    3) note "postponed: kept the previous pins; the new version is not installable yet" ;;
+    *) fail "pi npm install" ;;
+  esac
 else
   say "skipped"
 fi
@@ -206,6 +228,11 @@ say "working tree: $changed changed file(s)"
 {
   printf '%s\n' "${summary:-no drift summary (pkg-outdated failed)}"
   echo "working tree: $changed changed file(s)"
+  # Guarded, not defaulted: an empty array expansion trips "unbound variable"
+  # under set -u in the bash versions older than 4.4.
+  if [ "${#notes[@]}" -gt 0 ]; then
+    printf 'note: %s\n' "${notes[@]}"
+  fi
 } > "$report"
 say "report: $report"
 

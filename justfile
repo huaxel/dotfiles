@@ -116,7 +116,7 @@ ci-public: ci-core
 
 [private]
 [parallel]
-ci-core: check-agents check-pi-settings check-pi-health check-pi-sessions check-pi-image-offload check-qmd check-eventlog check-skills check-memory check-mpl check-plugin-copies check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-tmp-janitor check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-nu check-env-parity check-nix check-nix-contract check-pkg-outdated check-switch-health
+ci-core: check-agents check-pi-settings check-pi-health check-pi-sessions check-pi-image-offload check-qmd check-eventlog check-skills check-memory check-mpl check-plugin-copies check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-tmp-janitor check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-nu check-env-parity check-nix check-nix-contract check-pkg-outdated check-switch-health check-nix-gh check-pi-extensions-install
 
 # Alias: `just check` = `just ci`
 check: ci
@@ -878,6 +878,8 @@ nix-check profile="juan@fram":
     echo "✅ Nix profile {{profile}} builds"
 
 # Update flake inputs and summarise which top-level inputs moved.
+# A branch input resolves through api.github.com, so scripts/nix-gh.sh hands nix
+# the gh token instead of sharing the anonymous per-IP quota.
 # Usage: just nix-update [input ...]   (no arguments updates every input)
 nix-update *inputs:
     #!/usr/bin/env bash
@@ -886,7 +888,7 @@ nix-update *inputs:
     before=$(mktemp -t flake-lock.XXXXXX)
     trap 'rm -f "$before"' EXIT
     cp "$lock" "$before"
-    nix flake update --flake "{{dotfiles-dir}}" {{inputs}}
+    "{{dotfiles-dir}}/scripts/nix-gh.sh" flake update --flake "{{dotfiles-dir}}" {{inputs}}
     echo
     echo "── Flake input changes ──"
     python3 "{{dotfiles-dir}}/scripts/flake-lock-diff.py" "$before" "$lock"
@@ -909,6 +911,14 @@ check-pkg-outdated:
 # Exercise the post-switch health gate against a stubbed systemctl.
 check-switch-health:
     python3 scripts/tests/switch-health.test.py
+
+# Prove the flake wrapper supplies the gh token and falls back without one.
+check-nix-gh:
+    bash scripts/tests/nix-gh.test.sh
+
+# Prove the pi install retries a fresh publish and restores the manifest on failure.
+check-pi-extensions-install:
+    bash scripts/tests/pi-extensions-install.test.sh
 
 # Build one NixOS system closure without activating anything.
 # `nix flake check --all-systems --no-build` already evaluates these outputs;

@@ -14,6 +14,9 @@ let
   repo = "${config.home.homeDirectory}/dotfiles";
   home = config.home.homeDirectory;
 
+  # Unlike fram there is no system profile on this PATH, so every command the
+  # script calls has to be named here: grep included, which macOS otherwise only
+  # offers at /usr/bin/grep.
   path = lib.concatStringsSep ":" [
     (lib.makeBinPath [
       pkgs.bash
@@ -22,6 +25,7 @@ let
       pkgs.gawk
       pkgs.gh
       pkgs.git
+      pkgs.gnugrep
       pkgs.gnused
       pkgs.jq
       pkgs.neovim
