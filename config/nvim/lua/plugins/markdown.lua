@@ -59,6 +59,13 @@ return {
     optional = true,
     opts = { linters = { ["markdownlint-cli2"] = { prepend_args = lint_args } } },
   },
+  {
+    -- marksman is Mason's self-contained .NET build and aborts on this host with
+    -- "Couldn't find a valid ICU package"; invariant globalization lets it run.
+    "neovim/nvim-lspconfig",
+    optional = true,
+    opts = { servers = { marksman = { cmd_env = { DOTNET_SYSTEM_GLOBALIZATION_INVARIANT = "1" } } } },
+  },
   -- Markview is the renderer; skip the two the markdown extra would add.
   { "MeanderingProgrammer/render-markdown.nvim", enabled = false },
   { "iamcco/markdown-preview.nvim", enabled = false },
