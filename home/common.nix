@@ -451,6 +451,10 @@ in
   # with the local llama.cpp router; e2b is fast, --model 26b is better.
   home.file.".local/bin/ai-commit".source = config.lib.file.mkOutOfStoreSymlink
     "${config.home.homeDirectory}/dotfiles/bin/ai-commit";
+  # Polishes prose (grammar, clarity, flow) with the same local llama.cpp
+  # router; stdin/file in, stdout out, -i rewrites a file in place.
+  home.file.".local/bin/ai-polish".source = config.lib.file.mkOutOfStoreSymlink
+    "${config.home.homeDirectory}/dotfiles/bin/ai-polish";
   # Codex's shared daemon prevents Rexume from identifying the pane's agent.
   # The launcher changes only Rex terminals and defaults to the Nix-owned
   # Codex binary in ~/.nix-profile.

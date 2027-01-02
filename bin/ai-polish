@@ -1,0 +1,7 @@
+#!/bin/sh
+# ai-polish: use the native Blood binary on Linux when built; keep the Python
+# implementation as the portable path (macOS/Windows) and reference.
+if [ "$(uname -s)" = Linux ] && [ -x "$HOME/dotfiles/blood/bin/ai-polish" ]; then
+  exec "$HOME/dotfiles/blood/bin/ai-polish" "$@"
+fi
+exec python3 "$HOME/dotfiles/blood/ai_polish/ai-polish.py" "$@"
