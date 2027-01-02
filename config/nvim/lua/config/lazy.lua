@@ -14,6 +14,12 @@ if not (vim.uv or vim.loop).fs_stat(lazypath) then
 end
 vim.opt.rtp:prepend(lazypath)
 
+-- LazyVim keeps its extras list in lazyvim.json next to the config, but this config
+-- is deployed read-only from the Nix store, so `:LazyExtras` wrote into a store path
+-- and every toggle was silently dropped. Read and write the checkout's copy instead:
+-- it is the file under version control, and a generation switch no longer owns it.
+vim.g.lazyvim_json = vim.fn.expand("~/dotfiles/config/nvim/lazyvim.json")
+
 require("lazy").setup({
   -- The lock records what is installed on this machine, so it belongs in state, not
   -- config: Home Manager deploys this config read-only from the Nix store, where the
