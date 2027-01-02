@@ -48,6 +48,7 @@ let preferred_path = [
     ($env.HOME | path join ".nix-profile" "bin")
     "/nix/var/nix/profiles/default/bin"
     ($env.HOME | path join ".local/bin")
+    ($env.HOME | path join ".blood/bin")
     ($env.PI_CODING_AGENT_DIR | path join "bin")
     ($env.HOME | path join ".cargo/bin")
     ($env.HOME | path join "go/bin")

@@ -203,12 +203,15 @@ in
   };
 
   # ~/.local/bin holds the repo launchers (pi, qmd, codex, project-todo,
-  # web-search, eventlog). Nushell's env.nu prepends it, but POSIX login shells
-  # only see what Home Manager exports here, and none of those launchers
-  # resolved in a plain `bash -lc` without this entry.
+  # web-search, eventlog), and ~/.blood/bin is the installed Blood toolchain
+  # dispatcher (`blood toolchain default` points its symlinks). Nushell's
+  # env.nu prepends both, but POSIX login shells only see what Home Manager
+  # exports here, and neither resolved in a plain `bash -lc` without these
+  # entries.
   home.sessionPath = [
     "${config.home.homeDirectory}/.nix-profile/bin"
     "${config.home.homeDirectory}/.local/bin"
+    "${config.home.homeDirectory}/.blood/bin"
   ];
 
   # Home Manager exports sessionPath through hm-session-vars.sh. Bash reads it
