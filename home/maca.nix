@@ -1,7 +1,7 @@
 { config, lib, pkgs, ... }:
 
 {
-  imports = [ ./darwin-packages.nix ./rex.nix ./llama-cpp.nix ];
+  imports = [ ./darwin-packages.nix ./rex.nix ./llama-cpp.nix ./pkg-fresh-darwin.nix ];
 
   home.username = "juanbenjumea";
 

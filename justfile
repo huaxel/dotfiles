@@ -116,7 +116,7 @@ ci-public: ci-core
 
 [private]
 [parallel]
-ci-core: check-agents check-pi-settings check-pi-health check-pi-sessions check-pi-image-offload check-qmd check-eventlog check-skills check-memory check-mpl check-plugin-copies check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-tmp-janitor check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-nu check-env-parity check-nix check-nix-contract
+ci-core: check-agents check-pi-settings check-pi-health check-pi-sessions check-pi-image-offload check-qmd check-eventlog check-skills check-memory check-mpl check-plugin-copies check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-tmp-janitor check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-nu check-env-parity check-nix check-nix-contract check-pkg-outdated check-switch-health
 
 # Alias: `just check` = `just ci`
 check: ci
@@ -890,6 +890,25 @@ nix-update *inputs:
     echo
     echo "── Flake input changes ──"
     python3 "{{dotfiles-dir}}/scripts/flake-lock-diff.py" "$before" "$lock"
+
+# What is behind, layer by layer (read-only). The weekly timer reports this too.
+outdated *ARGS:
+    python3 "{{dotfiles-dir}}/scripts/pkg-outdated.py" {{ARGS}}
+
+# Update everything that drifts outside the Nix profile: npm globals, uv tools,
+# pi extensions, neovim plugins, flake inputs (checked, restored on failure).
+# Does not switch. Add --switch to build, switch, health-gate and roll back;
+# --dry-run to preview; --no-flake/--no-nvim/--no-pi/--no-npm/--no-uv rarely.
+update *ARGS:
+    bash "{{dotfiles-dir}}/scripts/pkg-auto-update.sh" {{ARGS}}
+
+# Exercise the drift audit's classification rules against real git fixtures.
+check-pkg-outdated:
+    python3 scripts/tests/pkg-outdated.test.py
+
+# Exercise the post-switch health gate against a stubbed systemctl.
+check-switch-health:
+    python3 scripts/tests/switch-health.test.py
 
 # Build one NixOS system closure without activating anything.
 # `nix flake check --all-systems --no-build` already evaluates these outputs;

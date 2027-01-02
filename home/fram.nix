@@ -38,7 +38,7 @@ let
   '';
 in
 {
-  imports = [ ./linux-desktop.nix ./rex.nix ./llama-cpp.nix ];
+  imports = [ ./linux-desktop.nix ./rex.nix ./llama-cpp.nix ./pkg-fresh.nix ];
 
   options.services.juan.framearchUser = {
     enableMemoryfieldEmbed = lib.mkOption {
