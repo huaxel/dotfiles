@@ -32,6 +32,7 @@ Auto-routed (the model may load these on its own):
 - **worktrees:** isolate tasks with Worktrunk and optionally launch a program or agent in a Rex tab or pane at the verified checkout. Use the existing Rex skill for terminal-only tasks.
 - **modern-web-guidance:** consult bundled web platform guides when choosing a browser API, accessibility behavior, or compatibility fallback.
 - **rex:** manage Rex sessions, tabs, panes, and connected Rex apps.
+- **rex-swarm:** dispatch parallelizable subtasks to pi workers in isolated Rex tabs and git worktrees; the orchestrator reviews, integrates, and cleans up.
 - **terminal-browser:** run and drive the interactive terminal browser in a split Rex pane.
 
 Explicit-only (`disable-model-invocation: true`; in Pi use `/skill:<name>`):
