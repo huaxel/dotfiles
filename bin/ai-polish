@@ -1,7 +1,18 @@
 #!/bin/sh
-# ai-polish: use the native Blood binary on Linux when built; keep the Python
-# implementation as the portable path (macOS/Windows) and reference.
-if [ "$(uname -s)" = Linux ] && [ -x "$HOME/dotfiles/blood/bin/ai-polish" ]; then
-  exec "$HOME/dotfiles/blood/bin/ai-polish" "$@"
+# ai-polish: prefer the native Blood binary for this platform; keep the Python
+# implementation as the portable fallback and reference.
+case "$(uname -s)-$(uname -m)" in
+  Linux-x86_64)
+    bin="$HOME/dotfiles/blood/bin/ai-polish"
+    ;;
+  Darwin-arm64)
+    bin="$HOME/dotfiles/blood/bin/ai-polish-darwin-arm64"
+    ;;
+  *)
+    bin=
+    ;;
+esac
+if [ -n "$bin" ] && [ -x "$bin" ]; then
+  exec "$bin" "$@"
 fi
 exec python3 "$HOME/dotfiles/blood/ai_polish/ai-polish.py" "$@"

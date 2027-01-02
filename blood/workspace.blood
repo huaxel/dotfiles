@@ -1,5 +1,5 @@
 Workspace {
-    members: [ "gpu_mem_guard", "scratch_sweep", "framearch_mirror", "ai_commit" ]
+    members: [ "gpu_mem_guard", "scratch_sweep", "framearch_mirror", "ai_commit", "ai_polish" ]
     grants: [
         Grant { via: ["http", "schedule"], source: .Blood, caps: [.Clock] }
         Grant { via: ["http", "tls.io"], source: .Blood, caps: [.Fs, .Net] }
