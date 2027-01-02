@@ -1,5 +1,5 @@
 -- Extra formatters only: the prettier extra covers css/html/js/json/markdown/scss/ts/yaml,
--- and the php and sql extras register php_cs_fixer and sqlfluff themselves.
+-- and the sql extra registers sqlfluff itself.
 return {
   {
     "stevearc/conform.nvim",
