@@ -101,10 +101,36 @@ expect_cand 6 "old probe litter and orphaned claude temp are reported"
 printf '{"a":2}\n' >"$home/.claude.json.tmp.4243.live"
 expect_cand 6 "a fresh claude temp is not an orphan yet"
 
+# The home tmp directory is scratch by name: one old run dir plus one old
+# hidden run dir must be reported, and a fresh one must not be.
+mkdir -p "$home/tmp/old-run" "$home/tmp/fresh-run" "$home/tmp/.hidden-run"
+printf 'x\n' >"$home/tmp/old-run/out.txt"
+printf 'x\n' >"$home/tmp/.hidden-run/out.txt"
+printf 'x\n' >"$home/tmp/fresh-run/out.txt"
+touch -t "$old_5d" "$home/tmp/old-run" "$home/tmp/.hidden-run"
+expect_cand 8 "old home tmp run dirs are reported"
+
 set +e
 argout=$(HOME=$home "$janitor" extra 2>&1)
 argrc=$?
 set -e
 (( argrc == 2 )) || fail "janitor accepted an argument (rc=$argrc): $argout"
+
+# A full report must name five and still exit 0. Long names and enough of
+# them push the sorted stream past one pipe buffer: a `head` in that
+# pipeline then reverse-pressures sort into SIGPIPE, and pipefail turns
+# that into exit 141 for the whole report.
+pad=$(printf 'x%.0s' $(seq 1 150))
+for n in $(seq 1 800); do
+  printf '.' >"$home/bulk-$n-$pad.log"
+done
+touch -t "$old_5d" "$home"/bulk-*.log
+set +e
+bulkout=$(HOME=$home "$janitor" 2>&1)
+bulkrc=$?
+set -e
+(( bulkrc == 0 )) || fail "report exited $bulkrc with many candidates"
+shown=$(printf '%s\n' "$bulkout" | sed -n '/largest candidates:/,$p' | sed '1d' | grep -c ' MB  ')
+(( shown == 5 )) || fail "expected 5 named candidates, saw $shown"
 
 printf 'PASS: tmp-janitor reports home-root scratch and spares keepers and fresh work\n'

@@ -43,22 +43,34 @@ RULES=(
   "${HOME}/.fram-*|4320|one-off debug probe outputs at the home root"
   "${HOME}/.t-*|4320|one-off shell probe outputs at the home root"
   "${HOME}/.claude.json.tmp.*|60|orphaned Claude config atomic writes (the live file is .claude.json)"
+  # The home tmp directory is scratch by name: caches, gate scratch, and one-off
+  # run dirs, none of it meant to outlive the run that made it. It held 40
+  # belpolsim clone stubs, 92 MB among them, that no rule here could see.
+  "${HOME}/tmp/*|4320|one-off run scratch in the home tmp directory"
+  "${HOME}/tmp/.[!.]*|4320|hidden one-off run scratch in the home tmp directory"
+  # The gate also leaves fixed-name trees in the tmp root. A generic
+  # <label>.<random> glob is wrong here: in the tmp root it swallows data
+  # files such as nomail_prose_4b.tar.gz and app.bundle, which are not scratch.
+  "/tmp/ci-clone|720|integration clone made by the dotfiles gate"
+  "/tmp/ci-clean*|720|clean-checkout fixtures left by the dotfiles gate"
 )
 
 now=$(date '+%Y-%m-%d %H:%M')
 candidate_kb=0
 candidates=0
 recent=0
+found=()
 
 shopt -s nullglob
 for rule in "${RULES[@]}"; do
-  IFS='|' read -r pattern minutes _desc <<<"$rule"
+  IFS='|' read -r pattern minutes desc <<<"$rule"
   for path in $pattern; do
     [[ -e "$path" ]] || continue
     if [[ -n "$(find "$path" -maxdepth 0 -mmin +"$minutes" 2>/dev/null)" ]]; then
       size_kb=$(du -sk -- "$path" 2>/dev/null | cut -f1) || size_kb=0
       candidates=$((candidates + 1))
       candidate_kb=$((candidate_kb + size_kb))
+      found+=("$size_kb|$path|$desc")
     else
       recent=$((recent + 1))
     fi
@@ -70,7 +82,15 @@ printf '%s tmp-janitor (report-only): %d old candidate(s), %.1f MB; %d not flagg
 
 df -h /tmp | awk 'NR==2 {printf "  /tmp now: %s used of %s (%s), %s free\n", $3, $2, $5, $4}'
 
-# Consume the whole sorted stream so truncation does not SIGPIPE sort.
-echo "  largest entries:"
-{ du -sm -- /tmp/* 2>/dev/null || true; } | sort -rn |
-  awk -F '\t' 'NR<=5 && NF>=2 {printf "    %6s MB  %s\n", $1, substr($0, index($0, "\t")+1)}'
+# A count alone cannot tell a person which pile to look at, and a du over /tmp
+# lists files no rule flagged. Name the largest candidates instead, with the
+# purpose that matched them.
+echo "  largest candidates:"
+if (( ${#found[@]} > 0 )); then
+  # awk reads the whole stream: `head -5` closes the pipe early, which kills
+  # sort with SIGPIPE and, under pipefail, the whole report with exit 141.
+  printf '%s\n' "${found[@]}" | sort -t'|' -k1,1nr |
+    awk -F'|' 'NR<=5 && NF>=3 {printf "    %6.1f MB  %s  (%s)\n", $1/1024, $2, $3}'
+else
+  echo "    none"
+fi
