@@ -116,7 +116,7 @@ ci-public: ci-core
 
 [private]
 [parallel]
-ci-core: check-agents check-pi-settings check-pi-health check-pi-sessions check-pi-image-offload check-qmd check-eventlog check-skills check-memory check-mpl check-plugin-copies check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-nu check-env-parity check-nix check-nix-contract
+ci-core: check-agents check-pi-settings check-pi-health check-pi-sessions check-pi-image-offload check-qmd check-eventlog check-skills check-memory check-mpl check-plugin-copies check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-tmp-janitor check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-nu check-env-parity check-nix check-nix-contract
 
 # Alias: `just check` = `just ci`
 check: ci
@@ -426,6 +426,11 @@ check-recovery:
 # Verify branch retirement keeps checked-out branches and moved tips.
 check-git-sweep:
     bash scripts/tests/git-sweep.test.sh
+
+# Verify the scratch audit reports home-root agent litter without flagging
+# keepers or work in progress.
+check-tmp-janitor:
+    bash scripts/tests/tmp-janitor.test.sh
 
 # Pin OmniWM to the latest stable GitHub release (or the given version) in
 # pkgs/omniwm.nix, using the release asset's published SHA-256. Install with

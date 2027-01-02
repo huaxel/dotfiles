@@ -30,6 +30,19 @@ RULES=(
   # 267 dirs / 20.9G in the cache root, none of them visible to the rules above.
   "${HOME}/.cache/tmpdir/tmp.*|4320|anonymous mkdtemp scratch from agents and builds"
   "${HOME}/.cache/*.??????|4320|one-off run scratch (<label>.<random>) in the cache root"
+  # The home root is the one place no rule above reached, and it is exactly where
+  # single-session work lands when a shell, an agent, or a build runs with
+  # cwd=$HOME. On 2027-01-02 it held 68 bench scripts and logs plus a fram/vein
+  # debug litter of .fram-*/ .t-* probes, every one of them invisible here.
+  # Matching on extension keeps deliberate keepers out of scope by construction:
+  # Caddyfile, .env, .mcp.json, .taskrc, ledger.jsonl, *.patch, *.hm-backup,
+  # *.dotter-backup-* and *.bak-* match none of these patterns.
+  "${HOME}/*.py|4320|one-off Python scratch left at the home root"
+  "${HOME}/*.sh|4320|one-off shell scratch left at the home root"
+  "${HOME}/*.log|4320|redirect and diagnostic logs written to the home root"
+  "${HOME}/.fram-*|4320|one-off debug probe outputs at the home root"
+  "${HOME}/.t-*|4320|one-off shell probe outputs at the home root"
+  "${HOME}/.claude.json.tmp.*|60|orphaned Claude config atomic writes (the live file is .claude.json)"
 )
 
 now=$(date '+%Y-%m-%d %H:%M')
