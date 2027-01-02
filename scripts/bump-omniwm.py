@@ -2,10 +2,10 @@
 """Pin pkgs/omniwm.nix to an OmniWM GitHub release (latest stable by default).
 
 OmniWM publishes Developer ID-signed release ZIPs with SHA-256 digests on the
-GitHub release asset. This resolves the release and asset digest and rewrites
-only the version and hash in pkgs/omniwm.nix, so a bump is one reviewable
-diff. Run `just bump-omniwm [version]`; the next `just darwin-switch` installs
-the pinned release.
+GitHub release asset. This resolves the release, the OmniWM asset's digest and
+its filename, and rewrites only the version, filename and hash in
+pkgs/omniwm.nix, so a bump is one reviewable diff. Run `just bump-omniwm
+[version]`; the next `just darwin-switch` installs the pinned release.
 """
 import argparse
 import base64
@@ -19,7 +19,11 @@ from pathlib import Path
 REPO = "OmniNull/OmniWM"
 ROOT = Path(__file__).resolve().parents[1]
 PIN_FILE = ROOT / "pkgs/omniwm.nix"
-ASSET = "OmniWM-v{version}.zip"
+# Upstream renamed this asset across releases (0.9.7 shipped
+# `OmniWM-v0.9.7.zip`, 0.9.8 shipped `OmniWM-v0.9.8-macos.zip`), so match the
+# app ZIP by pattern and pin whatever name the release actually uses. The
+# GhosttyKit framework ZIP is published alongside it and must not be picked up.
+ASSET_RE = re.compile(r"^OmniWM-v{version}(-[^/]*)?\.zip$")
 TAG_RE = re.compile(r"v?(\d+\.\d+\.\d+)")
 
 
@@ -66,10 +70,18 @@ def resolve_release(version):
     if release["tag_name"] != f"v{version}":
         raise SystemExit(f"Tag {release['tag_name']} does not match version {version}")
 
-    asset_name = ASSET.format(version=version)
-    asset = next((a for a in release["assets"] if a["name"] == asset_name), None)
-    if asset is None:
-        raise SystemExit(f"Release v{version} has no asset {asset_name}")
+    asset_pattern = re.compile(ASSET_RE.pattern.format(version=re.escape(version)))
+    matches = [a for a in release["assets"] if asset_pattern.fullmatch(a["name"])]
+    if not matches:
+        names = ", ".join(a["name"] for a in release["assets"]) or "none"
+        raise SystemExit(
+            f"Release v{version} has no OmniWM app ZIP (assets: {names})"
+        )
+    if len(matches) > 1:
+        names = ", ".join(a["name"] for a in matches)
+        raise SystemExit(f"Release v{version} has several OmniWM app ZIPs: {names}")
+    asset = matches[0]
+    asset_name = asset["name"]
 
     digest = asset.get("digest") or ""
     if digest.startswith("sha256:") and re.fullmatch(r"sha256:[0-9a-f]{64}", digest):
@@ -77,16 +89,20 @@ def resolve_release(version):
     else:
         # GitHub sometimes omits asset digests; hash the published asset directly.
         hexdigest = download_sha256(asset["browser_download_url"])
-    return version, sri_from_hex(hexdigest)
+    return version, asset_name, sri_from_hex(hexdigest)
 
 
-def rewrite_pin(text, version, sri_hash):
+def rewrite_pin(text, version, asset_name, sri_hash):
     version_re = re.compile(r'(?m)^(\s*version = ")[^"]+(";)')
+    file_re = re.compile(r'(?m)^(\s*fileName = ")[^"]+(";)')
     hash_re = re.compile(r'(?m)^(\s*hash = ")sha256-[^"]+(";)')
     text, versions = version_re.subn(rf"\g<1>{version}\g<2>", text, count=1)
+    text, files = file_re.subn(rf"\g<1>{asset_name}\g<2>", text, count=1)
     text, hashes = hash_re.subn(rf"\g<1>{sri_hash}\g<2>", text, count=1)
-    if versions != 1 or hashes != 1:
-        raise SystemExit(f"Could not find version/hash lines to rewrite in {PIN_FILE}")
+    if versions != 1 or files != 1 or hashes != 1:
+        raise SystemExit(
+            f"Could not find version/fileName/hash lines to rewrite in {PIN_FILE}"
+        )
     return text
 
 
@@ -101,16 +117,19 @@ def main():
     args = parser.parse_args()
 
     try:
-        version, sri_hash = resolve_release(args.version)
+        version, asset_name, sri_hash = resolve_release(args.version)
     except (urllib.error.URLError, TimeoutError) as error:
         raise SystemExit(f"OmniWM release lookup failed: {error}")
     current = PIN_FILE.read_text()
-    updated = rewrite_pin(current, version, sri_hash)
+    updated = rewrite_pin(current, version, asset_name, sri_hash)
     if updated == current:
-        print(f"Already pinned to OmniWM {version}")
+        print(f"Already pinned to OmniWM {version} ({asset_name})")
         return
     PIN_FILE.write_text(updated)
-    print(f"Pinned OmniWM {version} ({sri_hash}) in {PIN_FILE.relative_to(ROOT)}")
+    print(
+        f"Pinned OmniWM {version} ({asset_name}, {sri_hash}) "
+        f"in {PIN_FILE.relative_to(ROOT)}"
+    )
 
 
 if __name__ == "__main__":

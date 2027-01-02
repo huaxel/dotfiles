@@ -10,13 +10,16 @@
 # advance this pin to the latest stable GitHub release before building (offline
 # runs keep the committed pin), so the concrete version below is just the last
 # resolved release and what CI evaluates. `just bump-omniwm [version]` rewrites
-# version + SRI hash from the release asset's published SHA-256; never edit one
-# without the other.
+# version, fileName and SRI hash from the release asset's published SHA-256 (the
+# asset was renamed from `OmniWM-v<version>.zip` to
+# `OmniWM-v<version>-macos.zip` in 0.9.8, so the script resolves the name and
+# rewrites it); never edit one of the three without the others.
 { omniwm, fetchurl }:
 omniwm.overrideAttrs (old: rec {
-  version = "0.9.7";
+  version = "0.9.8";
+  fileName = "OmniWM-v0.9.8-macos.zip";
   src = fetchurl {
-    url = "https://github.com/OmniNull/OmniWM/releases/download/v${version}/OmniWM-v${version}.zip";
-    hash = "sha256-EzzOEka6YlP/NpgUCiP9Hvt9tIA2FyQTb8kyjh3eeAg=";
+    url = "https://github.com/OmniNull/OmniWM/releases/download/v${version}/${fileName}";
+    hash = "sha256-h0GJgbcoWxpPFjj7/nDX3o/RAXqo02XtmVrGy5a3z1k=";
   };
 })
