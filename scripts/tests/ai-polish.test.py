@@ -10,7 +10,12 @@ import unittest
 from http.server import BaseHTTPRequestHandler, HTTPServer
 
 ROOT = Path(__file__).resolve().parents[2]
-SCRIPT = ROOT / "blood/ai_polish/ai-polish.py"
+SCRIPT = Path(os.environ.get("AI_POLISH_TEST_BIN",
+                          ROOT / "blood/ai_polish/ai-polish.py"))
+
+
+def script_cmd(path):
+    return ["python3", str(path)] if str(path).endswith(".py") else [str(path)]
 
 
 class FakeRouter(BaseHTTPRequestHandler):
@@ -70,12 +75,14 @@ class AiPolishTests(unittest.TestCase):
         self.env = {k: v for k, v in os.environ.items()
                     if k not in ("LLAMA_URL", "AI_POLISH_SERVER", "AI_POLISH_MODEL")}
 
-    def run_tool(self, *args, stdin="", env=None):
+    def run_tool(self, *args, stdin="", env=None, explicit_server=True):
         e = dict(self.env)
         e.update(env or {})
+        cmd = script_cmd(SCRIPT)
+        if explicit_server:
+            cmd += ["--url", self.url, "--model", "test-model"]
         return subprocess.run(
-            ["python3", str(SCRIPT), "--url", self.url,
-             "--model", "test-model", *args],
+            [*cmd, *args],
             input=stdin, text=True, capture_output=True, timeout=20, env=e)
 
     def test_stdin_request_payload_and_clean_stdout(self):
@@ -94,6 +101,24 @@ class AiPolishTests(unittest.TestCase):
         self.assertEqual(p["chat_template_kwargs"], {"enable_thinking": False})
         self.assertIn("copy editor", p["messages"][0]["content"])
         self.assertIn("[ai-polish]", r.stderr)
+
+    def test_llama_url_env_selects_custom_server(self):
+        r = self.run_tool(stdin="draft\n", env={"LLAMA_URL": self.url},
+                          explicit_server=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(r.stdout, "Polished text.\n")
+        self.assertEqual(FakeRouter.requests[0]["model"],
+                         "ggml-org/gemma-4-E2B-it-GGUF:Q8_0")
+        self.assertIn("server=custom", r.stderr)
+
+    def test_model_env_overrides_resolution(self):
+        r = self.run_tool(stdin="draft\n",
+                          env={"LLAMA_URL": self.url,
+                               "AI_POLISH_MODEL": "raw-model"},
+                          explicit_server=False)
+        self.assertEqual(r.returncode, 0, r.stderr)
+        self.assertEqual(FakeRouter.requests[0]["model"], "raw-model")
+        self.assertIn("model=raw-model", r.stderr)
 
     def test_tone_language_and_instruction_reach_system_prompt(self):
         r = self.run_tool("--tone", "concise", "--language", "German",
@@ -158,7 +183,7 @@ class AiPolishTests(unittest.TestCase):
 
     def test_unreachable_server_fails(self):
         r = subprocess.run(
-            ["python3", str(SCRIPT), "--url", "http://127.0.0.1:9",
+            [*script_cmd(SCRIPT), "--url", "http://127.0.0.1:9",
              "--model", "x"],
             input="text\n", text=True, capture_output=True, timeout=20,
             env=self.env)

@@ -116,7 +116,7 @@ ci-public: ci-core
 
 [private]
 [parallel]
-ci-core: check-agents check-pi-settings check-pi-health check-pi-sessions check-pi-image-offload check-qmd check-eventlog check-skills check-memory check-mpl check-plugin-copies check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-tmp-janitor check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-nu check-env-parity check-nix check-nix-contract check-pkg-outdated check-switch-health check-nix-gh check-pi-extensions-install
+ci-core: check-agents check-pi-settings check-pi-health check-pi-sessions check-pi-image-offload check-qmd check-eventlog check-skills check-memory check-mpl check-plugin-copies check-desktop check-rex check-sh check-ts test-pi-extensions check-recovery check-git-sweep check-ai-polish check-tmp-janitor check-windows check-nixos-switch check-macos check-secrets-structure check-secret-history check-gitignore check-templates check-nu check-env-parity check-nix check-nix-contract check-pkg-outdated check-switch-health check-nix-gh check-pi-extensions-install
 
 # Alias: `just check` = `just ci`
 check: ci
@@ -221,7 +221,7 @@ check-sh:
         if shellcheck -x -s bash "$f" 2>/dev/null; then echo ok; else echo "FAIL $f"; fi
     }
     export -f check_one
-    if ! git ls-files -z -- '*.sh' '*.bash' .githooks/pre-commit .githooks/pre-push bin/pi bin/pi-roam bin/qmd bin/codex-rex |
+    if ! git ls-files -z -- '*.sh' '*.bash' .githooks/pre-commit .githooks/pre-push bin/pi bin/pi-roam bin/qmd bin/codex-rex bin/ai-polish |
         xargs -0 -P "${CHECK_SH_JOBS:-8}" -n1 bash -c 'check_one "${1:-}"' _ >"$tmp/results"; then
         echo "  ❌ could not run shell checks"
         exit 1
@@ -431,6 +431,23 @@ check-git-sweep:
 # keepers or work in progress.
 check-tmp-janitor:
     bash scripts/tests/tmp-janitor.test.sh
+
+# Verify ai-polish request payloads, stdin/file handling and -i against a fake router.
+check-ai-polish:
+    #!/usr/bin/env bash
+    set -euo pipefail
+    python3 scripts/tests/ai-polish.test.py
+    case "$(uname -s)-$(uname -m)" in
+      Linux-x86_64) bin=blood/bin/ai-polish ;;
+      Darwin-arm64) bin=blood/bin/ai-polish-darwin-arm64 ;;
+      *) bin= ;;
+    esac
+    if [ -n "$bin" ] && [ -x "$bin" ]; then
+      echo "ai-polish: testing native binary $bin"
+      AI_POLISH_TEST_BIN="$PWD/$bin" python3 scripts/tests/ai-polish.test.py
+    else
+      echo "ai-polish: no native binary for $(uname -s)-$(uname -m); skipped"
+    fi
 
 # Pin OmniWM to the latest stable GitHub release (or the given version) in
 # pkgs/omniwm.nix, using the release asset's published SHA-256. Install with
